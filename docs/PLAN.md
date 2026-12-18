@@ -180,7 +180,7 @@ P1이 실패하면 로더를 WAMR(WebAssembly)로 바꾼다. 이 경우 앱은 w
 사용자는 P0과 동시에 M0(환경 준비)를 진행한다:
 1. macOS에 ESP-IDF v5.5 설치, nvim + clangd 연동
 2. 로직 애널라이저 구매, PulseView 설치
-3. 플래시 전체 백업
+3. (선택) 플래시 전체 백업
 
 ## 6. 배포 규칙 — Launcher 보존
 

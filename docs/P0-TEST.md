@@ -4,7 +4,7 @@ P0 목표: 플랫폼이 Launcher로 설치되고 ADV에서 부팅되는지 확�
 
 ## 준비
 
-- M0 완료: ESP-IDF 설치, **플래시 백업**
+- M0 완료: ESP-IDF 설치 (플래시 백업은 선택 — Launcher에 지키고 싶은 펌웨어가 있으면 권장)
 - FAT32로 포맷된 microSD (MBR 방식)
 - `cpx_platform.bin`: 직접 빌드(`firmware/build/cpx_platform.bin`)하거나 전달받은 파일을 쓴다
 

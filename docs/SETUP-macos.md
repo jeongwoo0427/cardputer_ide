@@ -46,7 +46,9 @@ idf.py build
 - 표준 헤더를 못 찾는다는 경고가 남으면 Espressif의 clang을 설치해서 쓴다:
   `python $IDF_PATH/tools/idf_tools.py install esp-clang` 후, nvim의 clangd 경로를 `~/.espressif/tools/esp-clang/*/esp-clang/bin/clangd`로 지정한다.
 
-## 5. 플래시 백업
+## 5. 플래시 백업 (선택)
+
+Launcher로 설치하는 것만으로 보통 충분하다. Launcher에 계속 쓸 다른 펌웨어가 깔려 있다면, 혹시 파티션이 바뀌어 지워질 때를 대비해 해 둔다.
 
 1. Cardputer의 **G0 버튼을 누른 채** USB-C를 꽂는다 (다운로드 모드).
 2. `get_idf` 후 저장소 루트에서 `tools/backup.sh`를 실행한다 (약 2분).
