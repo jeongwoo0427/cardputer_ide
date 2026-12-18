@@ -1,0 +1,31 @@
+menu "Platform: LCD orientation"
+
+    config PF_LCD_SWAP_XY
+        bool "Swap X/Y (landscape)"
+        default y
+
+    config PF_LCD_MIRROR_X
+        bool "Mirror X"
+        default y
+
+    config PF_LCD_MIRROR_Y
+        bool "Mirror Y"
+        default n
+
+    config PF_LCD_GAP_X
+        int "Column offset in panel RAM"
+        default 40
+
+    config PF_LCD_GAP_Y
+        int "Row offset in panel RAM"
+        default 53
+
+    config PF_LCD_INVERT
+        bool "Invert colors (ST7789 IPS panels usually need this)"
+        default y
+
+    config PF_LCD_PCLK_MHZ
+        int "SPI clock (MHz)"
+        default 40
+
+endmenu

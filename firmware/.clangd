@@ -1,0 +1,14 @@
+CompileFlags:
+  CompilationDatabase: build
+  Remove:
+    - -mlongcalls
+    - -mdisable-hardware-atomics
+    - -fstrict-volatile-bitfields
+    - -fno-tree-switch-conversion
+    - -fno-shrink-wrap
+    - -fno-jump-tables
+    - -fmacro-prefix-map=*
+    - -specs=*
+Diagnostics:
+  Suppress:
+    - pp_file_not_found

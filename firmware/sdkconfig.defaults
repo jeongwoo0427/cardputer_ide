@@ -1,0 +1,19 @@
+# Target: M5Stack Cardputer ADV (ESP32-S3FN8, 8MB flash, no PSRAM)
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_FREERTOS_HZ=1000
+
+# Partition table is only used for the build-time size check.
+# On the device, M5Launcher decides where this app is placed.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# Logs over the USB-C port (idf.py monitor works without extra hardware)
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# ELF apps (P1+) execute from heap memory, which memory protection blocks.
+CONFIG_ESP_SYSTEM_MEMPROT_FEATURE=n
+
+# FAT on SD: long file names
+CONFIG_FATFS_LFN_HEAP=y

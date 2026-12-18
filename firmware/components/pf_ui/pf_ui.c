@@ -1,0 +1,214 @@
+/*
+ * Platform-internal LCD text UI.
+ * This is platform plumbing, not lesson material: lessons drive the ST7789
+ * themselves after claiming the LCD.
+ */
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "driver/gpio.h"
+#include "driver/spi_master.h"
+#include "esp_lcd_panel_io.h"
+#include "esp_lcd_panel_ops.h"
+#include "esp_lcd_panel_vendor.h"
+#include "esp_heap_caps.h"
+#include "esp_check.h"
+#include "esp_log.h"
+#include "board_pins.h"
+#include "pf_ui.h"
+
+static const char *TAG = "pf_ui";
+
+extern const uint8_t pf_font8x8[95][8];
+
+/* Kconfig leaves "n" booleans undefined; turn them into 0/1. */
+#ifdef CONFIG_PF_LCD_SWAP_XY
+#define LCD_SWAP_XY 1
+#else
+#define LCD_SWAP_XY 0
+#endif
+#ifdef CONFIG_PF_LCD_MIRROR_X
+#define LCD_MIRROR_X 1
+#else
+#define LCD_MIRROR_X 0
+#endif
+#ifdef CONFIG_PF_LCD_MIRROR_Y
+#define LCD_MIRROR_Y 1
+#else
+#define LCD_MIRROR_Y 0
+#endif
+#ifdef CONFIG_PF_LCD_INVERT
+#define LCD_INVERT 1
+#else
+#define LCD_INVERT 0
+#endif
+
+#define BUF_LINES 16
+#define BUF_PIXELS (BOARD_LCD_WIDTH * BUF_LINES)
+
+static esp_lcd_panel_handle_t s_panel;
+static uint16_t *s_buf;              /* DMA-capable pixel buffer */
+static SemaphoreHandle_t s_done;     /* given when a color transfer finishes */
+
+/* The panel expects RGB565 big-endian; the CPU is little-endian. */
+static inline uint16_t be16(uint16_t c)
+{
+    return (uint16_t)((c >> 8) | (c << 8));
+}
+
+static bool on_color_done(esp_lcd_panel_io_handle_t io,
+                          esp_lcd_panel_io_event_data_t *edata, void *ctx)
+{
+    BaseType_t woken = pdFALSE;
+    xSemaphoreGiveFromISR(s_done, &woken);
+    return woken == pdTRUE;
+}
+
+/* Send a block and wait until DMA is done, so s_buf can be reused. */
+static void blit(int x, int y, int w, int h)
+{
+    esp_lcd_panel_draw_bitmap(s_panel, x, y, x + w, y + h, s_buf);
+    xSemaphoreTake(s_done, portMAX_DELAY);
+}
+
+esp_err_t pf_ui_init(void)
+{
+    s_done = xSemaphoreCreateBinary();
+    ESP_RETURN_ON_FALSE(s_done, ESP_ERR_NO_MEM, TAG, "semaphore");
+
+    s_buf = heap_caps_malloc(BUF_PIXELS * sizeof(uint16_t), MALLOC_CAP_DMA);
+    ESP_RETURN_ON_FALSE(s_buf, ESP_ERR_NO_MEM, TAG, "dma buffer");
+
+    spi_bus_config_t bus = {
+        .mosi_io_num = BOARD_LCD_MOSI,
+        .miso_io_num = -1,
+        .sclk_io_num = BOARD_LCD_SCLK,
+        .quadwp_io_num = -1,
+        .quadhd_io_num = -1,
+        .max_transfer_sz = BUF_PIXELS * sizeof(uint16_t),
+    };
+    ESP_RETURN_ON_ERROR(spi_bus_initialize(BOARD_LCD_SPI_HOST, &bus, SPI_DMA_CH_AUTO),
+                        TAG, "spi bus");
+
+    esp_lcd_panel_io_handle_t io;
+    esp_lcd_panel_io_spi_config_t io_cfg = {
+        .cs_gpio_num = BOARD_LCD_CS,
+        .dc_gpio_num = BOARD_LCD_DC,
+        .spi_mode = 0,
+        .pclk_hz = CONFIG_PF_LCD_PCLK_MHZ * 1000 * 1000,
+        .trans_queue_depth = 4,
+        .on_color_trans_done = on_color_done,
+        .lcd_cmd_bits = 8,
+        .lcd_param_bits = 8,
+    };
+    ESP_RETURN_ON_ERROR(esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t)BOARD_LCD_SPI_HOST,
+                                                 &io_cfg, &io),
+                        TAG, "panel io");
+
+    esp_lcd_panel_dev_config_t panel_cfg = {
+        .reset_gpio_num = BOARD_LCD_RST,
+        .rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB,
+        .bits_per_pixel = 16,
+    };
+    ESP_RETURN_ON_ERROR(esp_lcd_new_panel_st7789(io, &panel_cfg, &s_panel), TAG, "panel");
+
+    esp_lcd_panel_reset(s_panel);
+    esp_lcd_panel_init(s_panel);
+    esp_lcd_panel_invert_color(s_panel, LCD_INVERT);
+    esp_lcd_panel_swap_xy(s_panel, LCD_SWAP_XY);
+    esp_lcd_panel_mirror(s_panel, LCD_MIRROR_X, LCD_MIRROR_Y);
+    esp_lcd_panel_set_gap(s_panel, CONFIG_PF_LCD_GAP_X, CONFIG_PF_LCD_GAP_Y);
+
+    pf_ui_clear(PF_BLACK);
+    esp_lcd_panel_disp_on_off(s_panel, true);
+
+    gpio_config_t bl = {
+        .pin_bit_mask = 1ULL << BOARD_LCD_BL,
+        .mode = GPIO_MODE_OUTPUT,
+    };
+    gpio_config(&bl);
+    gpio_set_level(BOARD_LCD_BL, 1);
+
+    ESP_LOGI(TAG, "lcd ready: swap=%d mirror=%d/%d gap=%d,%d invert=%d",
+             LCD_SWAP_XY, LCD_MIRROR_X, LCD_MIRROR_Y,
+             CONFIG_PF_LCD_GAP_X, CONFIG_PF_LCD_GAP_Y, LCD_INVERT);
+    return ESP_OK;
+}
+
+void pf_ui_fill(int x, int y, int w, int h, uint16_t color)
+{
+    if (w <= 0 || h <= 0) {
+        return;
+    }
+    int lines = BUF_PIXELS / w;
+    if (lines > h) {
+        lines = h;
+    }
+    uint16_t c = be16(color);
+    for (int i = 0; i < w * lines; i++) {
+        s_buf[i] = c;
+    }
+    for (int row = 0; row < h; row += lines) {
+        int n = (h - row < lines) ? h - row : lines;
+        blit(x, y + row, w, n);
+    }
+}
+
+void pf_ui_clear(uint16_t color)
+{
+    pf_ui_fill(0, 0, BOARD_LCD_WIDTH, BOARD_LCD_HEIGHT, color);
+}
+
+static void draw_glyph(int x, int y, int scale, uint16_t fg, uint16_t bg, char ch)
+{
+    if (ch < 0x20 || ch > 0x7E) {
+        ch = '?';
+    }
+    const uint8_t *g = pf_font8x8[ch - 0x20];
+    int size = 8 * scale;
+    uint16_t f = be16(fg), b = be16(bg);
+
+    for (int py = 0; py < size; py++) {
+        uint8_t bits = g[py / scale];
+        for (int px = 0; px < size; px++) {
+            s_buf[py * size + px] = (bits >> (px / scale)) & 1 ? f : b;
+        }
+    }
+    blit(x, y, size, size);
+}
+
+void pf_ui_text(int x, int y, int scale, uint16_t fg, uint16_t bg, const char *s)
+{
+    /* glyph must fit the DMA buffer: (8*scale)^2 <= BUF_PIXELS */
+    if (scale < 1) {
+        scale = 1;
+    } else if (scale > 4) {
+        scale = 4;
+    }
+    int step = 8 * scale;
+    for (; *s; s++) {
+        if (x + step > BOARD_LCD_WIDTH || y + step > BOARD_LCD_HEIGHT) {
+            break;
+        }
+        draw_glyph(x, y, scale, fg, bg, *s);
+        x += step;
+    }
+}
+
+void pf_ui_rowf(int row, uint16_t fg, uint16_t bg, const char *fmt, ...)
+{
+    char line[PF_UI_COLS + 1];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof(line), fmt, ap);
+    va_end(ap);
+
+    /* pad so leftovers from a previous, longer line are erased */
+    size_t len = strlen(line);
+    memset(line + len, ' ', PF_UI_COLS - len);
+    line[PF_UI_COLS] = '\0';
+
+    pf_ui_text(0, row * 8, 1, fg, bg, line);
+}
