@@ -1,11 +1,11 @@
 # cardputer-elf-host
 
-M5Stack Cardputer ADV용 ESP-IDF 펌웨어. 기존 M5Launcher를 유지한 채 Launcher로 설치하고, 그 안에서 C로 작성한 기기 제어 프로그램을 돌린다.
+M5Stack Cardputer ADV에서 임베디드 기기 제어를 C로 배우기 위한 학습 플랫폼.
 
-- 드라이버는 데이터시트를 보고 C로 직접 작성한다 (고수준 라이브러리 미사용)
-- 프로그램은 펌웨어 내장 모듈 + Wi‑Fi로 올리는 ELF 앱 두 가지로 실행한다
-- 배포는 M5Launcher를 통해서만 한다. **`idf.py flash`를 쓰지 않는다** — Launcher가 지워진다
+- **플랫폼 펌웨어**: 기존 M5Launcher를 유지한 채 Launcher로 설치한다. Mac에서 보낸 C 프로그램(ELF)을 Wi‑Fi로 받아 대신 실행한다.
+- **레슨 프로그램**: ESP-IDF 드라이버 API와 데이터시트만으로 기기를 초기화부터 직접 제어한다.
+- **흐름**: `nvim` 작성 → `cpx run lesson03` → 빌드·업로드·실행·로그 확인
 
-계획서: [docs/PLAN.md](docs/PLAN.md)
+배포는 M5Launcher로만 한다. **`idf.py flash`를 쓰지 않는다** — Launcher가 지워진다.
 
-상태: 계획 단계 (M0 전)
+계획서: [docs/PLAN.md](docs/PLAN.md) · 상태: 계획 단계
