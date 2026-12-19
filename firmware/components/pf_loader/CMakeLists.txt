@@ -1,0 +1,5 @@
+idf_component_register(
+    SRCS "pf_loader.c"
+    INCLUDE_DIRS "include"
+    REQUIRES espressif__elf_loader esp_driver_gpio esp_timer
+)

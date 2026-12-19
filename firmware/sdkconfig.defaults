@@ -17,3 +17,6 @@ CONFIG_ESP_SYSTEM_MEMPROT_FEATURE=n
 
 # FAT on SD: long file names
 CONFIG_FATFS_LFN_HEAP=y
+
+# ELF apps run inside the main task (P1); give them room
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192

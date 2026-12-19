@@ -1,5 +1,5 @@
 idf_component_register(
     SRCS "main.c"
     INCLUDE_DIRS "."
-    REQUIRES pf_board pf_ui app_update esp_partition spi_flash esp_timer
+    REQUIRES pf_board pf_ui pf_loader app_update esp_partition spi_flash esp_timer
 )

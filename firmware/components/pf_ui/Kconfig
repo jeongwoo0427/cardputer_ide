@@ -14,7 +14,15 @@ menu "Platform: LCD orientation"
 
     config PF_LCD_GAP_X
         int "Column offset in panel RAM"
-        default 40
+        default 39
+        help
+            Measured on device (P0): 38 hides the left column, 39 hides the
+            right column, so only 239 of 240 columns are visible. 39 keeps the
+            left edge (x=0) visible; x=239 sits under the bezel.
+
+    config PF_LCD_GAP_SWEEP
+        bool "Boot-time column offset sweep (orientation test)"
+        default n
 
     config PF_LCD_GAP_Y
         int "Row offset in panel RAM"

@@ -1,5 +1,5 @@
 /*
- * cpx platform — P0
+ * cpx platform — P0 diagnostics + P1 ELF test
  *
  * Goal of this milestone: prove the platform installs through M5Launcher and
  * boots on Cardputer ADV, and collect facts needed for P1:
@@ -24,6 +24,9 @@
 #include "board_pins.h"
 #include "pf_board.h"
 #include "pf_ui.h"
+#include "pf_loader.h"
+
+#define P1_TEST_APP "/sdcard/cpx/apps/hello.elf"
 
 static const char *TAG = "cpx";
 
@@ -83,6 +86,7 @@ void app_main(void)
     if (lcd_err != ESP_OK) {
         ESP_LOGE(TAG, "LCD init failed: %s", esp_err_to_name(lcd_err));
     } else {
+#ifdef CONFIG_PF_LCD_GAP_SWEEP
         /* Sweep the column offset around the default so the right one can be
          * read off the screen: both green lines must touch the edges. */
         for (int gx = CONFIG_PF_LCD_GAP_X - 2; gx <= CONFIG_PF_LCD_GAP_X + 2; gx++) {
@@ -92,7 +96,10 @@ void app_main(void)
             draw_orientation_test(label);
             vTaskDelay(pdMS_TO_TICKS(3000));
         }
+#endif
         pf_ui_set_gap(CONFIG_PF_LCD_GAP_X, CONFIG_PF_LCD_GAP_Y);
+        draw_orientation_test("LCD TEST");
+        vTaskDelay(pdMS_TO_TICKS(1500));
     }
 
     /* ---- where Launcher put us ---- */
@@ -138,7 +145,7 @@ void app_main(void)
         ESP_LOGW(TAG, "sd: not mounted (%s)", esp_err_to_name(sd_err));
     }
 
-    ESP_LOGI(TAG, "P0 diagnostics done. Please share this whole log.");
+    ESP_LOGI(TAG, "P0 diagnostics done.");
 
     if (lcd_err != ESP_OK) {
         return;
@@ -147,7 +154,7 @@ void app_main(void)
     /* ---- status screen ---- */
     pf_ui_clear(PF_BLACK);
     pf_ui_text(0, 0, 2, PF_YELLOW, PF_BLACK, "CPX PLATFORM");
-    pf_ui_rowf(2, PF_GRAY, PF_BLACK, "v%s  P0 diag", app->version);
+    pf_ui_rowf(2, PF_GRAY, PF_BLACK, "v%s  P1 elf test", app->version);
     pf_ui_rowf(4, PF_WHITE, PF_BLACK, "part %s %luK", run->label,
                (unsigned long)(run->size / 1024));
     pf_ui_rowf(5, PF_WHITE, PF_BLACK, "  @0x%06lx flash %luMB",
@@ -163,6 +170,28 @@ void app_main(void)
     } else {
         pf_ui_rowf(9, PF_RED, PF_BLACK, "sd  %s", esp_err_to_name(sd_err));
     }
+
+    /* ---- P1: load and run an ELF app from the SD card ---- */
+    pf_loader_init();
+    if (sd_err != ESP_OK) {
+        pf_ui_rowf(11, PF_RED, PF_BLACK, "elf skipped: no SD");
+    } else {
+        pf_ui_rowf(11, PF_YELLOW, PF_BLACK, "elf running hello.elf...");
+        char *argv[] = {"hello", "from", "cpx", NULL};
+        pf_run_result_t r;
+        pf_loader_run(P1_TEST_APP, 3, argv, &r);
+        if (r.err != 0) {
+            pf_ui_rowf(11, PF_RED, PF_BLACK, "elf FAIL err=%d", r.err);
+            pf_ui_rowf(12, PF_RED, PF_BLACK, "need %s", "cpx/apps/hello.elf");
+        } else {
+            int leak = (int)r.heap_before - (int)r.heap_after;
+            pf_ui_rowf(11, PF_GREEN, PF_BLACK, "elf OK rc=%d %uB load %lldms",
+                       r.exit_code, (unsigned)r.file_size, (long long)(r.load_us / 1000));
+            pf_ui_rowf(12, leak > 0 ? PF_RED : PF_GREEN, PF_BLACK, "elf used %uK, leak %dB",
+                       (unsigned)((r.heap_before - r.heap_loaded) / 1024), leak);
+        }
+    }
+    ESP_LOGI(TAG, "P1 test done. Please share this whole log.");
     pf_ui_rowf(15, PF_CYAN, PF_BLACK, "send idf.py monitor log");
 
     while (1) {
