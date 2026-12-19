@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CardputerIDE 0.8 확인: 파이썬 실행/모듈 import/오류 줄/중단 + SD 전체 파일 API. 결과를 Claude에게 붙여 주세요.
+# CardputerIDE 0.8 check: Python run / module import / error line / stop + the SD-wide file API. Paste the output to Claude.
 HOST="${CIDE_HOST:-cardputer.local}"; H="http://$HOST"
 A=(); [[ -n "${CIDE_PASS:-}" ]] && A=(-H "X-CIDE-Token: $CIDE_PASS")
 c() { curl -s -m 10 ${A[@]+"${A[@]}"} "$@"; }
@@ -15,10 +15,10 @@ echo "== run pybundle (util.py line 7 NameError expected at end)"; run pybundle
 printf 'n = 0\nwhile True:\n    n += 1\n' | put "$H/apps/pyloop?type=py" >/dev/null
 echo "== run pyloop, stop after 2 s"; E=$(c $H/info | python3 -c "import json,sys;print(json.load(sys.stdin)['log_end'])")
 c -X POST $H/run/pyloop >/dev/null; sleep 2; c -X POST $H/stop >/dev/null; sleep 2; c "$H/log?since=$E"
-echo "== fs: mkdir / put 한글 / rename / delete"
+echo "== fs: mkdir / put non-ASCII name / rename / delete"
 c -X PUT "$H/fs/CardputerIDE/t%20est?mkdir=1" -o /dev/null -w "%{http_code} "
-printf '안녕' | put "$H/fs/CardputerIDE/t%20est/%ED%95%9C%EA%B8%80.txt" -o /dev/null -w "%{http_code} "
-c -X POST "$H/fs/CardputerIDE/t%20est/%ED%95%9C%EA%B8%80.txt?to=CardputerIDE/t%20est/b.txt" -o /dev/null -w "%{http_code} "
+printf 'héllo' | put "$H/fs/CardputerIDE/t%20est/caf%C3%A9.txt" -o /dev/null -w "%{http_code} "
+c -X POST "$H/fs/CardputerIDE/t%20est/caf%C3%A9.txt?to=CardputerIDE/t%20est/b.txt" -o /dev/null -w "%{http_code} "
 c "$H/fs/CardputerIDE/t%20est/b.txt"; echo
 c -X DELETE "$H/fs/CardputerIDE/t%20est?recursive=1" -o /dev/null -w "%{http_code}\n"
 for a in pybundle pyloop; do c -X DELETE "$H/fs/CardputerIDE/apps/$a.py" >/dev/null; done

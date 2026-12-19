@@ -1,44 +1,44 @@
-# P1 실기 테스트 — ELF 앱 실행 검증
+# P1 device test — running ELF apps
 
-P1 목표: SD카드에 있는 C 프로그램(ELF)을 플랫폼이 불러와 실행할 수 있는지 확인한다. 이게 되면 이후 레슨 프로그램은 플랫폼 재설치 없이 돌릴 수 있다.
+P1 goal: check that the platform can load and run a C program (ELF) from the SD card. Once this works, later lesson programs run without reinstalling the platform.
 
-## 준비물 (맥 다운로드/CardputerIDE 폴더)
+## What you need (Downloads/CardputerIDE on the Mac)
 
 ```
 CardputerIDE/
-├─ cardputer_ide.bin     # v0.2.0-p1 플랫폼
+├─ cardputer_ide.bin     # v0.2.0-p1 platform
 └─ apps/
-   └─ hello.elf         # 테스트 앱 (1.6KB)
+   └─ hello.elf         # test app (1.6 KB)
 ```
 
-직접 빌드할 때:
+To build it yourself:
 
 ```sh
 cd firmware && idf.py build          # → build/cardputer_ide.bin
-cd ../apps/hello && idf.py build     # → build/hello.app.elf  (SD에는 hello.elf로 복사)
+cd ../apps/hello && idf.py build     # → build/hello.app.elf  (copy to the SD card as hello.elf)
 ```
 
-## 설치
+## Install
 
-1. `cide` 폴더를 통째로 SD카드 맨 위에 덮어쓴다. `CardputerIDE/apps/hello.elf`가 있어야 한다.
-2. Launcher에서 `CardputerIDE/cardputer_ide.bin`을 다시 설치한다.
+1. Copy the whole `cide` folder over the top level of the SD card. `CardputerIDE/apps/hello.elf` must exist.
+2. Reinstall `CardputerIDE/cardputer_ide.bin` from the Launcher.
 
-## 확인
+## Check
 
-부팅하면 LCD 테스트(1.5초) → 상태 화면이 나오고, 이어서 hello 앱이 자동으로 실행된다.
+At boot you get the LCD test (1.5 seconds) → the status screen, and then the hello app runs by itself.
 
-- **화면 백라이트가 3번 깜빡인다** ← ELF 앱이 하드웨어를 직접 제어했다는 증거
-- 상태 화면 아래쪽 두 줄:
+- **The screen backlight blinks 3 times** ← proof that the ELF app drove the hardware itself
+- The two bottom lines of the status screen:
 
 ```
-elf OK rc=42 1668B load ..ms     ← 앱이 main()에서 42를 반환
-elf used ..K, leak 0B            ← 앱이 쓴 메모리, 언로드 후 누수
+elf OK rc=42 1668B load ..ms     ← the app returned 42 from main()
+elf used ..K, leak 0B            ← memory the app used, leak after unloading
 ```
 
-실패하면 빨간 글씨로 `elf FAIL err=...`가 나온다.
+On failure, `elf FAIL err=...` appears in red.
 
-## 공유할 것
+## What to share
 
-1. 백라이트가 3번 깜빡였는지
-2. 상태 화면 사진 (특히 `elf` 두 줄)
-3. 가능하면 시리얼 로그: `hello from an ELF app!`부터 `exited with 42`까지
+1. Whether the backlight blinked 3 times
+2. A photo of the status screen (especially the two `elf` lines)
+3. If possible, the serial log from `hello from an ELF app!` to `exited with 42`

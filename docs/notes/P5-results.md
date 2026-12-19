@@ -1,17 +1,17 @@
-# P5 실기 결과 (2026-12-19)
+# P5 device results (2026-12-19)
 
-기기: Cardputer ADV, 펌웨어 0.6.0-p5 (`2976ca1`), 휴대폰 핫스팟(2.4GHz, WPA2)
+Device: Cardputer ADV, firmware 0.6.0-p5 (`2976ca1`), phone hotspot (2.4 GHz, WPA2)
 
-| 항목 | 결과 |
+| Item | Result |
 |---|---|
-| 키보드로 검색·비밀번호 입력·연결 | ✅ (첫 빌드는 연결 직후 인터럽트 워치독 리셋 → `2976ca1`에서 수정) |
-| NVS `cide` 저장 | ✅ `nvs_ok`, 재부팅 후에도 유지 |
-| 재부팅 후 자동 연결 | ✅ 부팅 3.1 s에 연결 시도, 7.7 s에 IP (재부팅 명령부터 응답까지 9 s) |
-| 스캔 (`/wifi/scan`) | ✅ 약 3 s, 중복 SSID 합쳐짐, 신호순 |
-| 설정 페이지 `/` | ✅ 공유기 쪽에서 열림 |
-| 공유기 쪽 알 수 없는 주소 | ✅ 404 (리디렉트는 핫스팟 쪽만) |
-| 핫스팟 + QR + 캡티브 포털 | ⏳ 폰으로 확인 필요. DNS 응답기는 호스트에서 검증함 |
+| Scan, password entry and connect with the keyboard | ✅ (the first build hit an interrupt watchdog reset right after connecting → fixed in `2976ca1`) |
+| NVS `cide` storage | ✅ `nvs_ok`, kept across reboots |
+| Auto connect after reboot | ✅ connect attempt at 3.1 s into boot, IP at 7.7 s (9 s from the reboot command to a response) |
+| Scan (`/wifi/scan`) | ✅ about 3 s, duplicate SSIDs merged, sorted by signal |
+| Setup page `/` | ✅ opens from the access point side |
+| Unknown paths on the access point side | ✅ 404 (redirects only on the hotspot side) |
+| Hotspot + QR + captive portal | ⏳ needs checking with a phone. The DNS responder was verified on the host |
 
-## 남은 것
+## Left over
 
-- 한글 SSID는 기기 화면 글꼴(ASCII 8x8)에서 `?`로 보인다. 웹 페이지에서는 정상. 기기 목록에서도 고를 수는 있다.
+- Non-ASCII SSIDs show as `?` in the device screen font (ASCII 8x8). Fine on the web page. They can still be picked from the device list.

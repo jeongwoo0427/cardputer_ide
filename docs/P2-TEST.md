@@ -1,47 +1,47 @@
-# P2 실기 테스트 — Wi‑Fi로 `cide run`
+# P2 device test — `cide run` over Wi-Fi
 
-P2 목표: 맥에서 `cide run hello` 한 줄로 **빌드 → Wi‑Fi 업로드 → 실행 → 출력 확인**이 되는지 확인한다.
+P2 goal: check that a single `cide run hello` on the Mac does **build → Wi-Fi upload → run → show the output**.
 
-## 1. Wi‑Fi 설정 파일 (SD카드)
+## 1. Wi-Fi settings file (SD card)
 
-SD카드에 `CardputerIDE/wifi.txt`를 만든다. 맥 다운로드/CardputerIDE의 `wifi.txt.example`을 복사해서 이름을 바꾸고 값을 채우면 된다.
+Create `CardputerIDE/wifi.txt` on the SD card. Copy `wifi.txt.example` from Downloads/CardputerIDE on the Mac, rename it and fill in the values.
 
 ```
-ssid=공유기이름
-password=비밀번호
+ssid=YourNetworkName
+password=YourPassword
 host=cardputer
 ```
 
-- 2.4GHz Wi‑Fi만 된다 (ESP32-S3는 5GHz 미지원).
-- 맥과 같은 공유기에 연결되어야 한다.
-- 이 파일은 SD카드에만 있고 저장소에는 올라가지 않는다. 플랫폼은 Launcher와 같이 쓰는 NVS 영역에 아무것도 쓰지 않는다.
+- Only 2.4 GHz Wi-Fi works (the ESP32-S3 has no 5 GHz).
+- It must be on the same access point as the Mac.
+- The file lives only on the SD card and is never committed. The platform writes nothing to the NVS area it shares with the Launcher.
 
-## 2. 플랫폼 설치
+## 2. Install the platform
 
-`CardputerIDE/cardputer_ide.bin`(v0.3.0-p2)을 Launcher로 설치한다.
+Install `CardputerIDE/cardputer_ide.bin` (v0.3.0-p2) through the Launcher.
 
-화면:
+Screen:
 
 ```
 CardputerIDE  0.3.0-p2
-wifi: 192.168.x.x          ← 초록색이면 연결됨
+wifi: 192.168.x.x          ← green means connected
 cardputer.local
 ready - cide run <app>
 ```
 
-## 3. 맥에서 실행
+## 3. Run from the Mac
 
-ESP-IDF가 설치되어 있어야 한다 (`docs/SETUP-macos.md`).
+ESP-IDF must be installed (`docs/SETUP-macos.md`).
 
 ```sh
 cd cardputer_ide
 git pull
 get_idf
-tools/cide info            # 연결 확인
-tools/cide run hello a b   # 빌드 → 업로드 → 실행
+tools/cide info            # check the connection
+tools/cide run hello a b   # build → upload → run
 ```
 
-기대 출력:
+Expected output:
 
 ```
 [cide] building apps/hello ...
@@ -58,12 +58,12 @@ hello from an ELF app! argc=3
 [cide] hello exited with 42
 ```
 
-백라이트가 3번 깜빡이고, 화면에 `last hello: rc=42`가 나온다.
+The backlight blinks 3 times and the screen shows `last hello: rc=42`.
 
-- 앱을 처음 빌드할 때는 ESP-IDF 전체를 한 번 컴파일하므로 1분 정도 걸린다. 그다음부터는 몇 초면 된다.
-- 편하게 쓰려면 `~/.zshrc`에 `export PATH="$HOME/<저장소 경로>/tools:$PATH"`를 추가해서 `cide`만 입력해도 되게 한다.
+- The first build of an app compiles all of ESP-IDF once, so it takes about a minute. After that it takes a few seconds.
+- For convenience, add `export PATH="$HOME/<repo path>/tools:$PATH"` to `~/.zshrc` so typing `cide` is enough.
 
-## 4. 새 앱 만들어 보기
+## 4. Try a new app
 
 ```sh
 cide new blink
@@ -71,18 +71,18 @@ nvim apps/blink/main/main.c
 cide run blink
 ```
 
-## 잘 안 될 때
+## Troubleshooting
 
-| 증상 | 확인 |
+| Symptom | Check |
 |---|---|
-| 화면에 `wifi: no CardputerIDE/wifi.txt` | SD카드 경로와 파일 이름 확인 (`CardputerIDE/wifi.txt`) |
-| `wifi: joining ...`에서 멈춤 | 2.4GHz인지, 비밀번호가 맞는지 확인 |
-| `cannot reach cardputer.local` | 화면의 IP로 시도: `CIDE_HOST=192.168.x.x cide info` |
-| 앱이 끝나지 않음 | `cide reboot` (P3에서 정식 중단 기능 추가 예정) |
-| `load failed` | 플랫폼이 export하지 않은 함수를 사용함. 로그에 함수 이름이 나온다 |
+| Screen shows `wifi: no CardputerIDE/wifi.txt` | check the SD card path and file name (`CardputerIDE/wifi.txt`) |
+| Stuck at `wifi: joining ...` | check it's 2.4 GHz and the password is right |
+| `cannot reach cardputer.local` | try the IP on the screen: `CIDE_HOST=192.168.x.x cide info` |
+| The app never ends | `cide reboot` (a proper stop comes in P3) |
+| `load failed` | the app uses a function the platform doesn't export. The log names the function |
 
-## 공유할 것
+## What to share
 
-1. 화면 사진 (Wi‑Fi 연결 후)
-2. `cide run hello a b` 출력 전체
-3. 안 됐다면 어느 단계에서 어떤 메시지가 나왔는지
+1. A photo of the screen (after Wi-Fi connects)
+2. The whole output of `cide run hello a b`
+3. If it failed, at which step and with what message

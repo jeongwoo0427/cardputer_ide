@@ -1,28 +1,28 @@
-# P0 실기 결과
+# P0 device results
 
-## 1차 (v0.0.1-p0, 2026-12-19)
+## Round 1 (v0.0.1-p0, 2026-12-19)
 
-부팅·화면·I2C·SD 모두 정상 동작.
+Boot, screen, I2C and SD all work.
 
-| 항목 | 결과 | 의미 |
+| Item | Result | Meaning |
 |---|---|---|
-| 설치 | Launcher로 설치, 정상 부팅 | 배포 경로 확정 |
-| 파티션 | `cpxpla…` 320K @0x170000 | Launcher가 앱 크기에 맞춰 파티션을 새로 만든다 → 고정 크기 제한 없음 |
-| 힙 | 내부 356K 남음, 최대 블록 304K | Wi‑Fi 전 기준 |
-| 실행 가능 힙 | 325K, 최대 블록 304K, 메모리 보호 off | ELF 앱 공간 충분 (Wi‑Fi로 약 50~80K 감소 예상) |
-| I2C | 0x18, 0x34, **0x69** | BMI270이 0x68이 아니라 0x69 (SDO=High). 문서 기반 예상과 달랐던 첫 사례 |
-| SD | 60940MB, 루트 16개 | SPI3 + FAT 정상 |
-| 화면 방향 | 상하 OK, 글자 정상, **오른쪽 초록 선이 화면 밖** | 열 오프셋(GAP X) 1픽셀 어긋남 |
+| Install | installed through the Launcher, boots fine | deployment path settled |
+| Partition | `cpxpla…` 320K @0x170000 | the Launcher creates a partition sized to the app → no fixed size limit |
+| Heap | 356K internal free, largest block 304K | before Wi-Fi |
+| Executable heap | 325K, largest block 304K, memory protection off | plenty of room for ELF apps (Wi-Fi expected to take about 50–80K) |
+| I2C | 0x18, 0x34, **0x69** | the BMI270 is at 0x69, not 0x68 (SDO=High). First case where reality differed from the docs |
+| SD | 60940 MB, 16 entries at the root | SPI3 + FAT fine |
+| Screen orientation | top/bottom OK, text OK, **right green line off screen** | column offset (GAP X) off by 1 pixel |
 
-## 2차 (v0.0.2-p0) — 확인할 것
+## Round 2 (v0.0.2-p0) — what to check
 
-- 부팅 시 `GAP X 38`~`GAP X 42`가 3초씩 차례로 나온다.
-- **좌우 초록 선이 둘 다 가장자리에 붙어 보이는 값**을 찾는다 → 그 값을 기본값으로 확정.
-- 상태 화면의 `i2c` 줄이 초록색인지 확인 (0x69 반영).
+- At boot, `GAP X 38` to `GAP X 42` are shown for 3 seconds each.
+- Find **the value where both the left and right green lines touch the edges** → make it the default.
+- Check that the `i2c` line on the status screen is green (0x69 applied).
 
-## 2차 결과 (v0.0.2-p0)
+## Round 2 results (v0.0.2-p0)
 
-- GAP X 38: 왼쪽 초록 선이 안 보임 / GAP X 39: 오른쪽 초록 선이 안 보임
-- → 두 선이 동시에 보이는 값이 없다. 화면에 실제로 보이는 열은 239개이고, 가장자리 1픽셀은 케이스 테두리 아래에 가려진다.
-- **GAP X = 39로 확정** (x=0 보임, x=239 가려짐). GAP Y = 53은 상하 모두 정상.
-- 오프셋 스윕은 `menuconfig → Platform: LCD orientation → Boot-time column offset sweep`으로 다시 켤 수 있다.
+- GAP X 38: left green line not visible / GAP X 39: right green line not visible
+- → no value shows both lines. 239 columns are actually visible; the edge pixel is hidden under the case bezel.
+- **GAP X = 39 settled** (x=0 visible, x=239 hidden). GAP Y = 53 is fine top and bottom.
+- The offset sweep can be turned on again with `menuconfig → Platform: LCD orientation → Boot-time column offset sweep`.

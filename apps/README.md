@@ -1,19 +1,19 @@
-# 앱
+# Apps
 
-앱 한 개 = SD카드 `CardputerIDE/apps/<이름>.wasm` 또는 `.elf` 파일 하나. 같은 이름이면 `.wasm`이 우선이다.
+One app = one file on the SD card: `CardputerIDE/apps/<name>.wasm` or `.elf`. If both exist, `.wasm` wins.
 
-- **C (WebAssembly)**: `apps/<이름>/main.c` 하나. `sdk/c/include`의 ESP-IDF 모양 헤더를 쓴다. `tools/wasmcc <이름>` → `build/<이름>.wasm` (웹 IDE는 같은 컴파일러를 브라우저에서 실행)
-- **C (네이티브 ELF)**: ESP-IDF 프로젝트. `cide build <이름>` → `build/<이름>.app.elf`
+- **C (WebAssembly)**: a single `apps/<name>/main.c`, using the ESP-IDF-style headers in `sdk/c/include`. `tools/wasmcc <name>` → `build/<name>.wasm` (the web IDE runs the same compiler in the browser)
+- **C (native ELF)**: an ESP-IDF project. `cide build <name>` → `build/<name>.app.elf`
 
-| 앱 | 내용 |
+| App | What |
 |---|---|
-| `_template/` | `cide new <이름>`이 복사하는 템플릿 |
-| `selftest/` | P3 자가 테스트 (WebAssembly): GPIO·레지스터·타이밍·CRC 검사 |
-| `crash/` | P3: 포인터로 레지스터를 쓰면 앱만 멈추는지 확인 (WebAssembly) |
-| `hello/` | P1 검증용 (ELF). 인자 출력, 힙 조회, 백라이트(G38) 3번 깜빡임, `main()`에서 42 반환 |
+| `_template/` | the template that `cide new <name>` copies |
+| `selftest/` | P3 self-test (WebAssembly): GPIO, registers, timing, CRC checks |
+| `crash/` | P3: checks that writing registers through a pointer stops only the app (WebAssembly) |
+| `hello/` | P1 check (ELF). Prints its arguments, reads the heap, blinks the backlight (G38) 3 times, returns 42 from `main()` |
 
-## 규칙
+## Rules
 
-- `sdkconfig.defaults`의 tick rate 등은 플랫폼과 같아야 한다 (예: `pdMS_TO_TICKS`가 컴파일 시점 값으로 계산됨).
-- 앱이 호출할 수 있는 함수는 플랫폼이 export한 것뿐이다. 목록은 `firmware/components/pf_loader/pf_loader.c`의 심볼 표와 elf_loader 기본 libc 표.
-- export되지 않은 함수를 쓰면 로드 단계에서 실패한다. 필요하면 플랫폼에 추가한다.
+- `sdkconfig.defaults` settings such as the tick rate must match the platform (`pdMS_TO_TICKS`, for example, is computed at compile time).
+- Apps can only call functions the platform exports: the symbol table in `firmware/components/pf_loader/pf_loader.c` and elf_loader's default libc table.
+- Using a function that isn't exported fails at load time. Add it to the platform if you need it.

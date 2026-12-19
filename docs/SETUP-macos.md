@@ -1,13 +1,13 @@
-# macOS 개발 환경 준비 (M0)
+# macOS development setup (M0)
 
-## 1. 기본 도구
+## 1. Basic tools
 
 ```sh
 xcode-select --install
 brew install cmake ninja dfu-util python3
 ```
 
-## 2. ESP-IDF v5.5.7 설치
+## 2. Install ESP-IDF v5.5.7
 
 ```sh
 mkdir -p ~/esp && cd ~/esp
@@ -16,51 +16,51 @@ cd esp-idf
 ./install.sh esp32s3
 ```
 
-`~/.zshrc`에 단축 명령을 추가한다:
+Add a shortcut to `~/.zshrc`:
 
 ```sh
 alias get_idf='. $HOME/esp/esp-idf/export.sh'
 ```
 
-새 터미널에서 `get_idf`를 실행하면 `idf.py`, `esptool.py`를 쓸 수 있다.
+Running `get_idf` in a new terminal makes `idf.py` and `esptool.py` available.
 
-## 3. 빌드 확인
+## 3. Check the build
 
 ```sh
 git clone https://github.com/jeongwoo0427/cardputer_ide.git
 cd cardputer_ide/firmware
 get_idf
-idf.py set-target esp32s3     # 처음 한 번
+idf.py set-target esp32s3     # once
 idf.py build
 ```
 
-결과물: `firmware/build/cardputer_ide.bin` (Launcher에 설치할 앱 이미지)
+Output: `firmware/build/cardputer_ide.bin` (the app image; see the README for installing it)
 
-> **`idf.py flash`는 쓰지 않는다.** 부트로더와 파티션 테이블을 덮어써서 Launcher가 지워진다.
+> Before 0.9 this was installed through M5Launcher and `idf.py flash` was off limits because it overwrote the Launcher. Since 0.9 CardputerIDE owns the whole flash: use the install page or `tools/install/flash-usb.command`.
 
 ## 4. nvim + clangd
 
-`idf.py build`를 한 번 하면 `firmware/build/compile_commands.json`이 생긴다. 저장소의 `firmware/.clangd`가 그 파일을 가리키고, clangd가 모르는 GCC 전용 플래그를 제거한다.
+After one `idf.py build`, `firmware/build/compile_commands.json` exists. The repo's `firmware/.clangd` points to it and drops GCC-only flags clangd doesn't know.
 
-- nvim LSP 설정에서 clangd를 켜면 `firmware/` 아래 C 파일에서 정의 이동, 자동완성, 오류 표시가 된다.
-- 표준 헤더를 못 찾는다는 경고가 남으면 Espressif의 clang을 설치해서 쓴다:
-  `python $IDF_PATH/tools/idf_tools.py install esp-clang` 후, nvim의 clangd 경로를 `~/.espressif/tools/esp-clang/*/esp-clang/bin/clangd`로 지정한다.
+- Enable clangd in your nvim LSP config for go-to-definition, completion and diagnostics in C files under `firmware/`.
+- If warnings about missing standard headers remain, use Espressif's clang:
+  `python $IDF_PATH/tools/idf_tools.py install esp-clang`, then point nvim's clangd path to `~/.espressif/tools/esp-clang/*/esp-clang/bin/clangd`.
 
-## 5. 플래시 백업 (선택)
+## 5. Flash backup (optional)
 
-Launcher로 설치하는 것만으로 보통 충분하다. Launcher에 계속 쓸 다른 펌웨어가 깔려 있다면, 혹시 파티션이 바뀌어 지워질 때를 대비해 해 둔다.
+Useful if the Cardputer holds other firmware you want to keep.
 
-1. Cardputer의 **G0 버튼을 누른 채** USB-C를 꽂는다 (다운로드 모드).
-2. `get_idf` 후 저장소 루트에서 `tools/backup.sh`를 실행한다 (약 2분).
-3. 케이블을 뺐다 다시 꽂으면 평소처럼 부팅된다.
+1. **Hold the G0 button** on the Cardputer while plugging in USB-C (download mode).
+2. Run `get_idf`, then `tools/backup.sh` from the repo root (about 2 minutes).
+3. Unplug and replug the cable to boot normally.
 
-백업 파일은 `backups/`에 저장되고 git에는 올라가지 않는다. 복원 방법은 스크립트 상단 주석에 있다.
+Backups go to `backups/` and are not committed to git. How to restore is in the comment at the top of the script.
 
-## 6. 시리얼 로그 보기
+## 6. Serial log
 
 ```sh
 cd firmware && get_idf
-idf.py -p /dev/cu.usbmodem* monitor     # 종료: Ctrl-]
+idf.py -p /dev/cu.usbmodem* monitor     # quit: Ctrl-]
 ```
 
-`firmware/` 안에서 실행해야 크래시 주소가 소스 줄 번호로 변환된다. 모니터를 열면 기기가 리셋될 수 있다. 그러면 Launcher 시작 화면을 거쳐 설치된 앱이 다시 실행된다.
+Run it inside `firmware/` so crash addresses are translated to source lines. Opening the monitor may reset the device. Note that since 0.9 the USB port is a network by default; pick Settings → "Reboot for flashing (USB serial)" on the Cardputer to get the serial port.

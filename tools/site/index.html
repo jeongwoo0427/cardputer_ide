@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="ko">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20viewBox%3D%220%200%2032%2032%22%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%3E%3Crect%20x%3D%222%22%20y%3D%225%22%20width%3D%2228%22%20height%3D%2222%22%20rx%3D%224%22%20fill%3D%22%23e87518%22/%3E%3Crect%20x%3D%225%22%20y%3D%228%22%20width%3D%2222%22%20height%3D%2210%22%20rx%3D%221.5%22%20fill%3D%22%2314161d%22/%3E%3Cpath%20d%3D%22M11%2011l-2.5%202%202.5%202M21%2011l2.5%202-2.5%202M17.5%2010.5l-3%205%22%20fill%3D%22none%22%20stroke%3D%22%23ffb46b%22%20stroke-width%3D%221.4%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22/%3E%3Cg%20fill%3D%22%2314161d%22%20opacity%3D%22.55%22%3E%3Crect%20x%3D%226%22%20y%3D%2220%22%20width%3D%223%22%20height%3D%222%22%20rx%3D%22.5%22/%3E%3Crect%20x%3D%2210.5%22%20y%3D%2220%22%20width%3D%223%22%20height%3D%222%22%20rx%3D%22.5%22/%3E%3Crect%20x%3D%2215%22%20y%3D%2220%22%20width%3D%223%22%20height%3D%222%22%20rx%3D%22.5%22/%3E%3Crect%20x%3D%2219.5%22%20y%3D%2220%22%20width%3D%223%22%20height%3D%222%22%20rx%3D%22.5%22/%3E%3Crect%20x%3D%2224%22%20y%3D%2220%22%20width%3D%222%22%20height%3D%222%22%20rx%3D%22.5%22/%3E%3Crect%20x%3D%228%22%20y%3D%2223%22%20width%3D%2216%22%20height%3D%221.6%22%20rx%3D%22.5%22/%3E%3C/g%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CardputerIDE 설치 — Cardputer ADV</title>
+<title>Install CardputerIDE — Cardputer ADV</title>
 <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
 <style>
   :root { --bg:#14161d; --card:#1d2029; --fg:#e7e9ee; --dim:#9aa0ad; --acc:#e87518; }
@@ -27,47 +27,47 @@
 <body>
 <main>
   <h1><svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg"><rect x="2" y="5" width="28" height="22" rx="4" fill="#e87518"/><rect x="5" y="8" width="22" height="10" rx="1.5" fill="#14161d"/><path d="M11 11l-2.5 2 2.5 2M21 11l2.5 2-2.5 2M17.5 10.5l-3 5" fill="none" stroke="#ffb46b" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><g fill="#14161d" opacity=".55"><rect x="6" y="20" width="3" height="2" rx=".5"/><rect x="10.5" y="20" width="3" height="2" rx=".5"/><rect x="15" y="20" width="3" height="2" rx=".5"/><rect x="19.5" y="20" width="3" height="2" rx=".5"/><rect x="24" y="20" width="2" height="2" rx=".5"/><rect x="8" y="23" width="16" height="1.6" rx=".5"/></g></svg><span>CardputerIDE</span></h1>
-  <div class="sub">M5Stack Cardputer ADV에서 C·Python 앱을 만들고 실행하는 플랫폼 · <span class="ver" id="ver"></span></div>
+  <div class="sub">Build and run C and Python apps on the M5Stack Cardputer ADV · <span class="ver" id="ver"></span></div>
 
   <div class="card">
-    <h2>1. 설치 (처음 한 번)</h2>
-    <p>Chrome이나 Edge가 깔린 컴퓨터(맥·윈도·리눅스)가 필요해요.</p>
+    <h2>1. Install (once)</h2>
+    <p>You need a computer (Mac, Windows or Linux) with Chrome or Edge.</p>
     <ol>
-      <li>카드퓨터 옆 전원 스위치를 꺼요. USB 케이블이 꽂혀 있으면 뽑아요.</li>
-      <li><b>G0(Go) 버튼을 누른 채로</b> USB-C 케이블을 컴퓨터에 꽂고, 1초 뒤에 버튼을 놓아요.
-        화면이 꺼진 채로 있으면 정상이에요 (설치 대기 상태).</li>
-      <li>아래 버튼 → 목록에서 카드퓨터 포트(<i>USB JTAG/serial debug unit</i>) 선택 → <b>Install</b>.</li>
-      <li>끝나면 케이블을 뽑고 전원 스위치를 껐다 켜요. 로고 다음에 메뉴가 나오면 설치 완료.</li>
+      <li>Switch the Cardputer off with the power switch on its side. Unplug the USB cable if it is connected.</li>
+      <li><b>Hold the G0 (Go) button</b> while you plug the USB-C cable into the computer, then let go after a second.
+        The screen stays dark — that's expected (it is waiting to be flashed).</li>
+      <li>Click the button below → pick the Cardputer's port (<i>USB JTAG/serial debug unit</i>) → <b>Install</b>.</li>
+      <li>When it finishes, unplug the cable and switch the power off and on. The menu after the logo means it's installed.</li>
     </ol>
     <p style="margin:18px 0 6px">
       <esp-web-install-button manifest="latest/install.json">
-        <button slot="activate">카드퓨터에 설치</button>
-        <span slot="unsupported">이 브라우저는 USB 설치를 못 해요. 컴퓨터의 Chrome이나 Edge로 열어 주세요.</span>
-        <span slot="not-allowed">https 주소에서만 설치할 수 있어요.</span>
+        <button slot="activate">Install on Cardputer</button>
+        <span slot="unsupported">This browser can't install over USB. Open this page in Chrome or Edge on a computer.</span>
+        <span slot="not-allowed">Installing works only from an https address.</span>
       </esp-web-install-button>
     </p>
-    <div class="warn">이미 CardputerIDE가 깔려 있다면 이 페이지가 필요 없어요. 카드퓨터 <b>Settings → Check for updates</b>로 업데이트해요.
-      그래도 다시 설치하려면 위 1~2번처럼 G0를 누른 채 연결하거나, 카드퓨터에서 <b>Settings → Reboot for flashing</b>을 고른 뒤 버튼을 눌러요.
-      설치 중 <i>Erase device</i>를 체크하지 않으면 저장된 와이파이와 SD카드는 그대로 남아요.</div>
+    <div class="warn">Already running CardputerIDE? You don't need this page — update with <b>Settings → Check for updates</b> on the Cardputer.
+      To reinstall anyway, connect while holding G0 as in steps 1–2, or pick <b>Settings → Reboot for flashing</b> on the Cardputer, then click the button.
+      Saved Wi-Fi networks and the SD card are kept unless you tick <i>Erase device</i>.</div>
   </div>
 
   <div class="card">
-    <h2>2. 와이파이</h2>
-    카드퓨터 홈에서 <b>Wi‑Fi</b> → 네트워크 선택 → 비밀번호 입력. 연결되면 웹 IDE가 SD카드에 자동으로 받아져요 (처음 한 번, 약 1분).
+    <h2>2. Wi-Fi</h2>
+    On the Cardputer home screen: <b>Wi‑Fi</b> → pick a network → enter the password. Once connected, the web IDE downloads to the SD card by itself (first time only, about a minute).
   </div>
 
   <div class="card">
-    <h2>3. 코딩</h2>
-    같은 와이파이의 컴퓨터에서 <a href="http://cardputer.local/">http://cardputer.local/</a> 을 열어요.
-    USB 케이블로 연결돼 있으면 <code>http://192.168.7.1/</code> 도 돼요.
+    <h2>3. Code</h2>
+    On a computer on the same Wi-Fi, open <a href="http://cardputer.local/">http://cardputer.local/</a>.
+    Over the USB cable, <code>http://192.168.7.1/</code> works too.
   </div>
 
   <div class="card">
-    <h2>업데이트</h2>
-    카드퓨터 <b>Settings → Check for updates</b>, 또는 웹 IDE 명령 팔레트의 <b>Device: Check for Updates</b>.
-    새 펌웨어가 제대로 안 켜지면 이전 버전으로 자동으로 돌아가요.
+    <h2>Updates</h2>
+    <b>Settings → Check for updates</b> on the Cardputer, or <b>Device: Check for Updates</b> in the web IDE command palette.
+    If a new firmware fails to start, the Cardputer goes back to the previous version by itself.
   </div>
-  <p class="ver">소스: <a href="https://github.com/jeongwoo0427/cardputer_ide">github.com/jeongwoo0427/cardputer_ide</a></p>
+  <p class="ver">Source: <a href="https://github.com/jeongwoo0427/cardputer_ide">github.com/jeongwoo0427/cardputer_ide</a></p>
 </main>
 <script>
 fetch('latest/manifest.json').then(r => r.json()).then(m => { document.getElementById('ver').textContent = 'v' + m.version; }).catch(() => {});
