@@ -215,8 +215,8 @@ static esp_err_t h_status(httpd_req_t *req)
     json_str(j, 1024, s.host);
     cat(j, 1024, ",\"reason\":");
     json_str(j, 1024, pf_net_reason_str(s.last_reason));
-    snprintf(tmp, sizeof(tmp), ",\"ap_on\":%s,\"ap_clients\":%d,\"ap_ssid\":",
-             s.ap_on ? "true" : "false", s.ap_clients);
+    snprintf(tmp, sizeof(tmp), ",\"mode\":\"%s\",\"ap_on\":%s,\"ap_clients\":%d,\"ap_off_in\":%d,\"ap_ssid\":",
+             pf_net_mode_name(s.mode), s.ap_on ? "true" : "false", s.ap_clients, s.ap_off_in);
     cat(j, 1024, tmp);
     json_str(j, 1024, s.ap_ssid);
     snprintf(tmp, sizeof(tmp), ",\"nvs_ok\":%s,\"join_done_id\":%lu,\"join_ok\":%s,\"saved\":[",

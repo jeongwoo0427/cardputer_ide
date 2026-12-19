@@ -1,7 +1,7 @@
 /*
  * Device settings for the web IDE's Settings dialog.
  *   GET  /device            {"brightness","dim_brightness","dim_after","off_after","sleep_after",
- *                            "auto_hotspot","usb_mode","usb_mode_now","password_set","host","version",
+ *                            "net_mode","usb_mode","usb_mode_now","password_set","host","version",
  *                            "battery","charging","usb_power"}
  *   PUT  /device            same keys, any subset (JSON body)
  *   POST /device/preview    {"brightness": n}  show for a moment, not saved
@@ -84,7 +84,7 @@ static cJSON *settings_json(void)
     cJSON_AddNumberToObject(j, "dim_after", pc.t_dim);
     cJSON_AddNumberToObject(j, "off_after", pc.t_off);
     cJSON_AddNumberToObject(j, "sleep_after", pc.t_sleep);
-    cJSON_AddBoolToObject(j, "auto_hotspot", net.ap_auto);
+    cJSON_AddStringToObject(j, "net_mode", pf_net_mode_name(net.mode));
     cJSON_AddStringToObject(j, "hotspot_ssid", net.ap_ssid);
     cJSON_AddStringToObject(j, "usb_mode", usb.saved == PF_USB_NETWORK ? "network" : "serial");
     cJSON_AddStringToObject(j, "usb_mode_now", usb.mode == PF_USB_NETWORK ? "network" : "serial");
@@ -127,9 +127,11 @@ static esp_err_t h_device(httpd_req_t *req)
         pc.t_off = num(in, "off_after", pc.t_off, 0, 65535);
         pc.t_sleep = num(in, "sleep_after", pc.t_sleep, 0, 65535);
         pf_power_set(&pc);
-        const cJSON *ah = cJSON_GetObjectItem(in, "auto_hotspot");
-        if (cJSON_IsBool(ah)) {
-            pf_net_set_ap_auto(cJSON_IsTrue(ah));
+        const cJSON *nm = cJSON_GetObjectItem(in, "net_mode");
+        if (cJSON_IsString(nm)) {
+            const char *v = nm->valuestring;
+            pf_net_set_mode(strcmp(v, "off") == 0 ? PF_NET_MODE_OFF :
+                            strcmp(v, "hotspot") == 0 ? PF_NET_MODE_HOTSPOT : PF_NET_MODE_WIFI);
         }
         const cJSON *um = cJSON_GetObjectItem(in, "usb_mode");
         if (cJSON_IsString(um)) {

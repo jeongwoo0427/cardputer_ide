@@ -14,7 +14,8 @@
  *   webpass   str  web password, salted hash (pf_auth.c)
  *   token     str  (P2-P5) old API token, turned into webpass once
  *   ap_pass   str  hotspot password (random, kept so the QR code stays valid)
- *   ap_auto   u8   start hotspot when no saved network connects (default 1)
+ *   net_mode  u8   pf_net_mode_t: 0 off, 1 Wi-Fi (default), 2 hotspot
+ *   (ap_auto  u8   before 0.9.11: auto hotspot; ignored now)
  *
  * One task (net_task) owns connecting. The UI and HTTP side only post
  * requests (join, rescan) and read the status snapshot.
@@ -31,10 +32,12 @@
 #include "esp_mac.h"
 #include "esp_netif.h"
 #include "esp_random.h"
+#include "esp_timer.h"
 #include "esp_wifi.h"
 #include "mdns.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+#include "pf_board.h"
 #include "pf_net.h"
 #include "pf_net_priv.h"
 
@@ -59,7 +62,8 @@ static SemaphoreHandle_t s_radio;     /* scan and connect attempts exclude each 
 static esp_netif_t *s_sta, *s_ap;
 static esp_netif_t *s_extra_nif;   /* USB network: mDNS is driven by hand there */
 static bool s_started, s_services;
-static bool s_ap_by_auto;             /* hotspot was started by the fallback, not the user */
+static wifi_mode_t s_radio_mode = WIFI_MODE_NULL;   /* NULL = radio stopped; owned under s_radio */
+static int s_ps = -1;                 /* current wifi_ps_type_t */
 
 static cred_t s_saved[PF_NET_MAX_SAVED];
 static int s_nsaved;
@@ -198,7 +202,7 @@ static void nvs_load(void)
     if (nvs_open(NS, NVS_READONLY, &h) != ESP_OK) {
         return;   /* namespace not created yet: defaults */
     }
-    uint8_t n = 0, ap_auto = 1;
+    uint8_t n = 0, mode = PF_NET_MODE_WIFI;
     nvs_get_u8(h, "wn", &n);
     for (int i = 0; i < n && i < PF_NET_MAX_SAVED; i++) {
         char key[8];
@@ -223,8 +227,8 @@ static void nvs_load(void)
     nvs_get_str(h, "token", s_legacy_token, &len);
     len = sizeof(s_st.ap_pass);
     nvs_get_str(h, "ap_pass", s_st.ap_pass, &len);
-    nvs_get_u8(h, "ap_auto", &ap_auto);
-    s_st.ap_auto = ap_auto != 0;
+    nvs_get_u8(h, "net_mode", &mode);
+    s_st.mode = mode <= PF_NET_MODE_HOTSPOT ? (pf_net_mode_t)mode : PF_NET_MODE_WIFI;
     nvs_close(h);
 }
 
@@ -510,75 +514,118 @@ static void ap_prepare(void)
     esp_netif_dhcps_start(s_ap);
 }
 
-/* Never called with s_radio held: it takes it, so a mode change cannot
- * land in the middle of a scan or a join. */
-static esp_err_t ap_set(bool on, bool by_auto)
+/* Power save: on battery the modem sleeps between beacons (the web IDE still works,
+ * replies take a little longer); with a computer on USB it stays fully awake. */
+static void apply_ps(void)
 {
-    LOCK();
-    bool was = s_st.ap_on;
-    UNLOCK();
-    if (on == was) {
-        if (on && !by_auto) {
-            s_ap_by_auto = false;   /* the user now owns it */
-        }
+    if (s_radio_mode == WIFI_MODE_NULL) {
+        return;
+    }
+    pf_battery_t b;
+    pf_board_battery(&b);
+    int want = b.usb ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM;
+    if (want != s_ps && esp_wifi_set_ps((wifi_ps_type_t)want) == ESP_OK) {
+        s_ps = want;
+    }
+}
+
+/* caller holds s_radio. WIFI_MODE_NULL stops the radio. */
+static esp_err_t radio_locked(wifi_mode_t m)
+{
+    if (m == s_radio_mode) {
         return ESP_OK;
     }
-    if (xSemaphoreTake(s_radio, pdMS_TO_TICKS(40000)) != pdTRUE) {
-        return ESP_ERR_TIMEOUT;
+    esp_err_t err;
+    if (m == WIFI_MODE_NULL) {
+        err = esp_wifi_stop();
+    } else {
+        err = esp_wifi_set_mode(m);
+        if (err == ESP_OK && s_radio_mode == WIFI_MODE_NULL) {
+            err = esp_wifi_start();
+        }
     }
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "radio -> %d: %s", m, esp_err_to_name(err));
+        return err;
+    }
+    s_radio_mode = m;
+    s_ps = -1;
+    apply_ps();
+    ESP_LOGI(TAG, "radio %s", m == WIFI_MODE_NULL ? "off" : m == WIFI_MODE_APSTA ? "hotspot" : "Wi-Fi");
+    return ESP_OK;
+}
+
+static void radio(wifi_mode_t m)
+{
+    xSemaphoreTake(s_radio, portMAX_DELAY);
+    radio_locked(m);
+    xSemaphoreGive(s_radio);
+}
+
+/* net_task only. The hotspot runs as AP+STA so phones on it can still scan and join a router. */
+static void hotspot(bool on)
+{
+    if (on == s_st.ap_on) {
+        return;
+    }
+    xSemaphoreTake(s_radio, portMAX_DELAY);
     esp_err_t err;
     if (on) {
+        if (s_st.state == PF_NET_CONNECTED || s_st.state == PF_NET_CONNECTING) {
+            esp_wifi_disconnect();
+        }
         wifi_config_t ac = {0};
         strlcpy((char *)ac.ap.ssid, s_st.ap_ssid, sizeof(ac.ap.ssid));
         ac.ap.ssid_len = strlen(s_st.ap_ssid);
         strlcpy((char *)ac.ap.password, s_st.ap_pass, sizeof(ac.ap.password));
         ac.ap.authmode = WIFI_AUTH_WPA2_PSK;
-        ac.ap.channel = 1;            /* follows the router's channel when joined */
+        ac.ap.channel = 1;
         ac.ap.max_connection = 4;
-        err = esp_wifi_set_mode(WIFI_MODE_APSTA);
+        err = radio_locked(WIFI_MODE_APSTA);
         if (err == ESP_OK) {
             err = esp_wifi_set_config(WIFI_IF_AP, &ac);
         }
-        if (err == ESP_OK) {
-            pf_dns_start();
-            start_services();
-        }
     } else {
-        err = esp_wifi_set_mode(WIFI_MODE_STA);
+        err = radio_locked(s_st.mode == PF_NET_MODE_WIFI ? WIFI_MODE_STA : WIFI_MODE_NULL);
     }
     xSemaphoreGive(s_radio);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "hotspot %s: %s", on ? "on" : "off", esp_err_to_name(err));
-        return err;
+        return;
+    }
+    if (on) {
+        pf_dns_start();
+        start_services();
     }
     LOCK();
     s_st.ap_on = on;
-    if (!on) {
-        s_st.ap_clients = 0;
-    }
+    s_st.ap_clients = 0;
+    s_st.ap_off_in = on ? PF_NET_HOTSPOT_IDLE_S : 0;
     UNLOCK();
-    s_ap_by_auto = on && by_auto;
-    ESP_LOGI(TAG, "hotspot %s%s: %s", on ? "on" : "off", by_auto ? " (auto)" : "", s_st.ap_ssid);
-    return ESP_OK;
+    ESP_LOGI(TAG, "hotspot %s: %s", on ? "on" : "off", s_st.ap_ssid);
 }
 
-esp_err_t pf_net_hotspot(bool on)
+const char *pf_net_mode_name(pf_net_mode_t m)
 {
-    if (!s_started) {
-        return ESP_ERR_INVALID_STATE;
+    return m == PF_NET_MODE_OFF ? "off" : m == PF_NET_MODE_HOTSPOT ? "hotspot" : "wifi";
+}
+
+esp_err_t pf_net_set_mode(pf_net_mode_t m)
+{
+    if (m > PF_NET_MODE_HOTSPOT) {
+        return ESP_ERR_INVALID_ARG;
     }
-    return ap_set(on, false);
-}
-
-esp_err_t pf_net_set_ap_auto(bool on)
-{
     LOCK();
-    s_st.ap_auto = on;
+    bool same = s_st.mode == m;
+    s_st.mode = m;
     UNLOCK();
-    if (s_ev) {
-        xEventGroupSetBits(s_ev, BIT_CMD);   /* re-evaluate now */
+    if (!same) {
+        ESP_LOGI(TAG, "mode: %s", pf_net_mode_name(m));
     }
-    return nvs_put_u8("ap_auto", on ? 1 : 0);
+    if (s_ev) {
+        xEventGroupSetBits(s_ev, BIT_CMD);   /* net_task applies it */
+    }
+    return nvs_put_u8("net_mode", (uint8_t)m);
 }
 
 /* ---------- events ---------- */
@@ -599,7 +646,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         LOCK();
         s_st.last_reason = d->reason;
         s_st.retries++;
-        if (s_st.state == PF_NET_CONNECTED) {
+        if (s_st.state == PF_NET_CONNECTED && s_st.mode == PF_NET_MODE_WIFI) {
             s_st.state = PF_NET_SEARCHING;
             s_st.ip[0] = '\0';
         }
@@ -690,8 +737,16 @@ int pf_net_scan(pf_net_ap_t *out, int max)
     if (xSemaphoreTake(s_radio, pdMS_TO_TICKS(40000)) != pdTRUE) {
         return -1;
     }
+    bool woke = s_radio_mode == WIFI_MODE_NULL;
+    if (woke && radio_locked(WIFI_MODE_STA) != ESP_OK) {
+        xSemaphoreGive(s_radio);
+        return -1;
+    }
     int n = scan_locked(out, max);
     xSemaphoreGive(s_radio);
+    if (woke) {
+        xEventGroupSetBits(s_ev, BIT_CMD);   /* net_task puts the radio back to sleep if unused */
+    }
     return n;
 }
 
@@ -762,11 +817,6 @@ static bool try_connect(const char *ssid, const char *pass)
 static void after_connected(void)
 {
     start_services();
-    /* An auto-started hotspot goes away once the router works again, unless
-     * someone is using it right now (e.g. the setup page). */
-    if (s_ap_by_auto && s_st.ap_clients == 0) {
-        ap_set(false, true);
-    }
 }
 
 static bool take_join(cred_t *out, uint32_t *id)
@@ -814,143 +864,203 @@ static void wait_cmd(TickType_t ticks)
     xEventGroupWaitBits(s_ev, BIT_CMD, pdTRUE, pdFALSE, ticks);
 }
 
+/* Joining from any mode: wake the radio (keep the hotspot up while trying, so a
+ * phone on it sees the result), and on success the mode becomes Wi-Fi. */
+static void do_join(const cred_t *j, uint32_t jid)
+{
+    xSemaphoreTake(s_radio, portMAX_DELAY);
+    if (!s_st.ap_on) {
+        radio_locked(WIFI_MODE_STA);
+    }
+    bool ok = try_connect(j->ssid, j->pass);
+    if (ok) {
+        remember(j->ssid, j->pass);
+    }
+    xSemaphoreGive(s_radio);
+    LOCK();
+    s_st.join_ok = ok;
+    s_st.join_done_id = jid;
+    if (!ok) {
+        s_st.state = PF_NET_FAILED;
+        strlcpy(s_st.ssid, j->ssid, sizeof(s_st.ssid));
+    }
+    bool from_hotspot = s_st.ap_on;
+    UNLOCK();
+    if (ok) {
+        after_connected();
+        if (s_st.mode != PF_NET_MODE_WIFI) {
+            pf_net_set_mode(PF_NET_MODE_WIFI);
+            if (from_hotspot) {
+                vTaskDelay(pdMS_TO_TICKS(5000));   /* let the phone read the result first */
+            }
+        }
+    } else {
+        wait_cmd(pdMS_TO_TICKS(3000));   /* let the UI show FAILED */
+    }
+}
+
+static void run_off(void)
+{
+    hotspot(false);
+    if (s_st.state == PF_NET_CONNECTED || s_st.state == PF_NET_CONNECTING) {
+        xSemaphoreTake(s_radio, portMAX_DELAY);
+        esp_wifi_disconnect();
+        xSemaphoreGive(s_radio);
+    }
+    radio(WIFI_MODE_NULL);
+    set_state(PF_NET_IDLE, "");
+    wait_cmd(portMAX_DELAY);
+}
+
+static void run_hotspot(int64_t *idle_since)
+{
+    if (!s_st.ap_on) {
+        hotspot(true);
+        *idle_since = esp_timer_get_time();
+    }
+    set_state(PF_NET_IDLE, "");
+    int64_t now = esp_timer_get_time();
+    if (s_st.ap_clients > 0) {
+        *idle_since = now;
+    }
+    int left = PF_NET_HOTSPOT_IDLE_S - (int)((now - *idle_since) / 1000000);
+    LOCK();
+    s_st.ap_off_in = s_st.ap_clients > 0 ? -1 : (left > 0 ? left : 0);
+    UNLOCK();
+    if (left <= 0) {
+        ESP_LOGI(TAG, "hotspot unused for %d min: off", PF_NET_HOTSPOT_IDLE_S / 60);
+        pf_net_set_mode(PF_NET_MODE_OFF);
+        return;
+    }
+    wait_cmd(pdMS_TO_TICKS(2000));
+}
+
+/* Wi-Fi mode, connected: sit until something happens. */
+static void run_connected(void)
+{
+    EventBits_t b = xEventGroupWaitBits(s_ev, BIT_CMD | BIT_DISC, pdFALSE, pdFALSE, pdMS_TO_TICKS(3000));
+    if (!(b & (BIT_CMD | BIT_DISC))) {
+        /* refresh the signal level for the status bar (never inside LOCK) */
+        wifi_ap_record_t info;
+        if (esp_wifi_sta_get_ap_info(&info) == ESP_OK) {
+            LOCK();
+            s_st.rssi = info.rssi;
+            UNLOCK();
+        }
+        apply_ps();
+        return;
+    }
+    if (b & BIT_CMD) {
+        xEventGroupClearBits(s_ev, BIT_CMD);   /* join or mode change: handled at the top */
+        return;
+    }
+    xEventGroupClearBits(s_ev, BIT_DISC);
+    if (s_st.state == PF_NET_CONNECTED) {
+        return;      /* stale bit, still connected */
+    }
+    /* dropped: quick retry on the same network first */
+    cred_t c = {0};
+    LOCK();
+    int i = saved_index(s_st.ssid);
+    if (i >= 0) {
+        c = s_saved[i];
+    }
+    UNLOCK();
+    if (c.ssid[0]) {
+        vTaskDelay(pdMS_TO_TICKS(500));
+        xSemaphoreTake(s_radio, portMAX_DELAY);
+        bool ok = try_connect(c.ssid, c.pass);
+        xSemaphoreGive(s_radio);
+        if (ok) {
+            after_connected();
+        }
+    }
+}
+
+/* Wi-Fi mode, not connected: look for a saved network; the radio sleeps in between. */
+static void run_search(pf_net_ap_t *seen, int *idle_cycles)
+{
+    if (s_nsaved == 0) {
+        radio(WIFI_MODE_NULL);         /* nothing to join: woken by a scan or join request */
+        set_state(PF_NET_IDLE, "");
+        wait_cmd(portMAX_DELAY);
+        return;
+    }
+    xSemaphoreTake(s_radio, portMAX_DELAY);
+    radio_locked(WIFI_MODE_STA);
+    set_state(PF_NET_SEARCHING, NULL);
+    int n = seen ? scan_locked(seen, 20) : -1;
+    bool ok = false;
+    /* strongest saved network in range first */
+    for (int i = 0; i < n && !ok; i++) {
+        if (!seen[i].saved) {
+            continue;
+        }
+        cred_t c = {0};
+        LOCK();
+        int k = saved_index(seen[i].ssid);
+        if (k >= 0) {
+            c = s_saved[k];
+        }
+        bool other = s_join_req != s_join_taken || s_st.mode != PF_NET_MODE_WIFI;
+        UNLOCK();
+        if (other) {
+            break;
+        }
+        if (k >= 0) {
+            ok = try_connect(c.ssid, c.pass);
+            if (ok) {
+                remember(c.ssid, c.pass);   /* most recently used first */
+            }
+        }
+    }
+    if (!ok) {
+        radio_locked(WIFI_MODE_NULL);       /* sleep until the next look */
+    }
+    xSemaphoreGive(s_radio);
+    if (ok) {
+        *idle_cycles = 0;
+        after_connected();
+        return;
+    }
+    set_state(PF_NET_SEARCHING, "");
+    (*idle_cycles)++;
+    /* look again: soon at first, then every 30 s */
+    wait_cmd(pdMS_TO_TICKS(*idle_cycles < 3 ? 8000 : 30000));
+}
+
 static void net_task(void *arg)
 {
     pf_net_ap_t *seen = calloc(20, sizeof(pf_net_ap_t));
     int idle_cycles = 0;
+    int64_t ap_idle_since = 0;
 
     while (1) {
-        /* 1. an explicit join from the UI or the web page */
         cred_t j;
         uint32_t jid;
         if (take_join(&j, &jid)) {
-            xSemaphoreTake(s_radio, portMAX_DELAY);
-            bool ok = try_connect(j.ssid, j.pass);
-            if (ok) {
-                remember(j.ssid, j.pass);
-            }
-            xSemaphoreGive(s_radio);
-            LOCK();
-            s_st.join_ok = ok;
-            s_st.join_done_id = jid;
-            if (!ok) {
-                s_st.state = PF_NET_FAILED;
-                strlcpy(s_st.ssid, j.ssid, sizeof(s_st.ssid));
-            }
-            UNLOCK();
-            if (ok) {
-                idle_cycles = 0;
-                after_connected();
-            } else {
-                wait_cmd(pdMS_TO_TICKS(3000));   /* let the UI show FAILED before falling back */
-            }
-            continue;
-        }
-
-        /* 2. connected: sit until something happens */
-        if (s_st.state == PF_NET_CONNECTED) {
-            EventBits_t b = xEventGroupWaitBits(s_ev, BIT_CMD | BIT_DISC, pdFALSE, pdFALSE, pdMS_TO_TICKS(3000));
-            if (!(b & (BIT_CMD | BIT_DISC))) {
-                /* refresh the signal level for the status bar (never inside LOCK) */
-                wifi_ap_record_t info;
-                if (esp_wifi_sta_get_ap_info(&info) == ESP_OK) {
-                    LOCK();
-                    s_st.rssi = info.rssi;
-                    UNLOCK();
-                }
-                continue;
-            }
-            if (b & BIT_DISC) {
-                xEventGroupClearBits(s_ev, BIT_DISC);
-                if (s_st.state == PF_NET_CONNECTED) {
-                    continue;      /* stale bit, still connected */
-                }
-                /* dropped: quick retry on the same network first */
-                cred_t c = {0};
-                LOCK();
-                int i = saved_index(s_st.ssid);
-                if (i >= 0) {
-                    c = s_saved[i];
-                }
-                UNLOCK();
-                if (c.ssid[0]) {
-                    vTaskDelay(pdMS_TO_TICKS(500));
-                    xSemaphoreTake(s_radio, portMAX_DELAY);
-                    bool ok = try_connect(c.ssid, c.pass);
-                    xSemaphoreGive(s_radio);
-                    if (ok) {
-                        after_connected();
-                    }
-                }
-            } else {
-                xEventGroupClearBits(s_ev, BIT_CMD);
-                /* a join request: handled at the top */
-                LOCK();
-                bool join = s_join_req != s_join_taken;
-                UNLOCK();
-                if (!join && s_st.ap_auto == false && s_ap_by_auto) {
-                    ap_set(false, true);
-                }
-            }
-            continue;
-        }
-
-        /* 3. not connected */
-        if (!s_st.ap_auto && s_ap_by_auto) {
-            ap_set(false, true);           /* setting was just turned off */
-        }
-        if (s_nsaved == 0) {
-            set_state(PF_NET_IDLE, "");
-            if (s_st.ap_auto && !s_st.ap_on) {
-                ap_set(true, true);
-            }
-            wait_cmd(portMAX_DELAY);
-            continue;
-        }
-
-        xSemaphoreTake(s_radio, portMAX_DELAY);
-        set_state(PF_NET_SEARCHING, NULL);
-        int n = seen ? scan_locked(seen, 20) : -1;
-        bool ok = false;
-        /* strongest saved network in range first */
-        for (int i = 0; i < n && !ok; i++) {
-            if (!seen[i].saved) {
-                continue;
-            }
-            cred_t c = {0};
-            LOCK();
-            int k = saved_index(seen[i].ssid);
-            if (k >= 0) {
-                c = s_saved[k];
-            }
-            UNLOCK();
-            if (k >= 0) {
-                ok = try_connect(c.ssid, c.pass);
-                if (ok) {
-                    remember(c.ssid, c.pass);   /* most recently used first */
-                }
-            }
-            LOCK();
-            bool join = s_join_req != s_join_taken;
-            UNLOCK();
-            if (join) {
-                break;
-            }
-        }
-        xSemaphoreGive(s_radio);
-
-        if (ok) {
+            do_join(&j, jid);
             idle_cycles = 0;
-            after_connected();
             continue;
         }
-        set_state(PF_NET_SEARCHING, "");
-        idle_cycles++;
-        if (s_st.ap_auto && !s_st.ap_on) {
-            ap_set(true, true);
+        switch (s_st.mode) {
+        case PF_NET_MODE_OFF:
+            run_off();
+            break;
+        case PF_NET_MODE_HOTSPOT:
+            run_hotspot(&ap_idle_since);
+            break;
+        default:
+            if (s_st.ap_on) {
+                hotspot(false);
+            }
+            if (s_st.state == PF_NET_CONNECTED) {
+                run_connected();
+            } else {
+                run_search(seen, &idle_cycles);
+            }
+            break;
         }
-        /* rescan: soon at first, then every 30 s */
-        wait_cmd(pdMS_TO_TICKS(idle_cycles < 3 ? 8000 : 30000));
     }
 }
 
@@ -960,7 +1070,7 @@ esp_err_t pf_net_start(void)
 {
     memset(&s_st, 0, sizeof(s_st));
     strlcpy(s_st.host, PF_NET_DEFAULT_HOST, sizeof(s_st.host));
-    s_st.ap_auto = true;
+    s_st.mode = PF_NET_MODE_WIFI;
 
     /* Shared NVS partition: initialise, never erase. */
     esp_err_t err = nvs_flash_init();
@@ -973,8 +1083,8 @@ esp_err_t pf_net_start(void)
     }
     import_sd_file();
     pf_auth_init(s_legacy_token);
-    ESP_LOGI(TAG, "%d saved network(s), host %s.local, auto hotspot %s", s_nsaved,
-             s_st.host, s_st.ap_auto ? "on" : "off");
+    ESP_LOGI(TAG, "%d saved network(s), host %s.local, mode %s", s_nsaved, s_st.host,
+             pf_net_mode_name(s_st.mode));
 
     s_ev = xEventGroupCreate();
     s_radio = xSemaphoreCreateMutex();
@@ -995,10 +1105,7 @@ esp_err_t pf_net_start(void)
     ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_GOT_IP6, on_event, NULL));
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_start());
-    /* Modem power save adds latency to every HTTP request; dev tool, so off. */
-    esp_wifi_set_ps(WIFI_PS_NONE);
+    /* the radio is started by net_task for the chosen mode */
     ap_prepare();
 
     s_started = true;

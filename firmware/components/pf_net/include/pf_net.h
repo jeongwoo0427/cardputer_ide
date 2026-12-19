@@ -16,6 +16,15 @@ extern "C" {
 #define PF_NET_DEFAULT_HOST "cardputer-ide"   /* mDNS: cardputer-ide.local */
 #define PF_NET_AP_IP       "192.168.4.1"
 
+/* What the radio does. One at a time; USB networking is separate and always on. */
+typedef enum {
+    PF_NET_MODE_OFF = 0,   /* radio off (saves battery) */
+    PF_NET_MODE_WIFI,      /* join saved networks (radio sleeps while there is nothing to join) */
+    PF_NET_MODE_HOTSPOT,   /* own network CardputerIDE-xxxx; turns itself off when unused */
+} pf_net_mode_t;
+
+#define PF_NET_HOTSPOT_IDLE_S 600   /* hotspot with nobody on it -> mode Off */
+
 typedef enum {
     PF_NET_IDLE = 0,       /* no saved network */
     PF_NET_SEARCHING,      /* saved networks exist, none in range / all failed */
@@ -33,8 +42,9 @@ typedef struct {
     int  last_reason;      /* wifi_err_reason_t of the last disconnect, 0 = none */
     int8_t rssi;
 
+    pf_net_mode_t mode;    /* setting (NVS "net_mode") */
     bool ap_on;            /* own hotspot running */
-    bool ap_auto;          /* setting: start hotspot when no saved network connects */
+    int  ap_off_in;        /* seconds until the unused hotspot turns off, -1 = someone is on it */
     char ap_ssid[33];
     char ap_pass[17];
     int  ap_clients;
@@ -54,20 +64,21 @@ typedef struct {
 } pf_net_ap_t;
 
 /**
- * Bring up Wi-Fi: load settings from NVS (namespace "cide" only; the NVS
- * partition is shared with M5Launcher and is never erased), import the old
- * SD wifi.txt once, then auto-connect to the strongest saved network in a
- * background task. HTTP API + mDNS start as soon as there is an interface.
+ * Bring up networking: load settings from NVS (namespace "cide"), import the old
+ * SD wifi.txt once, then run the chosen mode in a background task (Wi-Fi: join the
+ * strongest saved network). HTTP API + mDNS start as soon as there is an interface.
  */
 esp_err_t pf_net_start(void);
 
 void pf_net_get_status(pf_net_status_t *out);
 
-/** Scan for networks (blocking, ~2-4 s). Sorted by signal, de-duplicated. Returns count, -1 on error. */
+/** Scan for networks (blocking, ~2-4 s; wakes the radio in any mode). Sorted by signal,
+ *  de-duplicated. Returns count, -1 on error. */
 int pf_net_scan(pf_net_ap_t *out, int max);
 
 /**
- * Join @p ssid now (saved to NVS when it works). @p pass NULL = use the
+ * Join @p ssid now (saved to NVS when it works, and the mode becomes Wi-Fi; from
+ * the hotspot, it stays up during the attempt). @p pass NULL = use the
  * saved password for that network. Returns immediately with a
  * request id; the request is finished when status.join_done_id >= *id, and
  * status.join_ok / last_reason tell the result.
@@ -90,10 +101,10 @@ void pf_net_add_interface(esp_netif_t *nif);
 /* Call when that interface comes up (e.g. a USB host attached) to announce the mDNS name there. */
 void pf_net_interface_up(esp_netif_t *nif);
 
-/** Turn the own hotspot (CardputerIDE-xxxx) on/off now. */
-esp_err_t pf_net_hotspot(bool on);
-/** Setting: start the hotspot automatically when no saved network connects. */
-esp_err_t pf_net_set_ap_auto(bool on);
+/** Choose Wi-Fi, hotspot or off (saved). Applied in the background within a moment. */
+esp_err_t pf_net_set_mode(pf_net_mode_t m);
+/** "off", "wifi", "hotspot" */
+const char *pf_net_mode_name(pf_net_mode_t m);
 
 /** Web password: required once set (NVS "cide"/webpass, salted SHA-256). */
 bool pf_auth_required(void);

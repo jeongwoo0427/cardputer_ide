@@ -1274,7 +1274,7 @@ const SD_TABS = [
   ['keys', 'Keyboard Shortcuts', ICO('M3 7h18v10H3zM6 10h1M9 10h1M12 10h1M15 10h1M18 10h0M7 14h10')],
   ['files', 'Files', ICO('M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 14l2 2 4-4')],
   ['display', 'Display & Power', ICO('M12 3v2M12 19v2M5 12H3M21 12h-2M6.3 6.3 5 5M19 19l-1.3-1.3M6.3 17.7 5 19M19 5l-1.3 1.3M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z')],
-  ['network', 'Wi-Fi & Network', ICO('M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h0')],
+  ['network', 'Network', ICO('M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h0')],
   ['security', 'Password', ICO('M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3')],
   ['system', 'Device & Updates', ICO('M7 3h10v18H7zM10 6h4M11 18h2')],
 ];
@@ -1561,6 +1561,32 @@ function tabNetwork(body) {
   if (!needDevice(body)) return;
   if (!wifi) { loadWifi(); body.append(el('p', 'note', 'Loading…')); return; }
   if (wifi.error) { body.append(el('p', 'note', wifi.error)); return; }
+  const mode = dev.net_mode || wifi.mode || 'wifi';
+  body.append(el('h3', null, 'Mode'),
+    field('Radio', 'Wi-Fi joins a network, the hotspot is the Cardputer\'s own network (turns itself off after 10 minutes with nobody on it), Off saves battery. The USB cable works in every mode.',
+      select([['wifi', 'Wi-Fi'], ['hotspot', 'Hotspot'], ['off', 'Off']], mode, async (v) => {
+        if (v !== mode && mode !== 'off' && !(await confirmDlg('Network mode',
+          'A browser connected through Wi-Fi or the hotspot loses the Cardputer when this changes. The USB cable keeps working.', 'Change'))) {
+          renderSettingsDlg(); return;
+        }
+        await putDevice({ net_mode: v });
+        setTimeout(loadWifi, 1500);
+      })));
+  if (mode === 'off') {
+    body.append(el('p', 'note', 'Wi-Fi and the hotspot are off. Choose Wi-Fi or Hotspot above, or on the Cardputer: Network → Mode.'));
+  } else if (mode === 'hotspot') {
+    const kv = el('div', 'kv');
+    kv.append(el('span', 'k', 'Name'), el('span', null, wifi.ap_ssid || dev.hotspot_ssid || '—'),
+      el('span', 'k', 'Devices'), el('span', null, String(wifi.ap_clients ?? 0)),
+      el('span', 'k', 'Turns off'), el('span', null, wifi.ap_off_in >= 0 ? `in ${Math.ceil(wifi.ap_off_in / 60)} min if unused` : 'not while someone is on it'));
+    body.append(el('h3', null, 'Hotspot'), kv, el('p', 'note', 'Its password and QR codes are on the Cardputer: WebUI or Network → Join info & QR.'));
+  }
+  if (mode !== 'wifi') {
+    body.append(el('h3', null, 'USB'),
+      field('USB port', `Network: the cable is a wired network (http://192.168.7.1/). Serial: for esptool and the serial log. Now: ${dev.usb_mode_now}${dev.usb_link ? ' (connected)' : ''}. Takes effect after a reboot.`,
+        select([['network', 'Network'], ['serial', 'Serial']], dev.usb_mode, (v) => putDevice({ usb_mode: v }).then(() => renderSettingsDlg()))));
+    return;
+  }
   body.append(el('h3', null, 'Wi-Fi'));
   const kv = el('div', 'kv');
   const st = el('span');
@@ -1606,10 +1632,7 @@ function tabNetwork(body) {
     }
     body.append(list);
   }
-  body.append(el('h3', null, 'Hotspot'),
-    field('Start a hotspot when no Wi-Fi works', `The Cardputer opens its own network (${dev.hotspot_ssid || 'CardputerIDE-xxxx'}); its password and a QR code are in WebUI on the Cardputer.`,
-      check(dev.auto_hotspot, (v) => putDevice({ auto_hotspot: v }))),
-    el('h3', null, 'USB'),
+  body.append(el('h3', null, 'USB'),
     field('USB port', `Network: the cable is a wired network (http://192.168.7.1/). Serial: for esptool and the serial log. Now: ${dev.usb_mode_now}${dev.usb_link ? ' (connected)' : ''}. Takes effect after a reboot.`,
       select([['network', 'Network'], ['serial', 'Serial']], dev.usb_mode, (v) => putDevice({ usb_mode: v }).then(() => renderSettingsDlg()))),
   );
