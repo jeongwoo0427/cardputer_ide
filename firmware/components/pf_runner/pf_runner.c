@@ -12,12 +12,13 @@
 #include "pf_log.h"
 #include "pf_runner.h"
 #include "pf_wasm.h"
+#include "pf_crumb.h"
 
 static const char *TAG = "pf_runner";
 
 #define ARGS_MAX     128
 #define ARGV_MAX     8
-#define RUNNER_STACK 12288
+#define RUNNER_STACK 16384
 #define RUNNER_PRIO  5
 
 typedef struct {
@@ -133,6 +134,9 @@ static void runner_task(void *arg)
 
         printf("\n=== run #%lu: %s ===\n", (unsigned long)req.run_id, path);
         pf_run_result_t res;
+        char crumb[48];
+        snprintf(crumb, sizeof(crumb), "run:%s", req.app);
+        pf_crumb_set(crumb);
         if (kind == PF_APP_WASM) {
             pf_wasm_run(path, argc, argv, &res);
         } else if (kind == PF_APP_ELF) {

@@ -21,6 +21,10 @@
 #include "esp_random.h"
 #include "wasm_export.h"
 #include "pf_wasm.h"
+#include "pf_crumb.h"
+
+/* breadcrumb: last thing the app asked the platform to do */
+#define CRUMB(name) pf_crumb_set("wasm:" name)
 
 static const char *TAG = "pf_wasm";
 
@@ -70,6 +74,7 @@ static bool pin_forbidden(int gpio)
  *   16 int pull_down_en, 20 int intr_type                         */
 static int32_t w_gpio_config(wasm_exec_env_t env, uint32_t cfg_off)
 {
+    CRUMB("gpio_config");
     const uint8_t *p = app_ptr(env, cfg_off, 24);
     if (!p) {
         return ESP_ERR_INVALID_ARG;
@@ -93,6 +98,7 @@ static int32_t w_gpio_config(wasm_exec_env_t env, uint32_t cfg_off)
 
 static int32_t w_gpio_set_level(wasm_exec_env_t env, int32_t gpio, uint32_t level)
 {
+    CRUMB("gpio_set_level");
     if (pin_forbidden(gpio)) {
         return ESP_ERR_INVALID_ARG;
     }
@@ -101,6 +107,7 @@ static int32_t w_gpio_set_level(wasm_exec_env_t env, int32_t gpio, uint32_t leve
 
 static int32_t w_gpio_get_level(wasm_exec_env_t env, int32_t gpio)
 {
+    CRUMB("gpio_get_level");
     if (pin_forbidden(gpio)) {
         return 0;
     }
@@ -109,16 +116,19 @@ static int32_t w_gpio_get_level(wasm_exec_env_t env, int32_t gpio)
 
 static void w_vTaskDelay(wasm_exec_env_t env, uint32_t ticks)
 {
+    CRUMB("vTaskDelay");
     vTaskDelay(ticks);
 }
 
 static uint32_t w_xTaskGetTickCount(wasm_exec_env_t env)
 {
+    CRUMB("xTaskGetTickCount");
     return xTaskGetTickCount();
 }
 
 static int64_t w_esp_timer_get_time(wasm_exec_env_t env)
 {
+    CRUMB("esp_timer_get_time");
     return esp_timer_get_time();
 }
 
@@ -130,6 +140,7 @@ static bool reg_allowed(uint32_t addr)
 
 static uint32_t w_cpx_reg_read(wasm_exec_env_t env, uint32_t addr)
 {
+    CRUMB("cpx_reg_read");
     if (!reg_allowed(addr)) {
         trap(env, "REG_READ: address is not a peripheral register");
         return 0;
@@ -139,6 +150,7 @@ static uint32_t w_cpx_reg_read(wasm_exec_env_t env, uint32_t addr)
 
 static void w_cpx_reg_write(wasm_exec_env_t env, uint32_t addr, uint32_t val)
 {
+    CRUMB("cpx_reg_write");
     if (!reg_allowed(addr)) {
         trap(env, "REG_WRITE: address is not a peripheral register");
         return;
@@ -150,6 +162,7 @@ static void w_cpx_reg_write(wasm_exec_env_t env, uint32_t addr, uint32_t val)
 static void w_cpx_abort_on_error(wasm_exec_env_t env, int32_t err, const char *file,
                                  int32_t line, const char *expr)
 {
+    CRUMB("cpx_abort_on_error");
     printf("ESP_ERROR_CHECK failed: esp_err_t 0x%lx (%s) at %s:%ld\nexpression: %s\n",
            (long)err, esp_err_to_name(err), file, (long)line, expr);
     fflush(stdout);
@@ -179,6 +192,7 @@ static NativeSymbol s_env_symbols[] = {
 static int32_t wasi_fd_write(wasm_exec_env_t env, int32_t fd, uint32_t iovs, uint32_t n,
                              uint32_t nwritten_off)
 {
+    CRUMB("wasi_fd_write");
     uint32_t *nwritten = app_ptr(env, nwritten_off, 4);
     const uint32_t *iov = app_ptr(env, iovs, n * 8);
     if (!nwritten || !iov) {
@@ -205,6 +219,7 @@ static int32_t wasi_fd_write(wasm_exec_env_t env, int32_t fd, uint32_t iovs, uin
 static int32_t wasi_fd_read(wasm_exec_env_t env, int32_t fd, uint32_t iovs, uint32_t n,
                             uint32_t nread_off)
 {
+    CRUMB("wasi_fd_read");
     uint32_t *nread = app_ptr(env, nread_off, 4);
     if (!nread) {
         return WASI_EINVAL;
@@ -216,17 +231,20 @@ static int32_t wasi_fd_read(wasm_exec_env_t env, int32_t fd, uint32_t iovs, uint
 static int32_t wasi_fd_seek(wasm_exec_env_t env, int32_t fd, int64_t off, int32_t whence,
                             uint32_t newoff)
 {
+    CRUMB("wasi_fd_seek");
     return WASI_ESPIPE;
 }
 
 static int32_t wasi_fd_close(wasm_exec_env_t env, int32_t fd)
 {
+    CRUMB("wasi_fd_close");
     return WASI_ESUCCESS;
 }
 
 /* filestat: 0 dev u64, 8 ino u64, 16 filetype u8, 24 nlink, 32 size, 40/48/56 times */
 static int32_t wasi_fd_filestat_get(wasm_exec_env_t env, int32_t fd, uint32_t buf_off)
 {
+    CRUMB("wasi_fd_filestat_get");
     uint8_t *buf = app_ptr(env, buf_off, 64);
     if (!buf) {
         return WASI_EINVAL;
@@ -241,11 +259,13 @@ static int32_t wasi_fd_filestat_get(wasm_exec_env_t env, int32_t fd, uint32_t bu
 
 static int32_t wasi_fd_prestat_get(wasm_exec_env_t env, int32_t fd, uint32_t buf)
 {
+    CRUMB("wasi_fd_prestat_get");
     return WASI_EBADF;   /* no preopened directories (no file access yet) */
 }
 
 static int32_t wasi_args_sizes_get(wasm_exec_env_t env, uint32_t argc_off, uint32_t size_off)
 {
+    CRUMB("wasi_args_sizes_get");
     uint32_t *argc = app_ptr(env, argc_off, 4);
     uint32_t *size = app_ptr(env, size_off, 4);
     if (!argc || !size) {
@@ -262,6 +282,7 @@ static int32_t wasi_args_sizes_get(wasm_exec_env_t env, uint32_t argc_off, uint3
 
 static int32_t wasi_args_get(wasm_exec_env_t env, uint32_t argv_off, uint32_t buf_off)
 {
+    CRUMB("wasi_args_get");
     uint32_t total = 0;
     for (int i = 0; i < s_run.argc; i++) {
         total += strlen(s_run.argv[i]) + 1;
@@ -283,6 +304,7 @@ static int32_t wasi_args_get(wasm_exec_env_t env, uint32_t argv_off, uint32_t bu
 
 static int32_t wasi_environ_sizes_get(wasm_exec_env_t env, uint32_t cnt_off, uint32_t size_off)
 {
+    CRUMB("wasi_environ_sizes_get");
     uint32_t *cnt = app_ptr(env, cnt_off, 4);
     uint32_t *size = app_ptr(env, size_off, 4);
     if (!cnt || !size) {
@@ -295,12 +317,14 @@ static int32_t wasi_environ_sizes_get(wasm_exec_env_t env, uint32_t cnt_off, uin
 
 static int32_t wasi_environ_get(wasm_exec_env_t env, uint32_t a, uint32_t b)
 {
+    CRUMB("wasi_environ_get");
     return WASI_ESUCCESS;
 }
 
 static int32_t wasi_clock_time_get(wasm_exec_env_t env, int32_t id, int64_t precision,
                                    uint32_t out_off)
 {
+    CRUMB("wasi_clock_time_get");
     uint64_t *out = app_ptr(env, out_off, 8);
     if (!out) {
         return WASI_EINVAL;
@@ -311,6 +335,7 @@ static int32_t wasi_clock_time_get(wasm_exec_env_t env, int32_t id, int64_t prec
 
 static int32_t wasi_random_get(wasm_exec_env_t env, uint32_t buf_off, uint32_t len)
 {
+    CRUMB("wasi_random_get");
     uint8_t *buf = app_ptr(env, buf_off, len);
     if (!buf) {
         return WASI_EINVAL;
@@ -321,6 +346,7 @@ static int32_t wasi_random_get(wasm_exec_env_t env, uint32_t buf_off, uint32_t l
 
 static void wasi_proc_exit(wasm_exec_env_t env, int32_t code)
 {
+    CRUMB("wasi_proc_exit");
     s_run.exit_code = code;
     s_run.exited = true;
     trap(env, EXIT_MARKER);
@@ -395,6 +421,7 @@ void pf_wasm_run(const char *path, int argc, char *argv[], pf_run_result_t *res)
 
     char err[128] = "";
     int64_t t0 = esp_timer_get_time();
+    pf_crumb_set("wasm:load");
     wasm_module_t module = wasm_runtime_load(buf, st.st_size, err, sizeof(err));
     wasm_module_inst_t inst = NULL;
     wasm_exec_env_t exec = NULL;
@@ -403,12 +430,14 @@ void pf_wasm_run(const char *path, int argc, char *argv[], pf_run_result_t *res)
         set_error(res, -EINVAL, err);
         goto out;
     }
+    pf_crumb_set("wasm:instantiate");
     inst = wasm_runtime_instantiate(module, APP_STACK_SIZE, 0, err, sizeof(err));
     if (!inst) {
         ESP_LOGE(TAG, "instantiate failed: %s", err);
         set_error(res, -ENOMEM, err);
         goto out;
     }
+    pf_crumb_set("wasm:exec_env");
     exec = wasm_runtime_create_exec_env(inst, APP_STACK_SIZE);
     wasm_function_inst_t start = wasm_runtime_lookup_function(inst, "_start");
     if (!exec || !start) {
@@ -426,6 +455,7 @@ void pf_wasm_run(const char *path, int argc, char *argv[], pf_run_result_t *res)
     s_run.argv = argv;
 
     t0 = esp_timer_get_time();
+    pf_crumb_set("wasm:run");
     bool ok = wasm_runtime_call_wasm(exec, start, 0, NULL);
     res->run_us = esp_timer_get_time() - t0;
     fflush(stdout);
@@ -441,6 +471,7 @@ void pf_wasm_run(const char *path, int argc, char *argv[], pf_run_result_t *res)
     }
 
 out:
+    pf_crumb_set("wasm:unload");
     if (exec) {
         wasm_runtime_destroy_exec_env(exec);
     }

@@ -18,6 +18,7 @@
 #include "sdkconfig.h"
 #include "board_pins.h"
 #include "pf_board.h"
+#include "pf_crumb.h"
 #include "pf_loader.h"
 #include "pf_log.h"
 #include "pf_net.h"
@@ -123,10 +124,18 @@ static void draw_status(bool i2c_ok, bool sd_ok)
 
 void app_main(void)
 {
-    pf_log_init();   /* first, so the whole boot is visible over Wi-Fi too */
+    pf_crumb_report_t crash;
+    pf_crumb_boot(&crash);   /* read last breadcrumb before anything overwrites it */
+    pf_log_init();           /* first, so the whole boot is visible over Wi-Fi too */
 
     const esp_app_desc_t *app = esp_app_get_description();
     ESP_LOGI(TAG, "cpx platform %s (IDF %s)", app->version, app->idf_ver);
+    ESP_LOGI(TAG, "reset reason: %s%s%s", pf_reset_reason_str(crash.reason),
+             crash.where[0] ? ", last breadcrumb: " : "", crash.where);
+    if (crash.crashed) {
+        ESP_LOGE(TAG, "previous run CRASHED at '%s' (%s); boot tests skipped",
+                 crash.where[0] ? crash.where : "?", pf_reset_reason_str(crash.reason));
+    }
     log_partitions();
 
     esp_err_t lcd_err = pf_ui_init();
@@ -174,12 +183,21 @@ void app_main(void)
      * The second one must trap without taking the platform down. */
     static const char *const boot_tests[] = {"selftest", "crash"};
     int test_row = 13;
-    for (int i = 0; sd_ok && i < 2; i++) {
+    if (crash.crashed) {
+        /* Don't re-run what just crashed (that is how a boot loop starts). */
+        pf_ui_rowf(13, PF_RED, PF_BLACK, "LAST BOOT CRASHED: %.11s", pf_reset_reason_str(crash.reason));
+        pf_ui_rowf(14, PF_RED, PF_BLACK, "at %.27s", crash.where[0] ? crash.where : "?");
+        pf_ui_rowf(15, PF_YELLOW, PF_BLACK, "tests skipped; power-cycle=retry");
+    }
+    for (int i = 0; sd_ok && !crash.crashed && i < 2; i++) {
         char path[64];
         if (pf_app_find(boot_tests[i], path, sizeof(path)) == PF_APP_NONE) {
             continue;
         }
         uint32_t id;
+        char crumb[24];
+        snprintf(crumb, sizeof(crumb), "boot:%s", boot_tests[i]);
+        pf_crumb_set(crumb);
         if (pf_runner_submit(boot_tests[i], "boot test", &id) != ESP_OK) {
             continue;
         }
@@ -202,6 +220,8 @@ void app_main(void)
             ESP_LOGW(TAG, "boot test %s: %s", boot_tests[i], r->error);
         }
     }
+
+    pf_crumb_clear();
 
     while (1) {
         draw_status(i2c_ok, sd_ok);
