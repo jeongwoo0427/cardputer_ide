@@ -14,6 +14,7 @@
 #include "esp_ota_ops.h"
 #include "esp_partition.h"
 #include "esp_timer.h"
+#include "esp_heap_caps.h"
 #include "board_pins.h"
 #include "pf_board.h"
 #include "pf_crumb.h"
@@ -111,6 +112,14 @@ static bool check_i2c(void)
     return es && kbd && imu;
 }
 
+/* Free internal RAM after each boot step (for finding what eats memory) */
+static void mem(const char *step)
+{
+    ESP_LOGI(TAG, "mem %-10s free %3u KB, largest %3u KB", step,
+             (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024),
+             (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024));
+}
+
 void app_main(void)
 {
     static ui_ctx_t ctx;
@@ -126,11 +135,13 @@ void app_main(void)
                  ctx.crash.where[0] ? ctx.crash.where : "?", pf_reset_reason_str(ctx.crash.reason));
     }
     log_partitions();
+    mem("start");
 
     if (pf_ui_init() != ESP_OK) {
         ESP_LOGE(TAG, "LCD init failed");
     }
     splash();
+    mem("lcd");
     const int64_t splash_t0 = esp_timer_get_time();
 
     ctx.i2c_ok = check_i2c();
@@ -138,6 +149,7 @@ void app_main(void)
 
     pf_sd_info_t sd;
     ctx.sd_ok = pf_board_sd_mount(&sd) == ESP_OK;
+    mem("sd");
     if (ctx.sd_ok) {
         /* 0.9.2 renamed the SD folder cpx/ -> CardputerIDE/: move it once, contents and all */
         struct stat st_old, st_new;
@@ -151,15 +163,20 @@ void app_main(void)
 
     pf_loader_init();
     pf_wasm_init();
+    mem("wasm+arena");
     ESP_ERROR_CHECK(pf_runner_start());
+    mem("runner");
     if (!ctx.sd_ok) {
         ESP_LOGE(TAG, "no SD card: apps live on the SD card (Wi-Fi still works)");
     }
     pf_http_set_extra(device_api_register);   /* /device: settings for the web IDE */
     pf_net_start();   /* settings in NVS "cide"; imports an old SD wifi.txt once */
+    mem("net");
     pf_power_set_pre_sleep(before_sleep);
     pf_power_start(); /* backlight PWM + dim / off / sleep timers (NVS "cide") */
+    mem("power");
     pf_usb_start();   /* USB port: serial or network (Settings > USB) */
+    mem("usb");
     if (ctx.sd_ok) {
         pf_update_start();   /* SD skeleton; fetches the web IDE when it is missing */
     }
@@ -177,6 +194,7 @@ void app_main(void)
     if (left > 0) {
         vTaskDelay(pdMS_TO_TICKS(left / 1000));
     }
+    mem("boot done");
     ESP_LOGI(TAG, "boot done, entering menu");
     ui_run(&ctx);
 }
