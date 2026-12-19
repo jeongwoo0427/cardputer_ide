@@ -29,6 +29,8 @@
 #include "pf_kbd.h"
 #include "pf_log.h"
 #include "pf_net.h"
+#include "pf_usb.h"
+#include "pf_board.h"
 #include "pf_runner.h"
 #include "pf_ui.h"
 #include "qrcode.h"
@@ -64,11 +66,98 @@ static size_t heap_kb(void)
     return heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024;
 }
 
+/* ---- status icons on the right of the title bar: USB, Wi-Fi bars, battery ---- */
+
+#define ICONS_X 150          /* title text stops before this (18 cols) */
+static uint16_t s_icons_bg = C_BAR;
+static int64_t s_icons_next;
+static char s_icons_key[40];
+
+static void draw_sys_icons(bool force)
+{
+    int64_t now = esp_timer_get_time();
+    if (!force && now < s_icons_next) {
+        return;
+    }
+    s_icons_next = now + 2000000;
+    pf_battery_t b;
+    pf_board_battery(&b);
+    pf_net_status_t net;
+    pf_net_get_status(&net);
+    pf_usb_status_t usb;
+    pf_usb_get_status(&usb);
+    int bars = 0;
+    if (net.state == PF_NET_CONNECTED) {
+        bars = net.rssi >= -55 ? 4 : net.rssi >= -65 ? 3 : net.rssi >= -75 ? 2 : 1;
+    }
+    char key[40];
+    snprintf(key, sizeof(key), "%d%d%d%d%d%d%d%d%x", b.present, b.pct, b.charging, b.usb, bars,
+             net.ap_on, net.state, usb.link_up, s_icons_bg);
+    if (!force && strcmp(key, s_icons_key) == 0) {
+        return;
+    }
+    strcpy(s_icons_key, key);
+
+    const uint16_t bg = s_icons_bg, dim = PF_RGB(90, 96, 110);
+    pf_ui_fill(ICONS_X, 0, PF_UI_W - ICONS_X, PF_UI_ROW_H, bg);
+    int x = PF_UI_W - 2;
+
+    /* battery: 15x8 body + 2x4 nub */
+    x -= 2;
+    uint16_t fillc = !b.present ? dim : b.charging ? PF_RGB(80, 200, 255)
+                   : b.pct <= 15 ? PF_RGB(255, 70, 60) : b.pct <= 35 ? PF_RGB(255, 200, 40) : PF_RGB(110, 220, 110);
+    pf_ui_fill(x, 4, 2, 4, PF_GRAY);
+    x -= 15;
+    pf_ui_fill(x, 2, 15, 1, PF_GRAY);
+    pf_ui_fill(x, 9, 15, 1, PF_GRAY);
+    pf_ui_fill(x, 2, 1, 8, PF_GRAY);
+    pf_ui_fill(x + 14, 2, 1, 8, PF_GRAY);
+    int w = b.present ? (b.pct * 11 + 50) / 100 : 0;
+    if (w > 0) {
+        pf_ui_fill(x + 2, 4, w, 4, fillc);
+    }
+    if (b.charging) {                      /* little bolt */
+        pf_ui_fill(x + 7, 3, 2, 3, PF_WHITE);
+        pf_ui_fill(x + 6, 5, 4, 1, PF_WHITE);
+        pf_ui_fill(x + 6, 6, 2, 3, PF_WHITE);
+    }
+    char pct[6];
+    if (b.present) {
+        snprintf(pct, sizeof(pct), "%d%%", b.pct);
+    } else {
+        snprintf(pct, sizeof(pct), "USB");
+    }
+    int tw = (int)strlen(pct) * pf_font_s.w;
+    x -= tw + 2;
+    pf_ui_text_aa(x, 0, &pf_font_s, b.charging ? PF_RGB(80, 200, 255) : PF_RGB(200, 204, 214), bg, pct);
+
+    /* Wi-Fi: 4 bars (or "AP" when the own hotspot is on and nothing is joined) */
+    x -= 6;
+    if (bars == 0 && net.ap_on) {
+        x -= 16;
+        pf_ui_text_aa(x, 0, &pf_font_s, PF_RGB(255, 180, 60), bg, "AP");
+    } else {
+        x -= 11;
+        for (int i = 0; i < 4; i++) {
+            int h = 2 + i * 2;
+            uint16_t c = i < bars ? PF_WHITE : (net.state == PF_NET_CONNECTING ? PF_RGB(150, 120, 40) : dim);
+            pf_ui_fill(x + i * 3, 10 - h, 2, h, c);
+        }
+    }
+    /* USB network link */
+    if (usb.link_up) {
+        x -= 4 + 3 * pf_font_s.w;
+        pf_ui_text_aa(x, 0, &pf_font_s, PF_RGB(120, 200, 255), bg, "USB");
+    }
+}
+
 static void title(const char *t)
 {
     char line[PF_UI_COLS + 1];
-    snprintf(line, sizeof(line), " %s", t);
+    snprintf(line, sizeof(line), " %-.17s", t);
     pf_ui_line(ROW_TITLE, C_FG, C_BAR, line);
+    s_icons_bg = C_BAR;
+    draw_sys_icons(true);
 }
 
 static void hint(const char *t)
@@ -89,7 +178,7 @@ static void clear_body(void)
     }
 }
 
-static void net_line(char *out, size_t n)
+__attribute__((unused)) static void net_line(char *out, size_t n)
 {
     pf_net_status_t net;
     pf_net_get_status(&net);
@@ -165,6 +254,7 @@ static int list_menu(const char *ttl, const char *const items[], int n, int *sel
         }
         pf_key_t k;
         if (!pf_kbd_get(&k, pdMS_TO_TICKS(250))) {
+            draw_sys_icons(false);
             continue;
         }
         if (k_up(&k) && *sel > 0) {
@@ -317,77 +407,359 @@ static bool confirm(const char *ttl, const char *q1, const char *q2);
 
 #define MAX_APPS 40
 
-static void apps_screen(void)
-{
-    static char names[MAX_APPS][PF_APP_NAME_MAX + 1];
-    static char labels[MAX_APPS][PF_UI_COLS + 1];
-    const char *items[MAX_APPS];
-    int sel = 0;
+/* ---------- Apps: icon grid (4 x 2 per page) ---------- */
 
-    while (1) {
-        int n = 0;
-        DIR *dir = opendir(PF_APP_DIR);
-        if (dir) {
-            struct dirent *e;
-            while ((e = readdir(dir)) && n < MAX_APPS) {
-                size_t len = strlen(e->d_name);
-                const char *kind;
-                size_t ext;
-                if (len > 5 && strcasecmp(e->d_name + len - 5, ".wasm") == 0) {
-                    kind = "C";
-                    ext = 5;
-                } else if (len > 3 && strcasecmp(e->d_name + len - 3, ".py") == 0) {
-                    kind = "PY";
-                    ext = 3;
-                } else if (len > 4 && strcasecmp(e->d_name + len - 4, ".elf") == 0) {
-                    kind = "ELF";
-                    ext = 4;
-                } else {
-                    continue;
-                }
-                if (len - ext > PF_APP_NAME_MAX) {
-                    continue;
-                }
-                memcpy(names[n], e->d_name, len - ext);
-                names[n][len - ext] = '\0';
-                char path[300];
-                struct stat st;
-                snprintf(path, sizeof(path), "%s/%s", PF_APP_DIR, e->d_name);
-                unsigned kb = stat(path, &st) == 0 ? (unsigned)((st.st_size + 1023) / 1024) : 0;
-                snprintf(labels[n], sizeof(labels[n]), "%-19.19s %-3s %3uK", names[n], kind, kb);
-                items[n] = labels[n];
-                n++;
-            }
-            closedir(dir);
+typedef struct {
+    char name[PF_APP_NAME_MAX + 1];
+    char kind[4];        /* C / PY / ELF */
+    unsigned kb;
+} app_ent_t;
+
+#define G_COLS   4
+#define G_ROWS   2
+#define G_PAGE   (G_COLS * G_ROWS)
+#define G_ICON   32
+#define G_CELL_W 60
+#define G_TOP    17          /* first icon row */
+#define G_ROW_H  46          /* icon 32 + label 12 + gap */
+#define G_DETAIL 111
+#define G_AREA_Y 12
+#define C_GRID_BG PF_RGB(16, 18, 26)
+
+typedef struct {
+    app_ent_t *apps;
+    int n, page, sel;
+    uint16_t (*icons)[G_ICON * G_ICON];   /* page cache, native RGB565, ICON_KEY = transparent */
+} grid_t;
+
+static int app_cmp(const void *a, const void *b)
+{
+    return strcasecmp(((const app_ent_t *)a)->name, ((const app_ent_t *)b)->name);
+}
+
+static int list_apps(app_ent_t *out, int max)
+{
+    int n = 0;
+    DIR *dir = opendir(PF_APP_DIR);
+    if (!dir) {
+        return 0;
+    }
+    struct dirent *e;
+    while ((e = readdir(dir)) && n < max) {
+        size_t len = strlen(e->d_name);
+        const char *kind;
+        size_t ext;
+        if (len > 5 && strcasecmp(e->d_name + len - 5, ".wasm") == 0) {
+            kind = "C", ext = 5;
+        } else if (len > 3 && strcasecmp(e->d_name + len - 3, ".py") == 0) {
+            kind = "PY", ext = 3;
+        } else if (len > 4 && strcasecmp(e->d_name + len - 4, ".elf") == 0) {
+            kind = "ELF", ext = 4;
+        } else {
+            continue;
         }
-        if (n == 0) {
-            const char *l[] = {"no apps on the SD card", "", "add apps to cpx/apps/", "(web IDE comes in P6)"};
-            message("Apps", l, 4, PF_YELLOW);
-            return;
+        if (len - ext > PF_APP_NAME_MAX) {
+            continue;
         }
-        int pick = list_menu("Apps", items, n, &sel, " Enter: options  Esc: back", NULL);
-        if (pick < 0) {
-            return;
-        }
-        static const char *const ops[] = {"Run", "Delete"};
-        int op_sel = 0;
-        char ttl[PF_UI_COLS];
-        snprintf(ttl, sizeof(ttl), "Apps: %.23s", names[pick]);
-        int op = list_menu(ttl, ops, 2, &op_sel, " Enter: select  Esc: back", NULL);
-        if (op == 0) {
-            run_app(names[pick]);
-        } else if (op == 1 && confirm(ttl, "delete this app?", "(source in cpx/src is kept)")) {
-            static const char *const ext[] = {"wasm", "py", "elf"};
-            int gone = 0;
-            for (int e = 0; e < 3; e++) {
-                char path[96];
-                snprintf(path, sizeof(path), "%s/%s.%s", PF_APP_DIR, names[pick], ext[e]);
-                gone += unlink(path) == 0;
-            }
-            status(gone ? PF_GREEN : PF_RED, gone ? "deleted" : "delete failed");
-            vTaskDelay(pdMS_TO_TICKS(600));
+        memcpy(out[n].name, e->d_name, len - ext);
+        out[n].name[len - ext] = '\0';
+        strcpy(out[n].kind, kind);
+        char path[300];
+        struct stat st;
+        snprintf(path, sizeof(path), "%s/%s", PF_APP_DIR, e->d_name);
+        out[n].kb = stat(path, &st) == 0 ? (unsigned)((st.st_size + 1023) / 1024) : 0;
+        n++;
+    }
+    closedir(dir);
+    qsort(out, n, sizeof(*out), app_cmp);
+    return n;
+}
+
+static uint16_t hsv565(int h, int s, int v)   /* h 0..359, s/v 0..255 */
+{
+    int region = h / 60, rem = (h % 60) * 255 / 60;
+    int p = v * (255 - s) / 255, q = v * (255 - s * rem / 255) / 255, t = v * (255 - s * (255 - rem) / 255) / 255;
+    int r, g, b;
+    switch (region) {
+    case 0: r = v, g = t, b = p; break;
+    case 1: r = q, g = v, b = p; break;
+    case 2: r = p, g = v, b = t; break;
+    case 3: r = p, g = q, b = v; break;
+    case 4: r = t, g = p, b = v; break;
+    default: r = v, g = p, b = q; break;
+    }
+    return PF_RGB(r, g, b);
+}
+
+/* Default icon: rounded square in a colour from the name, its first letter, a corner tag. */
+static void auto_icon(uint16_t *px, const app_ent_t *a)
+{
+    uint32_t hsh = 2166136261u;
+    for (const char *c = a->name; *c; c++) {
+        hsh = (hsh ^ (uint8_t)*c) * 16777619u;
+    }
+    uint16_t top = hsv565(hsh % 360, 170, 235), bot = hsv565(hsh % 360, 200, 170);
+    const int R = 7;
+    for (int y = 0; y < G_ICON; y++) {
+        uint16_t c = pf_ui_blend(top, bot, y * 15 / (G_ICON - 1));
+        for (int x = 0; x < G_ICON; x++) {
+            int dx = x < R ? R - x : x > G_ICON - 1 - R ? x - (G_ICON - 1 - R) : 0;
+            int dy = y < R ? R - y : y > G_ICON - 1 - R ? y - (G_ICON - 1 - R) : 0;
+            px[y * G_ICON + x] = dx * dx + dy * dy > R * R ? ICON_KEY : c;
         }
     }
+    /* letter (12x20 font, white with its own anti-aliasing) */
+    char ch = a->name[0];
+    if (ch >= 'a' && ch <= 'z') {
+        ch -= 32;
+    }
+    const pf_font_t *f = &pf_font_l;
+    const uint8_t *g = f->data + ((ch < 0x20 || ch > 0x7E ? '?' : ch) - 0x20) * (f->w * f->h / 2);
+    int ox = (G_ICON - f->w) / 2, oy = (G_ICON - f->h) / 2 - 2;
+    for (int y = 0; y < f->h; y++) {
+        for (int x = 0; x < f->w; x += 2) {
+            uint8_t b = *g++;
+            for (int k = 0; k < 2; k++) {
+                int a4 = k ? b & 15 : b >> 4;
+                uint16_t *d = &px[(oy + y) * G_ICON + ox + x + k];
+                if (a4 && *d != ICON_KEY) {
+                    *d = pf_ui_blend(*d, PF_WHITE, a4);
+                }
+            }
+        }
+    }
+    /* language tag: small dark strip at the bottom right */
+    uint16_t tag = !strcmp(a->kind, "PY") ? PF_RGB(255, 214, 70) : !strcmp(a->kind, "C") ? PF_RGB(120, 190, 255) : PF_GRAY;
+    for (int y = G_ICON - 7; y < G_ICON - 3; y++) {
+        for (int x = G_ICON - 13; x < G_ICON - 4; x++) {
+            px[y * G_ICON + x] = tag;
+        }
+    }
+}
+
+/* cpx/apps/<name>.icon: "CPXI", u16 w, u16 h (32x32), RGB565 little-endian */
+static bool load_icon(uint16_t *px, const char *name)
+{
+    char path[96];
+    snprintf(path, sizeof(path), "%s/%s.icon", PF_APP_DIR, name);
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        return false;
+    }
+    uint8_t hdr[8];
+    bool ok = fread(hdr, 1, 8, f) == 8 && !memcmp(hdr, "CPXI", 4) &&
+              (hdr[4] | hdr[5] << 8) == G_ICON && (hdr[6] | hdr[7] << 8) == G_ICON &&
+              fread(px, 2, G_ICON * G_ICON, f) == G_ICON * G_ICON;
+    fclose(f);
+    return ok;
+}
+
+static void grid_load_page(grid_t *g)
+{
+    for (int i = 0; i < G_PAGE; i++) {
+        int idx = g->page * G_PAGE + i;
+        if (idx < g->n && !load_icon(g->icons[i], g->apps[idx].name)) {
+            auto_icon(g->icons[i], &g->apps[idx]);
+        }
+    }
+}
+
+static void grid_draw_cb(uint16_t *buf, int y0, int lines, void *ctx)
+{
+    const grid_t *g = ctx;
+    const uint16_t bgp = pf_ui_px(C_GRID_BG);
+    for (int i = 0; i < lines * PF_UI_W; i++) {
+        buf[i] = bgp;
+    }
+    for (int i = 0; i < G_PAGE; i++) {
+        int idx = g->page * G_PAGE + i;
+        if (idx >= g->n) {
+            break;
+        }
+        int cx = (i % G_COLS) * G_CELL_W + G_CELL_W / 2, top = G_TOP + (i / G_COLS) * G_ROW_H;
+        bool on = idx == g->sel;
+        /* selection plate: rounded 42x42, orange outline + faint fill */
+        if (on) {
+            const int pl = 40, R = 8, px0 = cx - pl / 2, py0 = top - 4;
+            for (int y = 0; y < lines; y++) {
+                int sy = y0 + y - py0;
+                if (sy < 0 || sy >= pl) {
+                    continue;
+                }
+                for (int sx = 0; sx < pl; sx++) {
+                    int dx = sx < R ? R - sx : sx > pl - 1 - R ? sx - (pl - 1 - R) : 0;
+                    int dy = sy < R ? R - sy : sy > pl - 1 - R ? sy - (pl - 1 - R) : 0;
+                    int d2 = dx * dx + dy * dy;
+                    if (d2 > R * R) {
+                        continue;
+                    }
+                    bool edge = sx < 2 || sy < 2 || sx >= pl - 2 || sy >= pl - 2 || d2 > (R - 2) * (R - 2);
+                    buf[y * PF_UI_W + px0 + sx] = pf_ui_px(pf_ui_blend(C_GRID_BG, PF_RGB(232, 117, 24), edge ? 15 : 4));
+                }
+            }
+        }
+        const uint16_t *ic = g->icons[i];
+        for (int y = 0; y < lines; y++) {
+            int sy = y0 + y - top;
+            if (sy < 0 || sy >= G_ICON) {
+                continue;
+            }
+            for (int sx = 0; sx < G_ICON; sx++) {
+                uint16_t c = ic[sy * G_ICON + sx];
+                if (c != ICON_KEY) {
+                    buf[y * PF_UI_W + cx - G_ICON / 2 + sx] = pf_ui_px(c);
+                }
+            }
+        }
+        /* label: up to 7 chars, centred */
+        int ly = top + G_ICON + 2;
+        if (y0 + lines <= ly || y0 >= ly + pf_font_s.h) {
+            continue;
+        }
+        char lab[8];
+        snprintf(lab, sizeof(lab), "%.7s", g->apps[idx].name);
+        int lw = (int)strlen(lab) * pf_font_s.w, lx = cx - lw / 2;
+        uint16_t fg = on ? PF_WHITE : PF_RGB(160, 166, 180);
+        for (int k = 0; lab[k]; k++) {
+            const uint8_t *gl = pf_font_s.data + ((lab[k] < 0x20 || lab[k] > 0x7E ? '?' : lab[k]) - 0x20) * (pf_font_s.w * pf_font_s.h / 2);
+            for (int yy = 0; yy < pf_font_s.h; yy++) {
+                int by = ly + yy - y0;
+                for (int xx = 0; xx < pf_font_s.w; xx += 2) {
+                    uint8_t b = *gl++;
+                    if (by < 0 || by >= lines) {
+                        continue;
+                    }
+                    for (int q = 0; q < 2; q++) {
+                        int a4 = q ? b & 15 : b >> 4;
+                        if (a4) {
+                            buf[by * PF_UI_W + lx + k * pf_font_s.w + xx + q] = pf_ui_px(pf_ui_blend(C_GRID_BG, fg, a4));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+static void grid_detail(const grid_t *g)
+{
+    char d[PF_UI_COLS + 1];
+    int pages = (g->n + G_PAGE - 1) / G_PAGE;
+    if (g->n) {
+        const app_ent_t *a = &g->apps[g->sel];
+        if (pages > 1) {
+            snprintf(d, sizeof(d), "%.14s %s %uK  %d/%d", a->name, a->kind, a->kb, g->page + 1, pages);
+        } else {
+            snprintf(d, sizeof(d), "%.18s  %s  %uK", a->name, a->kind, a->kb);
+        }
+    } else {
+        snprintf(d, sizeof(d), "no apps in cpx/apps");
+    }
+    pf_ui_text_center(G_DETAIL, &pf_font_s, PF_RGB(200, 204, 214), C_GRID_BG, d);
+}
+
+static void grid_hint(void)
+{
+    pf_ui_fill(0, 123, PF_UI_W, PF_UI_H - 123, C_GRID_BG);
+    pf_ui_text_aa(0, 123, &pf_font_s, PF_RGB(110, 116, 132), C_GRID_BG, " Enter run  Del delete  Esc");
+}
+
+static void grid_redraw(grid_t *g, bool all)
+{
+    if (all) {
+        pf_ui_line(ROW_TITLE, C_FG, C_BAR, " Apps");
+        s_icons_bg = C_BAR;
+        draw_sys_icons(true);
+        grid_hint();
+    }
+    pf_ui_render(G_AREA_Y, G_DETAIL - G_AREA_Y, grid_draw_cb, g);
+    grid_detail(g);
+}
+
+static bool delete_app(const char *name)
+{
+    static const char *const ext[] = {"wasm", "py", "elf", "icon"};
+    int gone = 0;
+    for (int e = 0; e < 4; e++) {
+        char path[96];
+        snprintf(path, sizeof(path), "%s/%s.%s", PF_APP_DIR, name, ext[e]);
+        gone += unlink(path) == 0 && e < 3;
+    }
+    return gone > 0;
+}
+
+static void apps_screen(void)
+{
+    grid_t g = {0};
+    g.apps = calloc(MAX_APPS, sizeof(app_ent_t));
+    g.icons = malloc(sizeof(*g.icons) * G_PAGE);
+    if (!g.apps || !g.icons) {
+        free(g.apps);
+        free(g.icons);
+        const char *l[] = {"out of memory"};
+        message("Apps", l, 1, PF_RED);
+        return;
+    }
+    bool reload = true;
+    while (1) {
+        if (reload) {
+            g.n = list_apps(g.apps, MAX_APPS);
+            if (g.sel >= g.n) {
+                g.sel = g.n ? g.n - 1 : 0;
+            }
+            g.page = g.sel / G_PAGE;
+            pf_ui_clear(C_GRID_BG);
+            grid_load_page(&g);
+            grid_redraw(&g, true);
+            reload = false;
+        }
+        pf_key_t k;
+        if (!pf_kbd_get(&k, pdMS_TO_TICKS(300))) {
+            draw_sys_icons(false);
+            continue;
+        }
+        int old = g.sel;
+        if (k.key == PF_KEY_ESC || k.key == PF_KEY_G0 || k.key == '`') {
+            break;
+        } else if (g.n == 0) {
+            continue;
+        } else if (k.key == PF_KEY_RIGHT || k.key == '/') {
+            g.sel = g.sel + 1 < g.n ? g.sel + 1 : g.sel;
+        } else if (k.key == PF_KEY_LEFT || k.key == ',') {
+            g.sel = g.sel > 0 ? g.sel - 1 : 0;
+        } else if (k_down(&k)) {
+            g.sel = g.sel + G_COLS < g.n ? g.sel + G_COLS : g.sel;
+        } else if (k_up(&k)) {
+            g.sel = g.sel >= G_COLS ? g.sel - G_COLS : g.sel;
+        } else if (k_enter(&k)) {
+            pf_ui_clear(C_BG);
+            run_app(g.apps[g.sel].name);
+            reload = true;
+            continue;
+        } else if (k.key == PF_KEY_BACKSPACE || k.key == PF_KEY_DELETE) {
+            char ttl[PF_UI_COLS], q[PF_UI_COLS + 1];
+            snprintf(ttl, sizeof(ttl), "Delete %.16s", g.apps[g.sel].name);
+            snprintf(q, sizeof(q), "delete app \"%.16s\"?", g.apps[g.sel].name);
+            pf_ui_clear(C_BG);
+            if (confirm(ttl, q, "(its source in cpx/src is kept)")) {
+                bool ok = delete_app(g.apps[g.sel].name);
+                status(ok ? PF_GREEN : PF_RED, ok ? " deleted" : " delete failed");
+                vTaskDelay(pdMS_TO_TICKS(500));
+            }
+            reload = true;
+            continue;
+        }
+        if (g.sel != old) {
+            int page = g.sel / G_PAGE;
+            if (page != g.page) {
+                g.page = page;
+                grid_load_page(&g);
+            }
+            grid_redraw(&g, false);
+        }
+    }
+    free(g.apps);
+    free(g.icons);
 }
 
 #define INFO_MAX 16
@@ -974,6 +1346,18 @@ static void fill_about(char l[][PF_UI_COLS + 1], int *n)
     if (s_ctx->crash.crashed) {
         snprintf(l[i++], PF_UI_COLS + 1, "crash at %.21s", s_ctx->crash.where[0] ? s_ctx->crash.where : "?");
     }
+    pf_battery_t b;
+    pf_board_battery(&b);
+    if (b.present) {
+        snprintf(l[i++], PF_UI_COLS + 1, "battery %d%% %d.%02dV%s", b.pct, b.mv / 1000, (b.mv % 1000) / 10,
+                 b.charging ? " charging" : b.usb ? " on USB" : "");
+    } else {
+        snprintf(l[i++], PF_UI_COLS + 1, "battery: none%s", b.usb ? " (USB power)" : "");
+    }
+    pf_usb_status_t usb;
+    pf_usb_get_status(&usb);
+    snprintf(l[i++], PF_UI_COLS + 1, "usb %s%s", usb.mode == PF_USB_NETWORK ? "network " PF_USB_IP : "serial",
+             usb.link_up ? " up" : usb.connected ? " host" : "");
     snprintf(l[i++], PF_UI_COLS + 1, "uptime %llus", (unsigned long long)(esp_timer_get_time() / 1000000));
     *n = i;
 }
@@ -984,18 +1368,36 @@ static void settings_screen(void)
     while (1) {
         pf_net_status_t st;
         pf_net_get_status(&st);
+        pf_usb_status_t usb;
+        pf_usb_get_status(&usb);
+        char usbl[PF_UI_COLS + 1];
+        snprintf(usbl, sizeof(usbl), "USB: %s%s", usb.saved == PF_USB_NETWORK ? "network" : "serial",
+                 usb.saved != usb.mode ? " (reboot)" : "");
         const char *items[] = {
             st.ap_auto ? "Auto hotspot: ON" : "Auto hotspot: OFF",
+            usbl,
             "Run self-test",
             "Reboot",
+            "Reboot for flashing (USB serial)",
         };
-        int pick = list_menu("Settings", items, 3, &sel, " Enter: select  Esc: back", NULL);
+        int pick = list_menu("Settings", items, 5, &sel, " Enter: select  Esc: back", NULL);
         if (pick < 0) {
             return;
         }
         if (pick == 0) {
             pf_net_set_ap_auto(!st.ap_auto);
         } else if (pick == 1) {
+            pf_usb_mode_t m = usb.saved == PF_USB_NETWORK ? PF_USB_SERIAL : PF_USB_NETWORK;
+            pf_usb_set_mode(m);
+            const char *l[] = {m == PF_USB_NETWORK ? "USB: network" : "USB: serial", "",
+                               m == PF_USB_NETWORK ? "cable = wired network," : "cable = serial port",
+                               m == PF_USB_NETWORK ? "Cardputer at " PF_USB_IP : "(esptool, serial log)",
+                               "", "takes effect after a reboot"};
+            message("Settings", l, 6, PF_CYAN);
+        } else if (pick == 4) {
+            status(PF_YELLOW, "restarting, USB serial once...");
+            pf_usb_reboot_serial_once();
+        } else if (pick == 2) {
             char path[64];
             if (pf_app_find("selftest", path, sizeof(path)) == PF_APP_NONE) {
                 const char *l[] = {"selftest app not found", "", "expected cpx/apps/selftest.wasm"};
@@ -1166,12 +1568,13 @@ static void home_detail(int sel, char *out, size_t n)
     }
 }
 
-static void home_title(void)
+static void home_title(bool force)
 {
-    char net[24], line[PF_UI_COLS + 1];
-    net_line(net, sizeof(net));
-    snprintf(line, sizeof(line), " CPX %24.24s", net);
-    pf_ui_line(ROW_TITLE, C_FG, C_BAR, line);
+    if (force) {
+        pf_ui_line(ROW_TITLE, PF_ORANGE, C_BAR, " CPX");
+    }
+    s_icons_bg = C_BAR;
+    draw_sys_icons(force);
 }
 
 static void home_text(int sel)
@@ -1197,7 +1600,7 @@ static float ease_out(float t)
 static int home_screen(int *sel)
 {
     float pos = (float)*sel;
-    home_title();
+    home_title(true);
     pf_ui_render(BAND_Y - 1, BAND_H + 1, carousel_draw, &pos);
     home_text(*sel);
     home_hint();
@@ -1207,7 +1610,7 @@ static int home_screen(int *sel)
         pf_key_t k;
         if (!pf_kbd_get(&k, pdMS_TO_TICKS(200))) {
             if (esp_timer_get_time() >= next_refresh) {
-                home_title();
+                home_title(false);
                 char d[PF_UI_COLS + 1];
                 home_detail(*sel, d, sizeof(d));
                 pf_ui_text_center(SUB_Y, &pf_font_s, C_DIM, C_HOME_BG, d);

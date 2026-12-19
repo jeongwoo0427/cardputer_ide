@@ -1,0 +1,38 @@
+#pragma once
+/*
+ * USB port role.
+ *   serial  : the chip's USB-Serial-JTAG (esptool flashing, serial log) — ESP-IDF default
+ *   network : USB network device (CDC-NCM). Plug the Cardputer into a computer,
+ *             tablet or phone and it shows up as a wired network: the Cardputer
+ *             is 192.168.7.1 (and cardputer.local), the host gets an address by DHCP.
+ * The choice is stored in NVS ("cpx"/"usb_mode") and takes effect after a reboot.
+ */
+#include <stdbool.h>
+#include "esp_err.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum { PF_USB_SERIAL = 0, PF_USB_NETWORK = 1 } pf_usb_mode_t;
+
+#define PF_USB_IP "192.168.7.1"
+
+typedef struct {
+    pf_usb_mode_t mode;       /* mode running now */
+    pf_usb_mode_t saved;      /* mode after the next reboot */
+    bool connected;           /* a USB host is attached (enumerated / SOF seen) */
+    bool link_up;             /* network mode: host opened the network interface */
+} pf_usb_status_t;
+
+/** Start the USB role chosen in NVS (call after pf_net_start). */
+esp_err_t pf_usb_start(void);
+void pf_usb_get_status(pf_usb_status_t *out);
+/** Save the mode for the next boot (does not reboot). */
+esp_err_t pf_usb_set_mode(pf_usb_mode_t mode);
+/** Reboot with the USB port as serial once (for esptool), then back to the saved mode. */
+void pf_usb_reboot_serial_once(void);
+
+#ifdef __cplusplus
+}
+#endif

@@ -23,6 +23,8 @@
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
+#include "nvs.h"
+#include "pf_board.h"
 #include "esp_system.h"
 #include "pf_log.h"
 #include "pf_net.h"
@@ -96,6 +98,8 @@ static esp_err_t h_info(httpd_req_t *req)
     pf_net_get_status(&net);
     pf_runner_status_t run;
     pf_runner_get_status(&run);
+    pf_battery_t bat;
+    pf_board_battery(&bat);
     const esp_app_desc_t *app = esp_app_get_description();
 
     char json[512];
@@ -103,14 +107,17 @@ static esp_err_t h_info(httpd_req_t *req)
              "{\"version\":\"%s\",\"host\":\"%s\",\"ip\":\"%s\","
              "\"heap\":%u,\"heap_max\":%u,\"exec\":%u,"
              "\"state\":\"%s\",\"app\":\"%s\",\"run_id\":%lu,\"done_id\":%lu,"
-             "\"last_exit\":%d,\"last_err\":%d,\"log_end\":%lu}\n",
+             "\"last_exit\":%d,\"last_err\":%d,\"log_end\":%lu,"
+             "\"rssi\":%d,\"bat_pct\":%d,\"bat_mv\":%d,\"usb\":%s,\"charging\":%s}\n",
              app->version, net.host, net.ip,
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
              (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_EXEC),
              state_str(run.state), run.app, (unsigned long)run.run_id,
              (unsigned long)run.done_id, run.has_last ? run.last.exit_code : 0,
-             run.has_last ? run.last.err : 0, (unsigned long)pf_log_end());
+             run.has_last ? run.last.err : 0, (unsigned long)pf_log_end(),
+             net.state == PF_NET_CONNECTED ? net.rssi : 0, bat.present ? bat.pct : -1, bat.mv,
+             bat.usb ? "true" : "false", bat.charging ? "true" : "false");
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, json);
 }
@@ -312,8 +319,19 @@ static esp_err_t h_reboot(httpd_req_t *req)
     if (!pf_http_authorized(req)) {
         return ESP_OK;
     }
-    httpd_resp_sendstr(req, "rebooting\n");
-    ESP_LOGW(TAG, "reboot requested over HTTP");
+    char q[32], v[12];
+    bool serial = httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK &&
+                  httpd_query_key_value(q, "usb", v, sizeof(v)) == ESP_OK && strcmp(v, "serial") == 0;
+    if (serial) {                       /* one boot with the USB port as serial (esptool) */
+        nvs_handle_t h;
+        if (nvs_open("cpx", NVS_READWRITE, &h) == ESP_OK) {
+            nvs_set_i8(h, "usb_once", 1);
+            nvs_commit(h);
+            nvs_close(h);
+        }
+    }
+    httpd_resp_sendstr(req, serial ? "rebooting (USB serial once)\n" : "rebooting\n");
+    ESP_LOGW(TAG, "reboot requested over HTTP%s", serial ? " (USB serial once)" : "");
     vTaskDelay(pdMS_TO_TICKS(300));
     esp_restart();
     return ESP_OK;

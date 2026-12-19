@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "esp_err.h"
+#include "esp_netif.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -76,6 +77,9 @@ esp_err_t pf_net_join(const char *ssid, const char *pass, uint32_t *id);
 int pf_net_saved(char ssids[][33], int max);
 esp_err_t pf_net_forget(const char *ssid);
 bool pf_net_is_saved(const char *ssid);
+
+/** Serve the HTTP API and mDNS on an extra interface too (e.g. USB network). */
+void pf_net_add_interface(esp_netif_t *nif);
 
 /** Turn the own hotspot (CPX-xxxx) on/off now. */
 esp_err_t pf_net_hotspot(bool on);

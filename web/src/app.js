@@ -5,15 +5,16 @@
 //   builds:  /cpx/apps/<app>.wasm | .py   (one file per app)
 import { EditorState, Compartment } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection } from '@codemirror/view';
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
-import { bracketMatching, indentOnInput, syntaxHighlighting, defaultHighlightStyle, foldGutter } from '@codemirror/language';
+import { defaultKeymap, history, historyKeymap, indentWithTab, toggleComment, deleteTrailingWhitespace, undo } from '@codemirror/commands';
+import { bracketMatching, indentOnInput, syntaxHighlighting, defaultHighlightStyle, foldGutter, indentRange, indentUnit, foldAll, unfoldAll, ensureSyntaxTree } from '@codemirror/language';
 import { closeBrackets, closeBracketsKeymap, autocompletion } from '@codemirror/autocomplete';
-import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
+import { searchKeymap, highlightSelectionMatches, openSearchPanel } from '@codemirror/search';
 import { setDiagnostics, lintGutter } from '@codemirror/lint';
 import { cpp } from '@codemirror/lang-cpp';
 import { python, pythonLanguage } from '@codemirror/lang-python';
 import { oneDark } from '@codemirror/theme-one-dark';
-import { vim, Vim } from '@replit/codemirror-vim';
+import { vim, Vim, getCM } from '@replit/codemirror-vim';
+import { Keymap, formatKey, portable, normalize, eventKey, WHEN_LABEL } from './keys.js';
 import { TEMPLATES, PY_TEMPLATES } from './templates.js';
 import { bundlePython } from './pybundle.js';
 
@@ -21,6 +22,21 @@ const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const NAME_RE = /^[A-Za-z0-9_-]{1,32}$/;
 const SRC = '/cpx/src', APPS = '/cpx/apps';
+const SETTINGS_PATH = '/cpx/ide/settings.json';
+// Read-only paths come from settings.json "readOnly" (platform files by default). They are shown
+// dimmed at the bottom of their folder, and changing them needs one extra confirmation.
+const roList = () => (Array.isArray(settings.readOnly) ? settings.readOnly : DEFAULT_SETTINGS.readOnly)
+  .map((x) => '/' + String(x).trim().replace(/^\/+|\/+$/g, '')).filter((x) => x.length > 1);
+const isSystem = (p) => roList().some((s) => p === s || p.startsWith(s + '/'));
+// Renaming/deleting/moving these would also take read-only files with them.
+const holdsSystem = (p) => p === '/' || roList().some((s) => s.startsWith(p + '/'));
+const locked = (p) => isSystem(p) || holdsSystem(p);
+// true = go ahead
+async function guardRO(p, what) {
+  if (!locked(p)) return true;
+  return confirmDlg('Read-only file', `${p} ${isSystem(p) ? 'is' : 'contains'} a read-only CPX platform file ` +
+    `(listed in ${SETTINGS_PATH.slice(1)} → "readOnly").\n\n${what} it anyway? The Cardputer or this IDE may stop working.`, `${what} anyway`);
+}
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 const MOD = isMac ? '⌘' : 'Ctrl+';
 
@@ -153,7 +169,61 @@ const compilerReady = askWorker({ type: 'init' }).then((r) => {
 /* ================= editor + tabs ================= */
 
 const vimMode = new Compartment();
-let useVim = localStorage.getItem('cpx.vim') === '1';
+const prefsComp = new Compartment();
+const roComp = new Compartment();
+
+/* ---- IDE settings: SD card cpx/ide/settings.json (cached in localStorage for a fast start) ---- */
+const DEFAULT_SETTINGS = { vim: false, fontSize: 13.5, tabSize: 4, wordWrap: false,
+  readOnly: ['cpx/www', 'cpx/cpx_platform.bin', 'cpx/apps'], keybindings: {} };
+let settings = { ...DEFAULT_SETTINGS };
+try { Object.assign(settings, JSON.parse(localStorage.getItem('cpx.settings') || '{}')); } catch { /* ignore */ }
+if (localStorage.getItem('cpx.vim') === '1') settings.vim = true;
+let useVim = !!settings.vim;
+const settingsText = () => JSON.stringify(settings, null, 2) + '\n';
+let saveTimer = 0;
+function saveSettings() {
+  localStorage.setItem('cpx.settings', JSON.stringify(settings));
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    try {
+      await fsWrite(SETTINGS_PATH, settingsText());
+      const t = tabs.find((x) => x.path === SETTINGS_PATH);
+      if (t && !t.dirty) syncTab(t, settingsText());
+    } catch (e) { line(`cannot save settings: ${e.message}`, 'err'); }
+  }, 300);
+}
+function parseSettings(text) {
+  const o = JSON.parse(text);
+  if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('settings.json must be a JSON object');
+  return { ...DEFAULT_SETTINGS, ...o };
+}
+async function loadSettings() {
+  try {
+    settings = parseSettings(await fsRead(SETTINGS_PATH));
+    localStorage.setItem('cpx.settings', JSON.stringify(settings));
+  } catch (e) {
+    if (!/404|not found|no such/i.test(e.message)) line(`settings.json: ${e.message} (using defaults)`, 'warn');
+    else saveSettings();                       // first run: create the file
+  }
+  applySettings();
+}
+const prefsExt = () => [
+  EditorState.tabSize.of(Math.max(1, Math.min(16, +settings.tabSize || 4))),
+  indentUnit.of(' '.repeat(Math.max(1, Math.min(8, +settings.tabSize || 4)))),
+  settings.wordWrap ? EditorView.lineWrapping : [],
+  EditorView.theme({ '&': { fontSize: `${Math.max(8, Math.min(32, +settings.fontSize || 13.5))}px` } }),
+];
+function applySettings() {
+  keymapReady && keys.setOverrides(settings.keybindings);
+  useVim = !!settings.vim;
+  for (const t of tabs) if (t.kind === 'text') {
+    t.state = t.state.update({ effects: [vimMode.reconfigure(useVim ? vim() : []), prefsComp.reconfigure(prefsExt())] }).state;
+  }
+  const t = activeTab();
+  if (t && t.kind === 'text') view.setState(t.state);
+  $('sb-vim').textContent = useVim ? 'VIM' : 'vim off';
+  if (t && t.kind === 'settings') renderSettings();
+}
 const langOf = (path) => {
   const ext = path.split('.').pop().toLowerCase();
   if (['c', 'h'].includes(ext)) return 'c';
@@ -165,9 +235,11 @@ const TEXT_EXT = new Set(['c', 'h', 'py', 'txt', 'md', 'json', 'js', 'mjs', 'css
   'log', 'toml', 'yml', 'yaml', 'example', 'sh', 'xml', 'svg', 'cpp', 'hpp', 'imported', 'gitignore']);
 const IMG_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', 'ico']);
 
-function extensions(lang) {
+function extensions(lang, ro = false) {
   return [
     vimMode.of(useVim ? vim() : []),
+    prefsComp.of(prefsExt()),
+    roComp.of(ro ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []),
     lineNumbers(), highlightActiveLineGutter(), foldGutter(), lintGutter(),
     history(), drawSelection(), indentOnInput(), bracketMatching(), closeBrackets(),
     autocompletion(), highlightActiveLine(), highlightSelectionMatches(),
@@ -175,7 +247,6 @@ function extensions(lang) {
     lang === 'c' ? cpp() : lang === 'py' ? python() : [],
     oneDark,
     EditorView.theme({ '&': { backgroundColor: '#1f1f1f' }, '.cm-gutters': { backgroundColor: '#1f1f1f' } }, { dark: true }),
-    EditorState.tabSize.of(4),
     keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, indentWithTab]),
     EditorView.updateListener.of((u) => {
       const t = activeTab();
@@ -214,7 +285,9 @@ function renderTabs() {
   tabs.forEach((t, i) => {
     const d = el('div', 'tab' + (i === active ? ' active' : '') + (t.dirty ? ' dirty' : ''));
     d.title = t.path;
-    d.append(fileIcon(baseName(t.path), false), el('span', null, baseName(t.path)));
+    if (t.kind === 'settings') d.append(el('span', 'ficon', '⚙'), el('span', null, 'Settings'));
+    else d.append(fileIcon(baseName(t.path), false), el('span', null, baseName(t.path)));
+    if (t.ro) { const h = el('span', 'hint ro', '🔒 read-only'); h.title = 'Click to allow editing'; h.onclick = (e) => { e.stopPropagation(); unlockTab(t); }; d.append(h); }
     if (tabs.filter((o) => baseName(o.path) === baseName(t.path)).length > 1) d.append(el('span', 'hint', parentOf(t.path).split('/').pop()));
     const x = el('span', 'x');
     x.onclick = (e) => { e.stopPropagation(); closeTab(t); };
@@ -227,9 +300,9 @@ function renderTabs() {
   $('welcome').hidden = !!t;
   $('editor').style.visibility = t && t.kind === 'text' ? 'visible' : 'hidden';
   $('viewer').hidden = !t || t.kind === 'text';
-  $('sb-lang').textContent = t ? LANG_NAME[t.lang] || '' : '';
+  $('sb-lang').textContent = t && t.lang ? LANG_NAME[t.lang] || '' : '';
   if (!t || t.kind !== 'text') $('sb-pos').textContent = '';
-  document.title = t ? `${t.dirty ? '● ' : ''}${baseName(t.path)} — CPX` : 'CPX';
+  document.title = t ? `${t.dirty ? '● ' : ''}${t.kind === 'settings' ? 'Settings' : baseName(t.path)} — CPX` : 'CPX';
 }
 
 function switchTab(i) {
@@ -246,7 +319,7 @@ function switchTab(i) {
   } else if (t) {
     showViewer(t);
   }
-  if (t) {
+  if (t && t.path.startsWith('/')) {
     const app = appOfPath(t.path);
     if (app) setApp(app);
     revealInTree(t.path);
@@ -271,7 +344,8 @@ async function openFile(path, { line: goLine } = {}) {
     } catch (e) { line(e.message, 'err'); return; }
   }
   const lang = langOf(path);
-  const t = { path, kind, lang, size, saved: text, dirty: false, diags: problems.filter((d) => d.path === path) };
+  const ro = isSystem(path);
+  const t = { path, kind, lang, size, ro, saved: text, dirty: false, diags: problems.filter((d) => d.path === path) };
   if (kind === 'text') {
     const draft = localStorage.getItem('cpx.draft:' + path);
     let doc = text;
@@ -279,7 +353,7 @@ async function openFile(path, { line: goLine } = {}) {
         await modal({ title: 'Unsaved changes', body: `${name} has unsaved changes from an earlier session. Restore them?`, ok: 'Restore' })) {
       doc = draft;
     } else localStorage.removeItem('cpx.draft:' + path);
-    t.state = EditorState.create({ doc, extensions: extensions(lang) });
+    t.state = EditorState.create({ doc, extensions: extensions(lang, ro) });
     t.dirty = doc !== text;
   }
   tabs.push(t);
@@ -298,19 +372,30 @@ function gotoLine(n) {
 function showViewer(t) {
   const v = $('viewer');
   v.innerHTML = '';
+  v.className = '';
+  if (t.kind === 'settings') { renderSettings(); return; }
   v.append(el('h3', null, baseName(t.path)), el('p', null, `${t.path} · ${fmtSize(t.size)}`));
   if (t.kind === 'image') {
     const img = el('img');
     api(fsUrl(t.path)).then((r) => r.blob()).then((b) => { img.src = URL.createObjectURL(b); });
     v.append(img);
   } else {
-    v.append(el('p', null, 'This file is not shown in the editor (binary or too large).'));
+    v.append(el('p', null, t.ro ? 'CPX platform file — read-only in the IDE.' : 'This file is not shown in the editor (binary or too large).'));
   }
   const dl = el('button', null, 'Download');
   dl.onclick = () => download(t.path);
   v.append(el('br'), dl);
 }
 
+async function unlockTab(t = activeTab()) {
+  if (!t || !t.ro || !(await guardRO(t.path, 'Edit'))) return;
+  t.ro = false;
+  if (t.kind === 'text') {
+    t.state = t.state.update({ effects: roComp.reconfigure([]) }).state;
+    if (t === activeTab()) { view.setState(t.state); view.focus(); }
+  }
+  renderTabs();
+}
 async function closeTab(t) {
   if (!t) return;
   if (t.dirty) {
@@ -327,9 +412,14 @@ async function closeTab(t) {
 
 async function saveTab(t) {
   if (!t || t.kind !== 'text') return true;
+  if (t.ro) return false;
   const text = (t === activeTab() ? view.state : t.state).doc.toString();
+  if (t.path === SETTINGS_PATH) {
+    try { parseSettings(text); } catch (e) { line(`settings.json not saved: ${e.message}`, 'err'); showPanel('output'); return false; }
+  }
   try {
     await fsWrite(t.path, text);
+    if (t.path === SETTINGS_PATH) { settings = parseSettings(text); localStorage.setItem('cpx.settings', JSON.stringify(settings)); applySettings(); }
     t.saved = text;
     t.dirty = false;
     localStorage.removeItem('cpx.draft:' + t.path);
@@ -344,12 +434,10 @@ async function saveAll(prefix = '') {
   return true;
 }
 function setVim(on) {
-  useVim = on;
-  localStorage.setItem('cpx.vim', on ? '1' : '0');
-  for (const t of tabs) if (t.kind === 'text') t.state = t.state.update({ effects: vimMode.reconfigure(on ? vim() : []) }).state;
-  const t = activeTab();
-  if (t && t.kind === 'text') view.setState(t.state);
-  $('sb-vim').textContent = on ? 'VIM' : 'vim off';
+  settings.vim = !!on;
+  localStorage.removeItem('cpx.vim');
+  applySettings();
+  saveSettings();
 }
 $('sb-vim').onclick = () => setVim(!useVim);
 
@@ -378,7 +466,7 @@ async function loadDir(path) {
   if (!n) return;
   try {
     const list = await fsList(path);
-    list.sort((a, b) => (b.dir - a.dir) || a.name.localeCompare(b.name));
+    list.sort((a, b) => (isSystem(join(path, a.name)) - isSystem(join(path, b.name))) || (b.dir - a.dir) || a.name.localeCompare(b.name));
     const kids = [];
     for (const e of list) {
       const p = join(path, e.name);
@@ -427,11 +515,14 @@ function renderTree() {
     if (!n || !n.children) return;
     for (const p of n.children) {
       const c = nodes.get(p);
-      const row = el('div', 'row' + (p === selected ? ' sel' : ''));
+      const sys = isSystem(p);
+      const row = el('div', 'row' + (p === selected ? ' sel' : '') + (sys ? ' sys' : ''));
       row.dataset.path = p;
       row.style.paddingLeft = `${8 + depth * 12}px`;
       row.draggable = true;
+      if (sys) row.title = 'read-only (settings.json → readOnly)';
       row.append(fileIcon(c.name, c.dir, c.open), el('span', 'name', c.name));
+      if (sys && parentOf(p) !== '/' && !isSystem(parentOf(p))) row.append(el('span', 'lock', '🔒'));
       if (!c.dir) row.append(el('span', 'size', fmtSize(c.size)));
       if (c.dir && parentOf(p) === SRC) row.querySelector('.name').style.color = '#e8b46b';
       tree.appendChild(row);
@@ -458,23 +549,6 @@ $('tree').addEventListener('contextmenu', (e) => {
   renderTree();
   treeMenu(p, e.clientX, e.clientY);
 });
-$('tree').addEventListener('keydown', (e) => {
-  if (!selected) return;
-  const rows = [...document.querySelectorAll('#tree .row')].map((r) => r.dataset.path);
-  const i = rows.indexOf(selected);
-  const n = nodes.get(selected);
-  if (!n) return;
-  if (e.key === 'ArrowDown' && i < rows.length - 1) { selected = rows[i + 1]; renderTree(); }
-  else if (e.key === 'ArrowUp' && i > 0) { selected = rows[i - 1]; renderTree(); }
-  else if (e.key === 'ArrowRight' && n.dir) expand(selected, true);
-  else if (e.key === 'ArrowLeft') { if (n.dir && n.open) expand(selected, false); else { selected = parentOf(selected); renderTree(); } }
-  else if (e.key === 'Enter') { if (n.dir) expand(selected, !n.open); else openFile(selected); }
-  else if (e.key === 'F2') renamePath(selected);
-  else if (e.key === 'Delete' || (isMac && e.key === 'Backspace' && e.metaKey)) deletePath(selected);
-  else return;
-  e.preventDefault();
-});
-
 function treeMenu(p, x, y) {
   const n = nodes.get(p);
   const dir = n.dir ? p : parentOf(p);
@@ -516,17 +590,28 @@ function ctxMenu(items, x, y) {
 document.addEventListener('mousedown', (e) => { if (!e.target.closest('#ctxmenu')) $('ctxmenu').hidden = true; });
 
 async function newFile(dir) {
-  const name = await ask('New File', `in ${dir}`, '');
+  if (isSystem(dir) && !(await guardRO(dir, 'Add a file to'))) return;
+  const name = await ask('New File', `in ${dir}  (end with / for a folder)`, '');
   if (!name) return;
-  const p = join(dir, name);
-  try { await fsWrite(p, ''); await loadDir(dir); await expand(dir, true); openFile(p); } catch (e) { line(e.message, 'err'); }
+  const p = join(dir, name.replace(/^\/+/, '').replace(/\/+$/, ''));
+  try {
+    if (name.endsWith('/')) await fsMkdir(p); else await fsWrite(p, '');
+    for (let d = parentOf(p); ; d = parentOf(d)) { const n = nodes.get(d); if (n) { n.open = true; await loadDir(d); } if (d === dir || d === '/') break; }
+    await expand(dir, true);
+    selected = p;
+    renderTree();
+    if (!name.endsWith('/')) openFile(p);
+    if (p.startsWith(SRC + '/')) await loadApps();
+  } catch (e) { line(e.message, 'err'); }
 }
 async function newFolder(dir) {
+  if (isSystem(dir) && !(await guardRO(dir, 'Add a folder to'))) return;
   const name = await ask('New Folder', `in ${dir}`, '');
   if (!name) return;
   try { await fsMkdir(join(dir, name)); await loadDir(dir); await expand(dir, true); } catch (e) { line(e.message, 'err'); }
 }
 async function renamePath(p) {
+  if (!(await guardRO(p, 'Rename'))) return;
   const name = await ask('Rename', p, baseName(p));
   if (!name || name === baseName(p)) return;
   const to = join(parentOf(p), name);
@@ -541,11 +626,8 @@ async function renamePath(p) {
 }
 async function deletePath(p) {
   const n = nodes.get(p);
-  const outside = !p.startsWith('/cpx/') && p !== '/cpx';
-  let text = `Delete ${n.dir ? 'folder' : 'file'} "${p}"${n.dir ? ' and everything in it' : ''}? This cannot be undone.`;
-  if (outside) text += '\n\nThis is outside the cpx folder (other firmware or Launcher files may live here).';
-  if (!(await confirmDlg('Delete', text))) return;
-  if (outside && !(await confirmDlg('Really delete?', `"${p}" is outside cpx/. Delete it anyway?`, 'Delete anyway'))) return;
+  if (locked(p)) { if (!(await guardRO(p, 'Delete'))) return; }
+  else if (!(await confirmDlg('Delete', `Delete ${n.dir ? 'folder' : 'file'} "${p}"${n.dir ? ' and everything in it' : ''}? This cannot be undone.`))) return;
   try {
     await fsDelete(p, n.dir);
     for (const t of [...tabs]) if (t.path === p || t.path.startsWith(p + '/')) { t.dirty = false; await closeTab(t); }
@@ -569,6 +651,8 @@ async function download(p) {
 
 async function uploadFiles(dir, files) {
   showPanel('output');
+  const roHit = isSystem(dir) ? dir : (files.find(({ rel }) => isSystem(join(dir, rel))) || {}).rel;
+  if (roHit && !(await guardRO(isSystem(dir) ? dir : join(dir, roHit), 'Upload into'))) return;
   for (const { file, rel } of files) {
     const p = join(dir, rel);
     const t0 = performance.now();
@@ -639,6 +723,8 @@ $('sidebar').addEventListener('drop', async (e) => {
     dragPath = null;
     const to = join(dir, baseName(from));
     if (to === from || dir.startsWith(from + '/') || parentOf(from) === dir) return;
+    if ((locked(from) || isSystem(to)) && !(await guardRO(locked(from) ? from : to, 'Move'))) return;
+    if (to === from || dir.startsWith(from + '/') || parentOf(from) === dir) return;
     if (!(await modal({ title: 'Move', body: `Move ${from} to ${dir}?`, ok: 'Move' }))) return;
     try {
       await fsMove(from, to);
@@ -661,8 +747,8 @@ function pickUpload(dir) {
 $('newfile').onclick = () => newFile(selectedDir());
 $('newfolder').onclick = () => newFolder(selectedDir());
 $('uploadbtn').onclick = () => pickUpload(selectedDir());
-$('refresh').onclick = async () => { for (const [p, n] of nodes) if (n.dir && n.children) await loadDir(p); renderTree(); await loadApps(); };
-$('collapse').onclick = () => { for (const n of nodes.values()) if (n.path !== '/') n.open = false; renderTree(); };
+$('refresh').onclick = () => refreshAll();
+$('collapse').onclick = () => collapseAll();
 function selectedDir() {
   const n = selected && nodes.get(selected);
   return !n ? '/' : n.dir ? n.path : parentOf(n.path);
@@ -690,6 +776,8 @@ async function loadApps() {
   }
   apps = list;
   if (nodes.get(APPS)) await loadDir(APPS);
+  const builtNames = new Set((nodes.get(APPS)?.children || []).map((p) => baseName(p).replace(/\.(wasm|py|elf)$/, '')));
+  for (const a of apps) a.built = builtNames.has(a.name);
   renderApps();
 }
 function renderApps() {
@@ -768,7 +856,7 @@ async function deleteApp(name) {
   const src = `${SRC}/${name}`;
   for (const t of [...tabs]) if (t.path.startsWith(src + '/')) { t.dirty = false; await closeTab(t); }
   try { await fsDelete(src, true); } catch (e) { line(e.message, 'err'); }
-  for (const ext of ['wasm', 'py', 'elf']) await api(fsUrl(`${APPS}/${name}.${ext}`), { method: 'DELETE', raw: true });
+  for (const ext of ['wasm', 'py', 'elf', 'icon']) await api(fsUrl(`${APPS}/${name}.${ext}`), { method: 'DELETE', raw: true });
   line(`deleted app ${name}`, 'dim');
   if (currentApp === name) currentApp = '';
   await loadApps();
@@ -780,6 +868,7 @@ async function deleteApp(name) {
 let problems = [];        // [{path, line, severity, message}]
 function setProblems(list) {
   problems = list;
+  probSel = -1;
   const errs = list.filter((d) => d.severity === 'error').length, warns = list.length - errs;
   $('sb-problems').textContent = `⊗ ${errs} ⚠ ${warns}`;
   $('pcount').hidden = !list.length;
@@ -839,6 +928,44 @@ function syncTab(t, text) {
 }
 
 // -> {type, body} or null
+// src/<app>/icon.png -> cpx/apps/<app>.icon: "CPXI", u16 w, u16 h, then w*h RGB565 (LE).
+// Transparent pixels become 0xF81F (the key colour the Cardputer skips).
+const ICON = 32;
+async function buildIcon(app) {
+  const dir = `${SRC}/${app.name}`;
+  const png = (nodes.get(dir)?.children || []).find((p) => /^icon\.(png|jpe?g|gif|webp|bmp)$/i.test(baseName(p)));
+  const dst = `${APPS}/${app.name}.icon`;
+  if (!png) { if (nodes.get(dst)) await api(fsUrl(dst), { method: 'DELETE', raw: true }); return; }
+  try {
+    const bmp = await createImageBitmap(await (await api(fsUrl(png))).blob());
+    const c = new OffscreenCanvas(ICON, ICON);
+    const g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    const k = Math.min(ICON / bmp.width, ICON / bmp.height);
+    const w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
+    g.drawImage(bmp, (ICON - w) >> 1, (ICON - h) >> 1, w, h);
+    const px = g.getImageData(0, 0, ICON, ICON).data;
+    const out = new DataView(new ArrayBuffer(8 + ICON * ICON * 2));
+    [67, 80, 88, 73].forEach((b, i) => out.setUint8(i, b));
+    out.setUint16(4, ICON, true); out.setUint16(6, ICON, true);
+    for (let i = 0; i < ICON * ICON; i++) {
+      const [r, gg, b, a] = px.subarray(i * 4, i * 4 + 4);
+      let v = 0xF81F;
+      if (a >= 128) { v = ((r >> 3) << 11) | ((gg >> 2) << 5) | (b >> 3); if (v === 0xF81F) v = 0xF81E; }
+      out.setUint16(8 + i * 2, v, true);
+    }
+    await fsWrite(dst, new Blob([out.buffer]));
+    line(`icon: ${baseName(png)} → ${dst.slice(1)}`, 'dim');
+  } catch (e) { line(`icon: ${e.message}`, 'warn'); }
+}
+// Put a build into cpx/apps (the firmware removes the app's other kinds).
+async function install(app, type, body) {
+  setRun('installing…');
+  await buildIcon(app);
+  await api(`/apps/${app.name}?type=${type}`, { method: 'PUT', body });
+  app.built = true;
+  if (nodes.get(APPS)?.children) refreshDir(APPS);
+}
 async function build() {
   if (busy) return null;
   const app = apps.find((a) => a.name === currentApp);
@@ -865,9 +992,10 @@ async function build() {
       let b;
       try { b = bundlePython(py); } catch (e) { setProblems([{ path: '', line: 0, severity: 'error', message: e.message }]); line(e.message, 'err'); setRun('build failed', 'err'); return null; }
       setProblems(diags);
-      line(`built ${app.name}.py: ${b.modules.join(' + ')} (${b.text.length} bytes)`, 'ok');
+      await install(app, 'py', b.text);
+      line(`built ${APPS.slice(1)}/${app.name}.py: ${b.modules.join(' + ')} (${b.text.length} bytes)`, 'ok');
       setRun(`built ${app.name}`, 'ok');
-      return { type: 'py', body: b.text };
+      return { type: 'py' };
     }
     if (!(await compilerReady)) return null;
     const r = await askWorker({ type: 'compile', app: app.name, sources: srcs });
@@ -875,9 +1003,10 @@ async function build() {
     setProblems(r.diagnostics.map((d) => ({ ...d, path: d.file ? `${dir}/${d.file}` : '' })));
     for (const d of r.diagnostics) line(`${d.file || app.name}${d.line ? ':' + d.line : ''}: ${d.severity}: ${d.message}`, d.severity === 'error' ? 'err' : 'warn');
     if (!r.ok) { setRun('build failed', 'err'); showPanel('problems'); return null; }
-    line(`built ${app.name}.wasm: ${r.wasm.length} bytes in ${Math.round(r.ms)} ms`, 'ok');
+    await install(app, 'wasm', r.wasm);
+    line(`built ${APPS.slice(1)}/${app.name}.wasm: ${r.wasm.length} bytes in ${Math.round(r.ms)} ms`, 'ok');
     setRun(`built ${app.name}`, 'ok');
-    return { type: 'wasm', body: r.wasm };
+    return { type: 'wasm' };
   } catch (e) {
     line(e.message, 'err');
     setRun('build failed', 'err');
@@ -897,16 +1026,17 @@ function tracebackProblems(text, app) {
   return [{ path: `${SRC}/${app}/${last.file}`, line: last.line, severity: 'error', message: msg || 'error' }];
 }
 
-async function run() {
+// Build & run (default), or run the build already in cpx/apps (rebuild = false).
+async function run({ rebuild = true } = {}) {
   if (busy || follow) return;
   const app = apps.find((a) => a.name === currentApp);
-  const built = await build();
-  if (!built) return;
+  if (!app) { newApp(); return; }
+  if (rebuild) { if (!(await build())) return; }
+  else if (!app.built) { line(`${app.name} has no build in ${APPS.slice(1)} yet — building first`, 'dim'); if (!(await build())) return; }
   setBusy(true);
+  showPanel('output');
   let runLog = '';
   try {
-    setRun('uploading…');
-    await api(`/apps/${app.name}?type=${built.type}`, { method: 'PUT', body: built.body });
     const info = await apiJson('/info');
     let since = info.log_end;
     const r = await api(`/run/${app.name}`, { method: 'POST', raw: true });
@@ -952,6 +1082,10 @@ async function run() {
     setBusy(false);
   }
 }
+async function restart() {
+  if (follow) { await stop(); for (let i = 0; i < 50 && follow; i++) await new Promise((r) => setTimeout(r, 100)); }
+  if (!follow) run();
+}
 async function stop() {
   if (!follow) return;
   follow.stopAsked = Date.now();
@@ -970,7 +1104,9 @@ async function pollDevice() {
     const i = await apiJson('/info');
     $('sb-device').textContent = `● ${i.host || 'cardputer'} ${i.ip}`;
     $('sb-device').className = 'sbi';
-    $('titleinfo').textContent = `v${i.version}  ·  heap ${Math.round(i.heap / 1024)}K`;
+    const bat = i.bat_pct >= 0 ? `  ·  ${i.charging ? '⚡' : '🔋'}${i.bat_pct}%` : '';
+    const sig = i.rssi ? `  ·  ${i.rssi} dBm` : '';
+    $('titleinfo').textContent = `v${i.version}  ·  heap ${Math.round(i.heap / 1024)}K${sig}${bat}`;
     renderDevice(i);
     if (devLogSince === null) devLogSince = Math.max(0, i.log_end - 4000);
     if (!follow) {
@@ -1020,8 +1156,9 @@ for (const b of document.querySelectorAll('#activity button[data-view]')) {
 }
 $('settingsbtn').onclick = (e) => {
   const r = e.currentTarget.getBoundingClientRect();
-  ctxMenu([['Command Palette…', () => openPalette('>'), `${MOD}⇧P`], ['Toggle Vim Mode', () => setVim(!useVim)], '-',
-    ['Wi-Fi Settings', () => window.open('/wifi', '_blank')], ['Sign Out', signOut]], r.right + 4, r.top - 90);
+  ctxMenu([['Command Palette…', () => openPalette('>'), keyHint('palette')], ['Settings', () => openSettings(), keyHint('prefs.settings')],
+    ['Keyboard Shortcuts', () => openSettings('keys'), keyHint('prefs.keys')], ['Toggle Vim Mode', () => setVim(!useVim)], '-',
+    ['Wi-Fi Settings', () => window.open('/wifi', '_blank')], ['Sign Out', signOut]], r.right + 4, r.top - 150);
 };
 function drag(sash, onMove) {
   sash.onmousedown = (e) => {
@@ -1034,33 +1171,431 @@ function drag(sash, onMove) {
 drag($('sash'), (e) => { $('sidebar').style.width = Math.max(160, Math.min(600, e.clientX - 48)) + 'px'; });
 drag($('psash'), (e) => { $('panel').style.height = Math.max(80, Math.min(innerHeight - 200, innerHeight - e.clientY - 22)) + 'px'; });
 
+/* ================= settings page ================= */
+
+let recording = null;      // {id, parts: [], replace}
+let kbFilter = '';
+function openSettings(section) {
+  let i = tabs.findIndex((t) => t.kind === 'settings');
+  if (i < 0) { tabs.push({ path: 'cpx://settings', kind: 'settings', dirty: false }); i = tabs.length - 1; }
+  switchTab(i);
+  if (section === 'keys') setTimeout(() => { const f = $('kb-filter'); if (f) { f.scrollIntoView(); f.focus(); } }, 0);
+}
+function setKeys(id, list) {
+  const c = keys.byId.get(id);
+  const def = (c.keys || []).map(normalize).join('|');
+  const kb = { ...(settings.keybindings || {}) };
+  if (list === null || list.map(normalize).join('|') === def) delete kb[id]; else kb[id] = list;
+  settings.keybindings = kb;
+  keys.setOverrides(kb);
+  saveSettings();
+  renderSettings();
+}
+function field(label, desc, input) {
+  const r = el('div', 'set-row');
+  const l = el('div', 'set-l');
+  l.append(el('div', 'set-name', label), el('div', 'set-desc', desc));
+  r.append(l, input);
+  return r;
+}
+function renderSettings() {
+  const v = $('viewer');
+  if (activeTab()?.kind !== 'settings') return;
+  const keep = v.querySelector('#kb-filter') === document.activeElement;
+  const scroll = v.scrollTop;
+  v.innerHTML = '';
+  v.className = 'settings';
+  const head = el('div', 'set-head');
+  head.append(el('h2', null, 'Settings'), el('span', 'dim', `saved on the SD card: ${SETTINGS_PATH.slice(1)}`));
+  const json = el('button', null, 'Open settings.json');
+  json.onclick = () => openFile(SETTINGS_PATH);
+  head.append(json);
+  v.append(head, el('h3', null, 'Editor'));
+
+  const chk = (key, label, desc) => {
+    const c = el('input'); c.type = 'checkbox'; c.checked = !!settings[key];
+    c.onchange = () => { settings[key] = c.checked; applySettings(); saveSettings(); };
+    return field(label, desc, c);
+  };
+  const num = (key, label, desc, min, max, step) => {
+    const n = el('input'); n.type = 'number'; n.min = min; n.max = max; n.step = step; n.value = settings[key];
+    n.onchange = () => { const x = +n.value; if (x >= min && x <= max) { settings[key] = x; applySettings(); saveSettings(); } };
+    return field(label, desc, n);
+  };
+  v.append(chk('vim', 'Vim mode', 'Vim keys in the editor. Ctrl+h/j/k/l move between explorer, editor and panel; Shift+H/L switch tabs.'),
+    num('fontSize', 'Font size', 'Editor font size in px.', 9, 28, 0.5),
+    num('tabSize', 'Tab size', 'Spaces per indent level (also used by Format Document).', 1, 8, 1),
+    chk('wordWrap', 'Word wrap', 'Wrap long lines in the editor.'));
+
+  const kh = el('div', 'set-head');
+  kh.append(el('h3', null, 'Keyboard Shortcuts'), el('span', 'dim', 'click ✎ and press the keys (two presses = chord), Enter to save, Esc to cancel'));
+  v.append(kh);
+  const f = el('input', 'kb-filter');
+  f.id = 'kb-filter'; f.placeholder = 'Search commands or keys'; f.value = kbFilter;
+  f.oninput = () => { kbFilter = f.value; renderSettings(); };
+  v.append(f);
+  const table = el('table', 'kb');
+  const hr = el('tr');
+  for (const h of ['Command', 'Keybinding', 'When', '']) hr.append(el('th', null, h));
+  table.append(hr);
+  const q = kbFilter.trim().toLowerCase();
+  for (const c of COMMANDS) {
+    const list = keys.keysFor(c.id);
+    const shown = list.map(formatKey).join('  ');
+    if (q && !(c.label + ' ' + c.id + ' ' + shown + ' ' + list.join(' ')).toLowerCase().includes(q)) continue;
+    const tr = el('tr', keys.isCustom(c.id) ? 'custom' : '');
+    const name = el('td');
+    name.append(el('div', null, c.label), el('div', 'kid', c.id));
+    const kt = el('td', 'keys');
+    if (recording && recording.id === c.id) {
+      const box = el('input', 'kb-rec');
+      box.readOnly = true;
+      box.value = recording.parts.length ? recording.parts.map(formatKey).join(' ') : 'press keys…';
+      kt.append(box);
+      setTimeout(() => box.focus(), 0);
+      box.onkeydown = (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const k = eventKey(e);
+        if (!k) return;
+        if (k === 'escape') { recording = null; renderSettings(); return; }
+        if (k === 'enter' && recording.parts.length) {
+          const b = portable(recording.parts.join(' '));
+          const clash = keys.conflicts(c.id, b);
+          const next = recording.replace ? [b] : [...list.filter((x) => normalize(x) !== normalize(b)), b];
+          recording = null;
+          setKeys(c.id, next);
+          if (clash.length) line(`${formatKey(b)} is also used by: ${clash.map((x) => x.label).join(', ')}`, 'warn');
+          return;
+        }
+        recording.parts = recording.parts.length >= 2 ? [k] : [...recording.parts, k];
+        box.value = recording.parts.map(formatKey).join(' ');
+      };
+      box.onblur = () => setTimeout(() => { if (recording && recording.id === c.id) { recording = null; renderSettings(); } }, 150);
+    } else {
+      for (const k of list) {
+        const chip = el('kbd', null, formatKey(k));
+        const conf = keys.conflicts(c.id, k);
+        if (conf.length) { chip.className = 'clash'; chip.title = 'Also used by: ' + conf.map((x) => x.label).join(', '); }
+        kt.append(chip, ' ');
+      }
+      if (!list.length) kt.append(el('span', 'dim', '—'));
+    }
+    const acts = el('td', 'acts');
+    const btn = (txt, title, fn) => { const b = el('button', 'ib', txt); b.title = title; b.onclick = fn; acts.append(b); };
+    btn('✎', 'Change keybinding', () => { recording = { id: c.id, parts: [], replace: true }; renderSettings(); });
+    btn('＋', 'Add another keybinding', () => { recording = { id: c.id, parts: [], replace: false }; renderSettings(); });
+    if (list.length) btn('✕', 'Remove keybinding', () => setKeys(c.id, []));
+    if (keys.isCustom(c.id)) btn('↺', 'Reset to default', () => setKeys(c.id, null));
+    tr.append(name, kt, el('td', 'when', WHEN_LABEL[c.when] || c.when), acts);
+    table.append(tr);
+  }
+  v.append(table);
+  const reset = el('button', null, 'Reset all shortcuts');
+  reset.onclick = async () => { if (await confirmDlg('Reset shortcuts', 'Reset every keyboard shortcut to the default?', 'Reset')) { settings.keybindings = {}; keys.setOverrides({}); saveSettings(); renderSettings(); } };
+  v.append(reset);
+  v.scrollTop = scroll;
+  if (keep) { const ff = $('kb-filter'); ff.focus(); ff.setSelectionRange(ff.value.length, ff.value.length); }
+}
+
 /* ================= command palette / quick open ================= */
 
+/* ================= commands + key bindings ================= */
+
+// Editor-only helpers
+const textTab = () => { const t = activeTab(); return t && t.kind === 'text' ? t : null; };
+const onEditor = (fn) => () => { const t = textTab(); if (t) { fn(view); view.focus(); } };
+function formatDocument() {
+  const t = textTab();
+  if (!t) return;
+  if (t.ro) return;
+  const st = view.state;
+  ensureSyntaxTree(st, st.doc.length, 2000);
+  const changes = [];
+  // tabs -> spaces in leading indentation, trailing whitespace removed
+  const unit = ' '.repeat(Math.max(1, +settings.tabSize || 4));
+  for (let i = 1; i <= st.doc.lines; i++) {
+    const l = st.doc.line(i);
+    const lead = /^[ \t]*/.exec(l.text)[0];
+    if (lead.includes('\t')) changes.push({ from: l.from, to: l.from + lead.length, insert: lead.replace(/\t/g, unit) });
+    const trail = /[ \t]+$/.exec(l.text);
+    if (trail && trail.index > lead.length - 1 && trail.index >= lead.length) changes.push({ from: l.from + trail.index, to: l.to });
+  }
+  if (!st.doc.toString().endsWith('\n')) changes.push({ from: st.doc.length, insert: '\n' });
+  view.dispatch({ changes, userEvent: 'format' });
+  // C: re-indent from the syntax tree. Python indentation is meaning, so it is left alone.
+  if (t.lang === 'c') {
+    const ch = indentRange(view.state, 0, view.state.doc.length);
+    if (!ch.empty) view.dispatch({ changes: ch, userEvent: 'format' });
+  }
+  setRun(`formatted ${baseName(t.path)}`);
+}
+async function gotoLinePrompt() {
+  if (!textTab()) return;
+  const n = await ask('Go to Line', `1 – ${view.state.doc.lines}`, String(view.state.doc.lineAt(view.state.selection.main.head).number));
+  if (n && +n) gotoLine(+n);
+}
+function cycleTab(d) { if (tabs.length > 1) switchTab((active + d + tabs.length) % tabs.length); }
+function zoom(d) {
+  settings.fontSize = d ? Math.max(9, Math.min(28, (+settings.fontSize || 13.5) + d)) : DEFAULT_SETTINGS.fontSize;
+  applySettings(); saveSettings();
+}
+function toggleSidebar() { const h = !$('sidebar').hidden; $('sidebar').hidden = h; $('sash').hidden = h; if (h) focusEditor(); }
+async function revertFile() {
+  const t = textTab();
+  if (!t) return;
+  syncTab(Object.assign(t, { dirty: false }), await fsRead(t.path));
+  localStorage.removeItem('cpx.draft:' + t.path);
+  renderTabs();
+}
+function cycleApp(d) {
+  if (apps.length < 2) return;
+  const i = apps.findIndex((a) => a.name === currentApp);
+  setApp(apps[(i + d + apps.length) % apps.length].name);
+  setRun(`app: ${currentApp}`);
+}
+async function openAppMain() {
+  const app = apps.find((a) => a.name === currentApp);
+  if (app) openFile(`${SRC}/${app.name}/${app.lang === 'py' ? 'main.py' : 'main.c'}`);
+}
+
+/* ---- focus areas (nvim-style Ctrl+h/j/k/l) ---- */
+function focusArea() {
+  const a = document.activeElement;
+  if (!a || a === document.body) return 'none';
+  if (a.closest('#tree')) return 'explorer';
+  if (a.closest('#sidebar')) return 'sidebar';
+  if (a.closest('#panel')) return 'panel';
+  if (a.closest('#editorwrap')) return 'editor';
+  return 'other';
+}
+function focusEditor() {
+  const t = activeTab();
+  if (t && t.kind === 'text') view.focus();
+  else ($('viewer').hidden ? $('welcome') : $('viewer')).focus();
+}
+async function focusExplorer() {
+  if ($('sidebar').hidden || $('view-explorer').hidden) showView('explorer');
+  const rows = [...document.querySelectorAll('#tree .row')].map((r) => r.dataset.path);
+  if (!selected || !rows.includes(selected)) {
+    const t = activeTab();
+    if (t && t.path.startsWith('/') && nodes.get(t.path)) await revealInTree(t.path);
+    else selected = rows[0] || null;
+    renderTree();
+  }
+  $('tree').focus();
+  scrollSel();
+}
+function focusPanel() {
+  togglePanel(true);
+  $('p-' + activePanel).focus();
+}
+const focusLeft = () => { if (focusArea() !== 'explorer') focusExplorer(); };
+const focusRight = () => { const a = focusArea(); if (a === 'explorer' || a === 'sidebar' || a === 'panel' || a === 'none') focusEditor(); };
+const focusDown = () => focusPanel();
+const focusUp = () => { if (focusArea() === 'panel' || focusArea() === 'none') focusEditor(); };
+
+/* ---- explorer (nvim-tree keys) ---- */
+const treeRows = () => [...document.querySelectorAll('#tree .row')].map((r) => r.dataset.path);
+function scrollSel() {
+  const row = selected && document.querySelector(`#tree .row[data-path="${CSS.escape(selected)}"]`);
+  if (row) row.scrollIntoView({ block: 'nearest' });
+}
+function treeMove(d) {
+  const rows = treeRows();
+  if (!rows.length) return;
+  const i = rows.indexOf(selected);
+  selected = rows[Math.max(0, Math.min(rows.length - 1, i < 0 ? 0 : i + d))];
+  renderTree(); scrollSel();
+}
+const treeTo = (end) => { const rows = treeRows(); if (rows.length) { selected = end ? rows[rows.length - 1] : rows[0]; renderTree(); scrollSel(); } };
+const selNode = () => selected && nodes.get(selected);
+async function treeOpen() {
+  const n = selNode();
+  if (!n) return;
+  if (n.dir) await expand(n.path, !n.open); else openFile(n.path);
+}
+async function treeOpenKeepFocus() {
+  const n = selNode();
+  if (!n) return;
+  if (n.dir) await expand(n.path, !n.open);
+  else { await openFile(n.path); $('tree').focus(); }
+}
+async function treeClose() {
+  const n = selNode();
+  if (!n) return;
+  if (n.dir && n.open) return expand(n.path, false);
+  const parent = parentOf(n.path);
+  if (parent !== '/') { selected = parent; await expand(parent, false); scrollSel(); }
+}
+function treeParent() { const n = selNode(); if (n && parentOf(n.path) !== '/') { selected = parentOf(n.path); renderTree(); scrollSel(); } }
+function collapseAll() { for (const n of nodes.values()) if (n.path !== '/') n.open = false; if (selected) selected = '/' + selected.split('/')[1]; renderTree(); }
+async function refreshAll() { for (const [p, n] of nodes) if (n.dir && n.children) await loadDir(p); renderTree(); await loadApps(); }
+const copy = (text) => { navigator.clipboard.writeText(text); setRun(`copied ${text}`); };
+
+/* ---- panel ---- */
+let probSel = -1;
+function panelMove(d) {
+  const box = $('p-' + activePanel);
+  if (activePanel === 'problems') {
+    const rows = box.querySelectorAll('.prob');
+    if (!rows.length) return;
+    probSel = Math.max(0, Math.min(rows.length - 1, probSel + d));
+    rows.forEach((r, i) => r.classList.toggle('sel', i === probSel));
+    rows[probSel].scrollIntoView({ block: 'nearest' });
+  } else box.scrollTop += d * 40;
+}
+function panelEdge(end) {
+  const box = $('p-' + activePanel);
+  if (activePanel === 'problems') { probSel = end ? 1e9 : -1; panelMove(end ? 0 : 1); } else box.scrollTop = end ? box.scrollHeight : 0;
+}
+function panelOpen() { if (activePanel === 'problems' && probSel >= 0) { const d = problems[probSel]; if (d && d.path) openFile(d.path, { line: d.line }); } }
+function panelCycle(d) { const ps = ['output', 'problems', 'devlog']; showPanel(ps[(ps.indexOf(activePanel) + d + 3) % 3]); focusPanel(); }
+function panelClose() { togglePanel(false); focusEditor(); }
+function clearPanel() { if (activePanel !== 'problems') $('p-' + activePanel).textContent = ''; }
+
+// id, label (palette), run, when, default keys.   "mod" = ⌘ on macOS, Ctrl elsewhere.
+const C = (id, label, run, keys = [], when = 'global') => ({ id, label, run, keys, when });
 const COMMANDS = [
-  ['Run App', () => run(), `${MOD}↵`],
-  ['Build App', () => build(), `${MOD}B`],
-  ['Stop App', () => stop()],
-  ['New App…', () => newApp()],
-  ['Delete App…', () => currentApp && deleteApp(currentApp)],
-  ['File: Save', () => saveTab(activeTab()), `${MOD}S`],
-  ['File: Save All', () => saveAll(), `${MOD}⌥S`],
-  ['File: New File…', () => newFile(selectedDir())],
-  ['File: New Folder…', () => newFolder(selectedDir())],
-  ['File: Upload Files…', () => pickUpload(selectedDir())],
-  ['File: Close Editor', () => closeTab(activeTab()), `${MOD}W`],
-  ['Go to File…', () => openPalette(''), `${MOD}P`],
-  ['View: Explorer', () => showView('explorer'), `${MOD}⇧E`],
-  ['View: Apps', () => showView('apps')],
-  ['View: Device', () => showView('device')],
-  ['View: Toggle Panel', () => togglePanel(), `${MOD}J`],
-  ['View: Output', () => showPanel('output')],
-  ['View: Problems', () => showPanel('problems'), `${MOD}⇧M`],
-  ['View: Device Log', () => showPanel('devlog')],
-  ['Preferences: Toggle Vim Mode', () => setVim(!useVim)],
-  ['Device: Reboot', () => reboot()],
-  ['Device: Wi-Fi Settings', () => window.open('/wifi', '_blank')],
-  ['Sign Out', () => signOut()],
+  // build & run
+  C('app.run', 'Run: Build & Run App', () => run(), ['mod+enter', 'f5']),
+  C('app.runOnly', 'Run: Run Without Building', () => run({ rebuild: false }), ['mod+shift+enter', 'ctrl+f5']),
+  C('app.build', 'Run: Build App (to cpx/apps)', () => build(), ['mod+b']),
+  C('app.stop', 'Run: Stop App', () => stop(), ['shift+f5', 'mod+.']),
+  C('app.restart', 'Run: Restart App', () => restart(), ['mod+shift+f5']),
+  C('app.new', 'App: New App…', () => newApp(), ['mod+alt+n']),
+  C('app.delete', 'App: Delete App…', () => currentApp && deleteApp(currentApp)),
+  C('app.next', 'App: Next App', () => cycleApp(1), ['mod+alt+]']),
+  C('app.prev', 'App: Previous App', () => cycleApp(-1), ['mod+alt+[']),
+  C('app.openMain', 'App: Open Main File', () => openAppMain(), ['mod+alt+m']),
+  // files
+  C('file.save', 'File: Save', () => saveTab(activeTab()), ['mod+s']),
+  C('file.saveAll', 'File: Save All', () => saveAll(), ['mod+alt+s']),
+  C('file.revert', 'File: Revert File', () => revertFile()),
+  C('file.unlock', 'File: Allow Editing (read-only file)', () => unlockTab()),
+  C('file.new', 'File: New File…', () => newFile(selectedDir()), ['mod+alt+f']),
+  C('file.newFolder', 'File: New Folder…', () => newFolder(selectedDir())),
+  C('file.upload', 'File: Upload Files…', () => pickUpload(selectedDir()), ['mod+alt+u']),
+  C('file.close', 'File: Close Editor', () => closeTab(activeTab()), ['mod+w', 'alt+w']),
+  C('file.quickOpen', 'Go to File…', () => openPalette(''), ['mod+p']),
+  C('editor.nextTab', 'View: Next Editor Tab', () => cycleTab(1), ['mod+alt+arrowright', 'ctrl+pagedown']),
+  C('editor.prevTab', 'View: Previous Editor Tab', () => cycleTab(-1), ['mod+alt+arrowleft', 'ctrl+pageup']),
+  // editing
+  C('editor.format', 'Edit: Format Document', formatDocument, ['shift+alt+f']),
+  C('editor.trim', 'Edit: Trim Trailing Whitespace', onEditor((v) => deleteTrailingWhitespace(v))),
+  C('editor.comment', 'Edit: Toggle Line Comment', onEditor((v) => toggleComment(v)), ['mod+/']),
+  C('editor.gotoLine', 'Go to Line…', () => gotoLinePrompt(), ['ctrl+g']),
+  C('editor.find', 'Edit: Find / Replace', onEditor((v) => openSearchPanel(v)), ['mod+f']),
+  C('editor.foldAll', 'Edit: Fold All', onEditor((v) => foldAll(v)), ['mod+k mod+0']),
+  C('editor.unfoldAll', 'Edit: Unfold All', onEditor((v) => unfoldAll(v)), ['mod+k mod+j']),
+  C('editor.undo', 'Edit: Undo', onEditor((v) => undo(v))),
+  // view
+  C('palette', 'Show All Commands', () => openPalette('>'), ['mod+shift+p', 'f1']),
+  C('view.explorer', 'View: Focus Explorer', () => focusExplorer(), ['mod+shift+e']),
+  C('view.apps', 'View: Apps', () => showView('apps'), ['mod+shift+d']),
+  C('view.device', 'View: Device', () => showView('device')),
+  C('view.sidebar', 'View: Toggle Side Bar', () => toggleSidebar(), ['mod+alt+b']),
+  C('view.panel', 'View: Toggle Panel', () => togglePanel(), ['mod+j']),
+  C('view.output', 'View: Output', () => showPanel('output'), ['mod+shift+u']),
+  C('view.problems', 'View: Problems', () => showPanel('problems'), ['mod+shift+m']),
+  C('view.devlog', 'View: Device Log', () => showPanel('devlog'), ['mod+shift+y']),
+  C('view.clearOutput', 'View: Clear Output', () => clearPanel()),
+  C('view.zoomIn', 'View: Editor Font Bigger', () => zoom(1), ['mod+=']),
+  C('view.zoomOut', 'View: Editor Font Smaller', () => zoom(-1), ['mod+-']),
+  C('view.zoomReset', 'View: Reset Editor Font', () => zoom(0), ['mod+0']),
+  // focus (vim mode, like nvim window moves)
+  C('focus.left', 'Focus: Explorer (left)', focusLeft, ['ctrl+h', 'ctrl+w h'], 'vim'),
+  C('focus.down', 'Focus: Panel (below)', focusDown, ['ctrl+j', 'ctrl+w j'], 'vim'),
+  C('focus.up', 'Focus: Editor (above)', focusUp, ['ctrl+k', 'ctrl+w k'], 'vim'),
+  C('focus.right', 'Focus: Editor (right)', focusRight, ['ctrl+l', 'ctrl+w l'], 'vim'),
+  C('vim.nextTab', 'Vim: Next Editor Tab', () => cycleTab(1), ['shift+l'], 'vim'),
+  C('vim.prevTab', 'Vim: Previous Editor Tab', () => cycleTab(-1), ['shift+h'], 'vim'),
+  C('vim.closeTab', 'Vim: Close Editor Tab', () => closeTab(activeTab()), ['shift+t'], 'vim'),
+  // explorer (when focused) — nvim-tree style
+  C('tree.down', 'Explorer: Down', () => treeMove(1), ['j', 'arrowdown'], 'explorer'),
+  C('tree.up', 'Explorer: Up', () => treeMove(-1), ['k', 'arrowup'], 'explorer'),
+  C('tree.open', 'Explorer: Open / Toggle Folder', treeOpen, ['l', 'enter', 'o'], 'explorer'),
+  C('tree.preview', 'Explorer: Open, Keep Focus', treeOpenKeepFocus, ['tab'], 'explorer'),
+  C('tree.close', 'Explorer: Close Folder', treeClose, ['h', 'arrowleft', 'backspace'], 'explorer'),
+  C('tree.expand', 'Explorer: Expand Folder', () => { const n = selNode(); if (n && n.dir) expand(n.path, true); }, ['arrowright'], 'explorer'),
+  C('tree.parent', 'Explorer: Go to Parent', treeParent, ['shift+p'], 'explorer'),
+  C('tree.top', 'Explorer: First Item', () => treeTo(false), ['g g', 'home'], 'explorer'),
+  C('tree.bottom', 'Explorer: Last Item', () => treeTo(true), ['shift+g', 'end'], 'explorer'),
+  C('tree.new', 'Explorer: New File (end with / for folder)', () => newFile(selectedDir()), ['a'], 'explorer'),
+  C('tree.newFolder', 'Explorer: New Folder', () => newFolder(selectedDir()), ['shift+a'], 'explorer'),
+  C('tree.rename', 'Explorer: Rename', () => selected && renamePath(selected), ['r', 'f2'], 'explorer'),
+  C('tree.delete', 'Explorer: Delete', () => selected && deletePath(selected), ['d', 'delete', 'mod+backspace'], 'explorer'),
+  C('tree.upload', 'Explorer: Upload Files Here', () => pickUpload(selectedDir()), ['u'], 'explorer'),
+  C('tree.download', 'Explorer: Download File', () => { const n = selNode(); if (n && !n.dir) download(n.path); }, ['shift+d'], 'explorer'),
+  C('tree.copyName', 'Explorer: Copy Name', () => selected && copy(baseName(selected)), ['y'], 'explorer'),
+  C('tree.copyPath', 'Explorer: Copy Path', () => selected && copy(selected), ['shift+y', 'g y'], 'explorer'),
+  C('tree.refresh', 'Explorer: Refresh', refreshAll, ['shift+r'], 'explorer'),
+  C('tree.collapseAll', 'Explorer: Collapse All', collapseAll, ['shift+w'], 'explorer'),
+  C('tree.runApp', 'Explorer: Build & Run This App', () => { const a = selected && appOfPath(selected); if (a) { setApp(a); run(); } }, ['shift+enter'], 'explorer'),
+  C('tree.quit', 'Explorer: Back to Editor', () => focusEditor(), ['q', 'escape'], 'explorer'),
+  // panel (when focused)
+  C('panel.down', 'Panel: Down / Scroll', () => panelMove(1), ['j', 'arrowdown'], 'panel'),
+  C('panel.up', 'Panel: Up / Scroll', () => panelMove(-1), ['k', 'arrowup'], 'panel'),
+  C('panel.top', 'Panel: Top', () => panelEdge(false), ['g g', 'home'], 'panel'),
+  C('panel.bottom', 'Panel: Bottom', () => panelEdge(true), ['shift+g', 'end'], 'panel'),
+  C('panel.open', 'Panel: Open Problem', panelOpen, ['enter', 'o'], 'panel'),
+  C('panel.next', 'Panel: Next Tab', () => panelCycle(1), [']', 'shift+l'], 'panel'),
+  C('panel.prev', 'Panel: Previous Tab', () => panelCycle(-1), ['[', 'shift+h'], 'panel'),
+  C('panel.clear', 'Panel: Clear', clearPanel, ['c'], 'panel'),
+  C('panel.close', 'Panel: Close', panelClose, ['q', 'escape'], 'panel'),
+  // preferences / device
+  C('prefs.settings', 'Preferences: Open Settings', () => openSettings(), ['mod+,']),
+  C('prefs.keys', 'Preferences: Keyboard Shortcuts', () => openSettings('keys'), ['mod+k mod+s']),
+  C('prefs.settingsJson', 'Preferences: Open settings.json', () => openFile(SETTINGS_PATH)),
+  C('prefs.vim', 'Preferences: Toggle Vim Mode', () => setVim(!useVim)),
+  C('prefs.wrap', 'Preferences: Toggle Word Wrap', () => { settings.wordWrap = !settings.wordWrap; applySettings(); saveSettings(); }, ['alt+z']),
+  C('device.reboot', 'Device: Reboot', () => reboot()),
+  C('device.wifi', 'Device: Wi-Fi Settings', () => window.open('/wifi', '_blank')),
+  C('signout', 'Sign Out', () => signOut()),
 ];
+const keys = new Keymap(COMMANDS);
+const keymapReady = true;
+keys.setOverrides(settings.keybindings);
+const keyHint = (id) => { const k = keys.keysFor(id)[0]; return k ? formatKey(k) : ''; };
+
+// True while vim is typing text, selecting, or in the middle of a command (d…, f…, 3…).
+function vimBusy() {
+  const cm = getCM(view);
+  const v = cm && cm.state.vim;
+  if (!v) return false;
+  const i = v.inputState || {};
+  return !!(v.insertMode || v.visualMode || i.operator || i.motion || (i.keyBuffer && i.keyBuffer.length) ||
+    (i.prefixRepeat && i.prefixRepeat.length) || i.selectedCharacter);
+}
+function contextActive(when, e) {
+  const area = focusArea();
+  const t = e.target;
+  const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') && !t.closest('.cm-editor');
+  if (when === 'explorer') return area === 'explorer' && !typing;
+  if (when === 'panel') return area === 'panel' && !typing;
+  if (when === 'vim') return useVim && !typing && !(area === 'editor' && (vimBusy() || $('editor').querySelector('.cm-vim-panel input')));
+  return true;
+}
+document.addEventListener('keydown', (e) => {
+  if (!$('modal').hidden || !$('login').hidden || recording) return;
+  if (!$('palette').hidden && e.target === $('pal-input')) {
+    const k = eventKey(e);
+    if (!k || !/\b(cmd|ctrl)\+|^f\d/.test(k)) return;   // palette keeps its own keys
+  }
+  keys.handle(e, (when) => contextActive(when, e), (hint) => setRun(hint ? `(${hint}) waiting for the second key…` : ''));
+}, true);
+window.addEventListener('beforeunload', (e) => { if (tabs.some((t) => t.dirty)) e.preventDefault(); });
+
+// Vim ex commands and normal-mode keys for tabs
+Vim.defineEx('run', 'ru', () => run());
+Vim.defineEx('stop', 'sto', () => stop());
+Vim.defineEx('format', 'form', () => formatDocument());
+Vim.defineEx('tabnext', 'tabn', () => cycleTab(1));
+Vim.defineEx('tabprevious', 'tabp', () => cycleTab(-1));
+Vim.defineAction('cpxNextTab', () => cycleTab(1));
+Vim.defineAction('cpxPrevTab', () => cycleTab(-1));
+Vim.mapCommand('gt', 'action', 'cpxNextTab', {}, { context: 'normal' });
+Vim.mapCommand('gT', 'action', 'cpxPrevTab', {}, { context: 'normal' });
+
 let palItems = [], palSel = 0, palFiles = [];
 const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 function fuzzy(text, q) {
@@ -1077,7 +1612,7 @@ function renderPalette() {
   const raw = $('pal-input').value;
   const cmd = raw.startsWith('>');
   const q = cmd ? raw.slice(1).trim() : raw.trim();
-  const src = cmd ? COMMANDS.map(([label, fn, key]) => ({ label, fn, key }))
+  const src = cmd ? COMMANDS.filter((c) => c.when === 'global' || c.when === 'vim').map((c) => ({ label: c.label, fn: c.run, key: keyHint(c.id) }))
     : palFiles.map((p) => ({ label: baseName(p), desc: parentOf(p), fn: () => openFile(p) }));
   palItems = src.map((it) => ({ it, m: fuzzy(it.label, q) })).filter((x) => x.m).sort((a, b) => b.m.score - a.m.score).slice(0, 60);
   palSel = Math.min(palSel, Math.max(0, palItems.length - 1));
@@ -1130,40 +1665,22 @@ $('pal-input').onkeydown = (e) => {
 $('pal-input').onblur = () => setTimeout(closePalette, 120);
 $('cmdcenter').onclick = () => openPalette('');
 for (const a of document.querySelectorAll('#welcome a[data-cmd]')) {
-  a.onclick = () => ({ newApp, palette: () => openPalette('>'), quickOpen: () => openPalette('') })[a.dataset.cmd]();
+  a.onclick = () => ({ newApp, palette: () => openPalette('>'), quickOpen: () => openPalette(''), settings: () => openSettings() })[a.dataset.cmd]();
 }
 
-/* ================= global keys ================= */
 
-document.addEventListener('keydown', (e) => {
-  if (!$('modal').hidden || !$('login').hidden) return;
-  const mod = isMac ? e.metaKey : e.ctrlKey;
-  if (!mod) { if (e.key === 'F1') { e.preventDefault(); openPalette('>'); } return; }
-  const k = e.key.toLowerCase();
-  const act = {
-    p: () => openPalette(e.shiftKey ? '>' : ''),
-    s: () => (e.altKey ? saveAll() : saveTab(activeTab())),
-    b: () => build(),
-    enter: () => run(),
-    j: () => togglePanel(),
-    e: () => e.shiftKey && showView('explorer'),
-    m: () => e.shiftKey && showPanel('problems'),
-    w: () => closeTab(activeTab()),
-  }[k];
-  if (act) { e.preventDefault(); act(); }
-}, true);
-window.addEventListener('beforeunload', (e) => { if (tabs.some((t) => t.dirty)) e.preventDefault(); });
 
 /* ================= start ================= */
 
 (async () => {
-  setVim(useVim);
+  applySettings();
   renderTabs();
   setProblems([]);
   try {
     const a = await (await fetch('/auth', { cache: 'no-store' })).json();
     if (a.required && !a.ok) await requireLogin();
   } catch { /* firmware without /auth */ }
+  await loadSettings();
   pollDevice();
   setInterval(pollDevice, 4000);
   try {

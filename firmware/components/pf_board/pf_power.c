@@ -1,0 +1,114 @@
+/*
+ * Battery level (ADC1 on GPIO10, 1:2 divider on the Cardputer ADV) and USB
+ * power detection. Readings are averaged and cached for 2 s.
+ */
+#include <stdbool.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "esp_adc/adc_oneshot.h"
+#include "esp_adc/adc_cali.h"
+#include "esp_adc/adc_cali_scheme.h"
+#include "esp_timer.h"
+#include "esp_log.h"
+#include "board_pins.h"
+#include "pf_board.h"
+
+static const char *TAG = "pf_power";
+
+static adc_oneshot_unit_handle_t s_adc;
+static adc_cali_handle_t s_cali;
+static adc_channel_t s_ch;
+static SemaphoreHandle_t s_mu;
+static pf_battery_t s_last;
+static int64_t s_last_us;
+static int s_hist[4], s_hist_n;
+static bool (*s_usb_fn)(void);
+
+void pf_board_set_usb_probe(bool (*fn)(void)) { s_usb_fn = fn; }
+
+static bool init_adc(void)
+{
+    if (s_adc) {
+        return true;
+    }
+    adc_unit_t unit;
+    if (adc_oneshot_io_to_channel(BOARD_BAT_ADC, &unit, &s_ch) != ESP_OK) {
+        return false;
+    }
+    adc_oneshot_unit_init_cfg_t ucfg = {.unit_id = unit, .ulp_mode = ADC_ULP_MODE_DISABLE};
+    if (adc_oneshot_new_unit(&ucfg, &s_adc) != ESP_OK) {
+        s_adc = NULL;
+        return false;
+    }
+    adc_oneshot_chan_cfg_t ccfg = {.atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT};
+    adc_oneshot_config_channel(s_adc, s_ch, &ccfg);
+    adc_cali_curve_fitting_config_t cc = {.unit_id = unit, .chan = s_ch, .atten = ADC_ATTEN_DB_12,
+                                          .bitwidth = ADC_BITWIDTH_DEFAULT};
+    if (adc_cali_create_scheme_curve_fitting(&cc, &s_cali) != ESP_OK) {
+        s_cali = NULL;
+        ESP_LOGW(TAG, "no ADC calibration, battery level is approximate");
+    }
+    return true;
+}
+
+/* Li-ion open-circuit voltage -> percent (piecewise linear) */
+static int mv_to_pct(int mv)
+{
+    static const int tab[][2] = {{4150, 100}, {4050, 90}, {3970, 80}, {3900, 70}, {3840, 60}, {3790, 50},
+                                 {3750, 40}, {3710, 30}, {3670, 20}, {3600, 10}, {3450, 3}, {3300, 0}};
+    if (mv >= tab[0][0]) {
+        return 100;
+    }
+    for (int i = 1; i < (int)(sizeof(tab) / sizeof(tab[0])); i++) {
+        if (mv >= tab[i][0]) {
+            return tab[i][1] + (mv - tab[i][0]) * (tab[i - 1][1] - tab[i][1]) / (tab[i - 1][0] - tab[i][0]);
+        }
+    }
+    return 0;
+}
+
+void pf_board_battery(pf_battery_t *out)
+{
+    if (!s_mu) {
+        s_mu = xSemaphoreCreateMutex();
+    }
+    xSemaphoreTake(s_mu, portMAX_DELAY);
+    int64_t now = esp_timer_get_time();
+    if (s_last_us && now - s_last_us < 2000000) {
+        *out = s_last;
+        xSemaphoreGive(s_mu);
+        return;
+    }
+    pf_battery_t b = {0};
+    b.usb = s_usb_fn ? s_usb_fn() : false;
+    if (init_adc()) {
+        int sum = 0, n = 0;
+        for (int i = 0; i < 8; i++) {
+            int raw, mv;
+            if (adc_oneshot_read(s_adc, s_ch, &raw) != ESP_OK) {
+                continue;
+            }
+            if (!s_cali || adc_cali_raw_to_voltage(s_cali, raw, &mv) != ESP_OK) {
+                mv = raw * 3100 / 4095;
+            }
+            sum += mv;
+            n++;
+        }
+        if (n) {
+            s_hist[s_hist_n++ % 4] = sum / n * 2;          /* 1:2 divider */
+            int k = s_hist_n < 4 ? s_hist_n : 4, acc = 0;
+            for (int i = 0; i < k; i++) {
+                acc += s_hist[i];
+            }
+            b.mv = acc / k;
+            b.present = b.mv > 2500;
+            b.pct = mv_to_pct(b.mv);
+            /* on USB power the cell reads high while charging; call it full near 4.15 V */
+            b.charging = b.usb && b.present && b.mv < 4150;
+        }
+    }
+    s_last = b;
+    s_last_us = now;
+    *out = b;
+    xSemaphoreGive(s_mu);
+}

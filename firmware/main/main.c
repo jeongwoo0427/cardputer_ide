@@ -19,6 +19,7 @@
 #include "pf_loader.h"
 #include "pf_log.h"
 #include "pf_net.h"
+#include "pf_usb.h"
 #include "pf_runner.h"
 #include "pf_ui.h"
 #include "pf_wasm.h"
@@ -119,6 +120,7 @@ void app_main(void)
         ESP_LOGE(TAG, "no SD card: apps live on the SD card (Wi-Fi still works)");
     }
     pf_net_start();   /* settings in NVS "cpx"; imports an old SD wifi.txt once */
+    pf_usb_start();   /* USB port: serial or network (Settings > USB) */
 
     ESP_LOGI(TAG, "boot done, entering menu");
     ui_run(&ctx);

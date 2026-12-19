@@ -24,3 +24,32 @@ node deploy.mjs           # 기기 SD카드 cpx/www에 복사 (CPX_HOST=<ip> 가
 ```
 
 `http://cardputer.local/`을 열면 IDE, `/wifi`는 Wi‑Fi 설정. IDE 파일이 없으면 `/`도 Wi‑Fi 설정을 보여 준다.
+
+## Settings and keys (0.9)
+
+Settings live on the SD card in `cpx/ide/settings.json` (Settings page: ⌘, ; JSON: "Preferences: Open settings.json").
+
+```json
+{
+  "vim": true, "fontSize": 13.5, "tabSize": 4, "wordWrap": false,
+  "readOnly": ["cpx/www", "cpx/cpx_platform.bin", "cpx/apps"],
+  "keybindings": { "app.build": ["ctrl+shift+k"] }
+}
+```
+
+- `readOnly`: shown dimmed at the bottom of their folder; editing, renaming, moving or deleting asks once more.
+- `keybindings`: command id → keys (replaces the defaults for that command). `mod` = ⌘ on macOS, Ctrl elsewhere;
+  `"ctrl+w h"` is a two-key chord. Record keys on the Settings page (✎ / ＋), reset with ↺.
+
+Defaults (⌘ = mod):
+
+| Keys | Action |
+|---|---|
+| ⌘↵ / F5 | build & run · ⌘⇧↵ run without building · ⇧F5 / ⌘. stop · ⌘⇧F5 restart |
+| ⌘B | build to `cpx/apps` (also converts `src/<app>/icon.png` → `cpx/apps/<app>.icon`) |
+| ⇧⌥F | format document (C: re-indent; all: tabs→spaces, trailing spaces) · ⌘/ comment · ⌃G go to line |
+| ⌘P / ⌘⇧P / F1 | quick open / commands · ⌘, settings · ⌘K ⌘S shortcuts |
+| ⌘J panel · ⌘⇧E explorer · ⌘⌥B side bar · ⌘= / ⌘- font size · ⌥Z word wrap |
+| vim mode | ⌃h explorer · ⌃l editor · ⌃j panel · ⌃k back up (also ⌃w h/j/k/l) · ⇧H / ⇧L previous / next tab · ⇧T close tab · `gt` `gT` · `:w :wa :make :run :stop :format :q` |
+| explorer focused | j/k move · l/Enter/o open · h close · Tab open keep focus · a new (end with `/` = folder) · r rename · d delete · y / ⇧Y copy name / path · ⇧R refresh · ⇧W collapse · gg / ⇧G · ⇧Enter run app · q back to editor |
+| panel focused | j/k · Enter open problem · ] / [ next / previous tab · c clear · q close |

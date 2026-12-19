@@ -61,16 +61,17 @@
     <div id="tabs"></div>
     <div id="editorwrap">
       <div id="editor"></div>
-      <div id="welcome">
+      <div id="welcome" tabindex="-1">
         <h1>CPX</h1>
         <p>Code on the Cardputer. Sources live in <code>cpx/src/&lt;app&gt;</code>, builds go to <code>cpx/apps</code>.</p>
         <ul>
           <li><a data-cmd="newApp">New App…</a></li>
           <li><a data-cmd="palette">Show All Commands</a> <kbd>⌘⇧P</kbd></li>
+          <li><a data-cmd="settings">Settings &amp; Keyboard Shortcuts</a> <kbd>⌘,</kbd></li>
           <li><a data-cmd="quickOpen">Go to File…</a> <kbd>⌘P</kbd></li>
         </ul>
       </div>
-      <div id="viewer" hidden></div>
+      <div id="viewer" tabindex="-1" hidden></div>
     </div>
     <div id="psash"></div>
     <section id="panel">
@@ -82,9 +83,9 @@
         <button class="ib" id="clear" title="Clear">⌫</button>
         <button class="ib" id="hidepanel" title="Close Panel (⌘J)">✕</button>
       </div>
-      <pre id="p-output" class="pbody"></pre>
-      <div id="p-problems" class="pbody" hidden></div>
-      <pre id="p-devlog" class="pbody" hidden></pre>
+      <pre id="p-output" class="pbody" tabindex="0"></pre>
+      <div id="p-problems" class="pbody" tabindex="0" hidden></div>
+      <pre id="p-devlog" class="pbody" tabindex="0" hidden></pre>
     </section>
   </section>
 </div>

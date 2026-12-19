@@ -42,3 +42,8 @@ CONFIG_WAMR_ENABLE_REF_TYPES=y
 
 # Keep the image small: Launcher sizes the CPX partition to the installed image
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+
+# USB network device (Settings > USB: network). CDC-NCM: macOS, Linux, Windows 11, iPadOS, many Android.
+CONFIG_TINYUSB_NET_MODE_NCM=y
+CONFIG_TINYUSB_DESC_MANUFACTURER_STRING="M5Stack"
+CONFIG_TINYUSB_DESC_PRODUCT_STRING="Cardputer CPX"

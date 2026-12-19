@@ -366,9 +366,16 @@ static void import_sd_file(void)
 
 /* ---------- services: mDNS + HTTP (+ DNS while the hotspot is on) ---------- */
 
+static SemaphoreHandle_t s_svc_mu;
 static void start_services(void)
 {
+    if (s_svc_mu) {
+        xSemaphoreTake(s_svc_mu, portMAX_DELAY);
+    }
     if (s_services) {
+        if (s_svc_mu) {
+            xSemaphoreGive(s_svc_mu);
+        }
         return;
     }
     s_services = true;
@@ -382,6 +389,17 @@ static void start_services(void)
     }
     if (pf_http_start() != ESP_OK) {
         ESP_LOGE(TAG, "HTTP server failed to start");
+    }
+    if (s_svc_mu) {
+        xSemaphoreGive(s_svc_mu);
+    }
+}
+
+void pf_net_add_interface(esp_netif_t *nif)
+{
+    start_services();
+    if (mdns_register_netif(nif) == ESP_OK) {
+        mdns_netif_action(nif, MDNS_EVENT_ENABLE_IP4 | MDNS_EVENT_ANNOUNCE_IP4);
     }
 }
 
@@ -745,7 +763,17 @@ static void net_task(void *arg)
 
         /* 2. connected: sit until something happens */
         if (s_st.state == PF_NET_CONNECTED) {
-            EventBits_t b = xEventGroupWaitBits(s_ev, BIT_CMD | BIT_DISC, pdFALSE, pdFALSE, portMAX_DELAY);
+            EventBits_t b = xEventGroupWaitBits(s_ev, BIT_CMD | BIT_DISC, pdFALSE, pdFALSE, pdMS_TO_TICKS(3000));
+            if (!(b & (BIT_CMD | BIT_DISC))) {
+                /* refresh the signal level for the status bar (never inside LOCK) */
+                wifi_ap_record_t info;
+                if (esp_wifi_sta_get_ap_info(&info) == ESP_OK) {
+                    LOCK();
+                    s_st.rssi = info.rssi;
+                    UNLOCK();
+                }
+                continue;
+            }
             if (b & BIT_DISC) {
                 xEventGroupClearBits(s_ev, BIT_DISC);
                 if (s_st.state == PF_NET_CONNECTED) {
@@ -863,6 +891,7 @@ esp_err_t pf_net_start(void)
 
     s_ev = xEventGroupCreate();
     s_radio = xSemaphoreCreateMutex();
+    s_svc_mu = xSemaphoreCreateMutex();
     if (!s_ev || !s_radio) {
         return ESP_ERR_NO_MEM;
     }
