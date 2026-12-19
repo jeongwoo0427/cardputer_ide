@@ -30,10 +30,14 @@
   <div class="sub">M5Stack Cardputer ADV에서 C·Python 앱을 만들고 실행하는 플랫폼 · <span class="ver" id="ver"></span></div>
 
   <div class="card">
-    <h2>1. 설치</h2>
+    <h2>1. 설치 (처음 한 번)</h2>
+    <p>Chrome이나 Edge가 깔린 컴퓨터(맥·윈도·리눅스)가 필요해요.</p>
     <ol>
-      <li>카드퓨터를 USB-C로 컴퓨터에 연결해요. (Chrome·Edge 데스크톱)</li>
-      <li>아래 버튼 → 목록에서 카드퓨터 포트 선택 → <b>Install</b>.</li>
+      <li>카드퓨터 옆 전원 스위치를 꺼요. USB 케이블이 꽂혀 있으면 뽑아요.</li>
+      <li><b>G0(Go) 버튼을 누른 채로</b> USB-C 케이블을 컴퓨터에 꽂고, 1초 뒤에 버튼을 놓아요.
+        화면이 꺼진 채로 있으면 정상이에요 (설치 대기 상태).</li>
+      <li>아래 버튼 → 목록에서 카드퓨터 포트(<i>USB JTAG/serial debug unit</i>) 선택 → <b>Install</b>.</li>
+      <li>끝나면 케이블을 뽑고 전원 스위치를 껐다 켜요. 로고 다음에 메뉴가 나오면 설치 완료.</li>
     </ol>
     <p style="margin:18px 0 6px">
       <esp-web-install-button manifest="latest/install.json">
@@ -42,8 +46,9 @@
         <span slot="not-allowed">https 주소에서만 설치할 수 있어요.</span>
       </esp-web-install-button>
     </p>
-    <div class="warn">이미 CardputerIDE가 깔려 있으면 USB가 네트워크 모드라 포트가 안 보여요 → 카드퓨터에서 <b>Settings → Reboot for flashing</b> 후 다시 눌러 주세요.
-      저장된 와이파이와 SD카드는 그대로 남아요.</div>
+    <div class="warn">이미 CardputerIDE가 깔려 있다면 이 페이지가 필요 없어요. 카드퓨터 <b>Settings → Check for updates</b>로 업데이트해요.
+      그래도 다시 설치하려면 위 1~2번처럼 G0를 누른 채 연결하거나, 카드퓨터에서 <b>Settings → Reboot for flashing</b>을 고른 뒤 버튼을 눌러요.
+      설치 중 <i>Erase device</i>를 체크하지 않으면 저장된 와이파이와 SD카드는 그대로 남아요.</div>
   </div>
 
   <div class="card">

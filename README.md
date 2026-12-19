@@ -10,10 +10,10 @@ M5Stack Cardputer ADV에서 임베디드 기기 제어를 C(와 Python)로 배�
 
 | 상황 | 방법 |
 |---|---|
-| 처음 한 번 (또는 복구) | `tools/install/flash-usb.command` — USB로 부트로더·파티션·펌웨어를 굽는다. 저장된 와이파이(NVS)와 SD는 그대로 |
+| 처음 한 번 (또는 복구) | 전원 OFF → **G0 누른 채 USB 연결**(다운로드 모드) → [설치 페이지](https://jeongwoo0427.github.io/cardputer_ide/) 또는 `tools/install/flash-usb.command` → 끝나면 케이블 빼고 전원 껐다 켜기. 저장된 와이파이(NVS)와 SD는 그대로 (Erase 안 하면) |
 | 그 다음부터 | IDE 명령 "Device: Check for Updates" 또는 `tools/install/update.sh` (POST `/ota`) |
 
 USB 포트는 기본이 **네트워크 모드**(CDC-ECM: macOS·Linux·iPadOS·Android)라 esptool이 안 붙는다. USB로 구워야 하면 카드퓨터 Settings → "Reboot for flashing (USB serial)" (flash-usb.command는 접속되면 이걸 자동으로 요청한다).
 
 - 계획서: [docs/PLAN.md](docs/PLAN.md) · 환경 준비: [docs/SETUP-macos.md](docs/SETUP-macos.md)
-- 현재: **0.9.3** — 화면 밝기·자동 어둡게/끄기/잠자기, IDE 설정창(모든 설정·기기 제어), 다크/라이트 테마, 인터넷 업데이트, 아이콘 앱 그리드, USB 네트워크, OTA
+- 현재: **0.9.5** — 백라이트 PWM 256Hz(5kHz에선 화면이 꺼져 보임), 화면 밝기·자동 어둡게/끄기/잠자기, IDE 설정창(모든 설정·기기 제어), 다크/라이트 테마, 인터넷 업데이트, 아이콘 앱 그리드, USB 네트워크, OTA

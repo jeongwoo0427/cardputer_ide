@@ -40,7 +40,7 @@ static void ledc_attach(void)
         .speed_mode = LEDC_LOW_SPEED_MODE,
         .duty_resolution = LEDC_TIMER_10_BIT,
         .timer_num = LEDC_TIMER_1,
-        .freq_hz = 5000,
+        .freq_hz = 256,             /* the backlight driver stays dark at kHz PWM (M5GFX uses 256 Hz too) */
         .clk_cfg = LEDC_AUTO_CLK,
     };
     ledc_timer_config(&t);
@@ -143,6 +143,7 @@ static void idle_task(void *arg)
 void pf_power_start(void)
 {
     gpio_hold_dis(BOARD_LCD_BL);
+    esp_log_level_set("ledc", ESP_LOG_ERROR);   /* "GPIO 38 is not usable" on every re-attach */
     load();
     ledc_attach();
     s_last_us = esp_timer_get_time();
