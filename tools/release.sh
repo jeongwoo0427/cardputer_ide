@@ -44,11 +44,16 @@ echo "pages: https://jeongwoo0427.github.io/cardputer_ide/"
 
 # GitHub release (tag v$VER) with the files
 API=https://api.github.com/repos/$REPO
-cd "$ROOT" && git tag -f "v$VER" >/dev/null && git push -q -f origin "v$VER"
+SHA=$(git -C "$ROOT" rev-parse HEAD)
 RID=$(curl -s "$API/releases/tags/v$VER" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("id",""))')
 if [ -z "$RID" ]; then
-  RID=$(curl -s -X POST "$API/releases" -d "{\"tag_name\":\"v$VER\",\"name\":\"CardputerIDE $VER\",\"body\":\"Install: https://jeongwoo0427.github.io/cardputer_ide/\"}" |
-        python3 -c 'import json,sys;print(json.load(sys.stdin)["id"])')
+  RID=$(curl -s -X POST -H "Content-Type: application/json" "$API/releases" -d "{\"tag_name\":\"v$VER\",\"target_commitish\":\"$SHA\",\"name\":\"CardputerIDE $VER\",\"body\":\"Install: https://jeongwoo0427.github.io/cardputer_ide/\"}" |
+        python3 -c 'import json,sys;print(json.load(sys.stdin).get("id",""))')
+fi
+if [ -z "$RID" ]; then
+  echo "GitHub Release not created (this token may not make releases). The site above is what"
+  echo "installs and updates use; to archive this version, attach the files in $L to a release v$VER by hand."
+  exit 0
 fi
 cd "$L" && tar czf "$OUT/www.tar.gz" -C "$L" www
 for f in bootloader.bin partition-table.bin ota_data_initial.bin cardputer_ide.bin manifest.json install.json "$OUT/www.tar.gz"; do
