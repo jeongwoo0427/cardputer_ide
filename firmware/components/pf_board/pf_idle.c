@@ -25,7 +25,7 @@
 static const char *TAG = "pf_idle";
 #define NVS_NS "cide"
 
-static pf_power_cfg_t s_cfg = {.bright = 80, .dim_bright = 15, .t_dim = 60, .t_off = 600, .t_sleep = 3600};
+static pf_power_cfg_t s_cfg = {.bright = 70, .dim_bright = 25, .t_dim = 60, .t_off = 600, .t_sleep = 3600};
 static volatile int64_t s_last_us;
 static volatile int s_state = -1;          /* 0 on, 1 dim, 2 off */
 static volatile int64_t s_sleep_req;       /* "sleep now" asked at this time */
@@ -55,17 +55,19 @@ static void ledc_attach(void)
     s_ledc = ledc_channel_config(&c) == ESP_OK;
 }
 
-/* percent -> duty with a rough gamma so steps look even */
-static void set_level(int pct)
+/*
+ * percent -> duty with a rough gamma so steps look even. The panel goes dark below
+ * about 28 % of the old linear scale, so 0 % here starts at 20 % of it: every step
+ * of the slider is visible. on = false turns the backlight fully off.
+ */
+static void set_level(int pct, bool on)
 {
     if (!s_ledc) {
         return;
     }
     pct = pct < 0 ? 0 : pct > 100 ? 100 : pct;
-    uint32_t duty = (uint32_t)(pct * pct * 1023 / 10000);
-    if (pct && !duty) {
-        duty = 1;
-    }
+    int lvl = 20 + pct * 80 / 100;
+    uint32_t duty = on ? (uint32_t)(lvl * lvl * 1023 / 10000) : 0;
     ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, duty);
     ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1);
 }
@@ -73,7 +75,7 @@ static void set_level(int pct)
 static void apply_state(int st)
 {
     s_state = st;
-    set_level(st == 0 ? s_cfg.bright : st == 1 ? s_cfg.dim_bright : 0);
+    set_level(st == 0 ? s_cfg.bright : s_cfg.dim_bright, st <= 1);
 }
 
 static void load(void)
@@ -84,8 +86,9 @@ static void load(void)
     }
     uint8_t u8;
     uint16_t u16;
-    if (nvs_get_u8(h, "bl", &u8) == ESP_OK) s_cfg.bright = u8;
-    if (nvs_get_u8(h, "bl_dim", &u8) == ESP_OK) s_cfg.dim_bright = u8;
+    /* "bl2"/"bl_dim2": brightness on the 0.9.28 scale (older "bl"/"bl_dim" are ignored) */
+    if (nvs_get_u8(h, "bl2", &u8) == ESP_OK) s_cfg.bright = u8;
+    if (nvs_get_u8(h, "bl_dim2", &u8) == ESP_OK) s_cfg.dim_bright = u8;
     if (nvs_get_u16(h, "t_dim", &u16) == ESP_OK) s_cfg.t_dim = u16;
     if (nvs_get_u16(h, "t_off", &u16) == ESP_OK) s_cfg.t_off = u16;
     if (nvs_get_u16(h, "t_sleep", &u16) == ESP_OK) s_cfg.t_sleep = u16;
@@ -98,7 +101,7 @@ static void enter_sleep(void)
     if (s_pre_sleep) {
         s_pre_sleep();              /* keyboard FIFO cleared, Wi-Fi off, LCD off */
     }
-    set_level(0);
+    set_level(0, false);
     ledc_stop(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, 0);
     gpio_set_level(BOARD_LCD_BL, 0);
     gpio_hold_en(BOARD_LCD_BL);
@@ -183,14 +186,16 @@ static uint8_t clamp_pct(int v, int lo) { return v < lo ? lo : v > 100 ? 100 : v
 void pf_power_set(const pf_power_cfg_t *c)
 {
     s_cfg.bright = clamp_pct(c->bright, 5);
-    s_cfg.dim_bright = clamp_pct(c->dim_bright, 1);
+    s_cfg.dim_bright = clamp_pct(c->dim_bright, 0);
     s_cfg.t_dim = c->t_dim;
     s_cfg.t_off = c->t_off;
     s_cfg.t_sleep = c->t_sleep;
     nvs_handle_t h;
     if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_u8(h, "bl", s_cfg.bright);
-        nvs_set_u8(h, "bl_dim", s_cfg.dim_bright);
+        nvs_set_u8(h, "bl2", s_cfg.bright);
+        nvs_set_u8(h, "bl_dim2", s_cfg.dim_bright);
+        nvs_erase_key(h, "bl");
+        nvs_erase_key(h, "bl_dim");
         nvs_set_u16(h, "t_dim", s_cfg.t_dim);
         nvs_set_u16(h, "t_off", s_cfg.t_off);
         nvs_set_u16(h, "t_sleep", s_cfg.t_sleep);
@@ -205,7 +210,7 @@ void pf_power_preview(int pct)
 {
     s_last_us = esp_timer_get_time();
     s_state = 0;
-    set_level(pct);
+    set_level(pct, true);
 }
 
 int pf_power_state(void) { return s_state; }

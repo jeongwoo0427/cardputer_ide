@@ -1562,7 +1562,7 @@ function tabDisplay(body) {
     field('Screen brightness', 'Normal backlight level.',
       slider(5, 100, dev.brightness, preview, (x) => putDevice({ brightness: x }))),
     field('Dimmed brightness', 'Backlight level after "Dim after".',
-      slider(1, 100, dev.dim_brightness, preview, async (x) => { await putDevice({ dim_brightness: x }); })),
+      slider(0, 100, dev.dim_brightness, preview, async (x) => { await putDevice({ dim_brightness: x }); })),
     el('h3', null, 'When idle'),
     field('Dim after', 'No key pressed for this long: dim the screen.',
       select(TIMES, dev.dim_after, (v) => putDevice({ dim_after: +v }))),

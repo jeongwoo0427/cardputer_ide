@@ -1517,11 +1517,16 @@ static void webui_setup(int way)
     }
 }
 
+/* 0 USB, 1 Wi-Fi, 2 hotspot, 3 change the address, -1 back */
 static int webui_choose(void)
 {
-    static const char *const items[] = {"USB cable   computer", "Wi-Fi       same network", "Hotspot     Cardputer's own"};
+    pf_net_status_t st;
+    pf_net_get_status(&st);
+    char addr[PF_UI_COLS + 1];
+    snprintf(addr, sizeof(addr), "Address     %.14s.local", st.host);
+    const char *items[] = {"USB cable   computer", "Wi-Fi       same network", "Hotspot     Cardputer's own", addr};
     int sel = 0;
-    return list_menu("WebIDE: connect by", items, 3, &sel, " Enter: set up  Esc: back", NULL);
+    return list_menu("WebIDE: connect by", items, 4, &sel, " Enter: select  Esc: back", NULL);
 }
 
 static void webui_refresh(void)
@@ -1559,11 +1564,15 @@ static void webui_screen(void)
             if (w < 0) {
                 return;
             }
-            webui_setup(w);
+            if (w == 3) {
+                webide_address();
+            } else {
+                webui_setup(w);
+            }
             continue;
         }
         char addr[PF_UI_COLS + 1];
-        snprintf(addr, sizeof(addr), "Address: %.14s.local", st.host);
+        snprintf(addr, sizeof(addr), "Address  %.14s.local", st.host);
         items[n] = "Connect another way";                                        act[n++] = 3;
         items[n] = addr;                                                         act[n++] = 6;
         items[n] = locked ? "Web password: change" : "Web password: set";      act[n++] = 4;
@@ -1583,7 +1592,9 @@ static void webui_screen(void)
         case 2: hotspot_screen(); break;
         case 3: {
             int w = webui_choose();
-            if (w >= 0) {
+            if (w == 3) {
+                webide_address();
+            } else if (w >= 0) {
                 webui_setup(w);
             }
             break;
@@ -1785,7 +1796,7 @@ static uint16_t next_time(uint16_t cur)
 
 static void display_screen(void)
 {
-    static const uint8_t DIMS[] = {5, 10, 15, 20, 30, 50};
+    static const uint8_t DIMS[] = {0, 10, 25, 40, 60};
     int sel = 0;
     while (1) {
         pf_power_cfg_t c;
