@@ -1,0 +1,51 @@
+/*
+ * MicroPython configuration for CPX Python apps (embed port).
+ * Small on purpose: the platform has ~150 KB of RAM left with Wi-Fi on,
+ * and the image must fit the partition M5Launcher gives it.
+ */
+#include <port/mpconfigport_common.h>
+
+#define MICROPY_CONFIG_ROM_LEVEL            (MICROPY_CONFIG_ROM_LEVEL_CORE_FEATURES)
+
+#define MICROPY_ENABLE_COMPILER             (1)
+#define MICROPY_ENABLE_GC                   (1)
+#define MICROPY_PY_GC                       (1)
+#define MICROPY_FLOAT_IMPL                  (MICROPY_FLOAT_IMPL_FLOAT)
+#define MICROPY_LONGINT_IMPL                (MICROPY_LONGINT_IMPL_LONGLONG)
+#define MICROPY_PY_MATH                     (1)
+
+/* tracebacks with line numbers: the IDE marks the failing line */
+#define MICROPY_ENABLE_SOURCE_LINE          (1)
+#define MICROPY_ERROR_REPORTING             (MICROPY_ERROR_REPORTING_NORMAL)
+
+/* Stop button: KeyboardInterrupt raised from another task */
+#define MICROPY_KBD_EXCEPTION               (1)
+#define MICROPY_ENABLE_SCHEDULER            (1)
+#define MICROPY_STACK_CHECK                 (1)
+
+#define MICROPY_PY_SYS                      (1)
+#define MICROPY_PY_SYS_EXIT                 (1)
+#define MICROPY_ENABLE_EXTERNAL_IMPORT      (0)   /* single-file apps */
+#define MICROPY_HELPER_REPL                 (0)
+
+/* Every ~1000 bytecodes: let the idle task run (task watchdog) */
+void pf_python_vm_hook(void);
+#define MICROPY_VM_HOOK_COUNT               (1000)
+#define MICROPY_VM_HOOK_INIT                static unsigned int vm_hook_divisor = MICROPY_VM_HOOK_COUNT;
+#define MICROPY_VM_HOOK_POLL                if (--vm_hook_divisor == 0) { \
+                                                vm_hook_divisor = MICROPY_VM_HOOK_COUNT; \
+                                                pf_python_vm_hook(); \
+                                            }
+#define MICROPY_VM_HOOK_LOOP                MICROPY_VM_HOOK_POLL
+#define MICROPY_VM_HOOK_RETURN              MICROPY_VM_HOOK_POLL
+
+/* No terminal input: Ctrl-C comes from the Stop button instead */
+#define mp_hal_set_interrupt_char(c) ((void)(c))
+#define MICROPY_HW_BOARD_NAME               "Cardputer ADV"
+#define MICROPY_HW_MCU_NAME                 "ESP32-S3"
+#define MICROPY_PY_SYS_PLATFORM             "cpx"
+#define MICROPY_PY_IO                       (0)   /* no open(): no files from apps (yet) */
+/* nlrxtensa.c's "j nlr_push_tail" cannot reach across -ffunction-sections
+ * in a large image; setjmp/longjmp (ESP-IDF wraps longjmp for Xtensa
+ * register windows) works anywhere. */
+#define MICROPY_NLR_SETJMP                  (1)

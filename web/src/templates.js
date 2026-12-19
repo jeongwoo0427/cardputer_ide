@@ -1,4 +1,5 @@
 export const TEMPLATES = {
+  // C (WebAssembly)
   hello: `#include <stdio.h>
 #include "freertos/task.h"
 
@@ -42,5 +43,30 @@ int main(void)
 {
     return 0;
 }
+`,
+};
+
+export const PY_TEMPLATES = {
+  hello: `import time
+
+print("hello from Python")
+for i in range(1, 6):
+    print("tick", i)
+    time.sleep_ms(500)
+`,
+  blink: `# Blink the LCD backlight (GPIO 38) with the gpio module.
+import gpio
+import time
+
+BACKLIGHT = 38
+
+gpio.config(BACKLIGHT, gpio.MODE_OUTPUT)
+for i in range(6):
+    gpio.set_level(BACKLIGHT, i % 2)
+    print("backlight", "on" if i % 2 else "off")
+    time.sleep_ms(400)
+gpio.set_level(BACKLIGHT, 1)
+`,
+  empty: `print("hello")
 `,
 };

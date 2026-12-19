@@ -3,7 +3,7 @@
  *
  *   GET  /info            platform + runner status (JSON)
  *   GET  /apps            ELF apps on the SD card (JSON)
- *   PUT  /apps/<name>     upload <name>.elf (raw body)
+ *   PUT  /apps/<name>     upload <name>.elf (raw body; ?type=wasm|py for the others)
  *   POST /run/<name>      run it; body = argument string; -> {"run_id":N}
  *   GET  /log?since=N     log bytes after offset N; X-Next / X-State / X-Done-Id headers
  *   POST /reboot          restart the platform (escape hatch for a stuck app)
@@ -141,6 +141,8 @@ static esp_err_t h_apps_list(httpd_req_t *req)
             size_t ext;
             if (n > 5 && strcasecmp(e->d_name + n - 5, ".wasm") == 0) {
                 type = "wasm"; ext = 5;
+            } else if (n > 3 && strcasecmp(e->d_name + n - 3, ".py") == 0) {
+                type = "py"; ext = 3;
             } else if (n > 4 && strcasecmp(e->d_name + n - 4, ".elf") == 0) {
                 type = "elf"; ext = 4;
             } else {
@@ -184,17 +186,14 @@ static esp_err_t h_apps_put(httpd_req_t *req)
     if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
         httpd_query_key_value(query, "type", type, sizeof(type));
     }
-    if (strcmp(type, "elf") != 0 && strcmp(type, "wasm") != 0) {
-        return send_error(req, "400 Bad Request", "type must be elf or wasm\n");
+    if (strcmp(type, "elf") != 0 && strcmp(type, "wasm") != 0 && strcmp(type, "py") != 0) {
+        return send_error(req, "400 Bad Request", "type must be elf, wasm or py\n");
     }
 
     ensure_app_dir();
-    char tmp[80], dst[80], other[80];
+    char tmp[80], dst[80];
     snprintf(tmp, sizeof(tmp), "%s/%s.tmp", PF_APP_DIR, name);
     snprintf(dst, sizeof(dst), "%s/%s.%s", PF_APP_DIR, name, type);
-    /* one app name = one file: drop the other kind so .wasm never shadows .elf */
-    snprintf(other, sizeof(other), "%s/%s.%s", PF_APP_DIR, name,
-             strcmp(type, "elf") == 0 ? "wasm" : "elf");
 
     FILE *f = fopen(tmp, "wb");
     char *buf = malloc(CHUNK);
@@ -226,8 +225,13 @@ static esp_err_t h_apps_put(httpd_req_t *req)
         unlink(tmp);
         return send_error(req, "500 Internal Server Error", "upload interrupted\n");
     }
-    unlink(dst);                       /* FAT rename does not overwrite */
-    unlink(other);
+    /* one app name = one file: drop the other kinds so none shadows this one */
+    static const char *const kinds[] = {"elf", "wasm", "py"};
+    for (size_t i = 0; i < 3; i++) {
+        char other[80];
+        snprintf(other, sizeof(other), "%s/%s.%s", PF_APP_DIR, name, kinds[i]);
+        unlink(other);                 /* FAT rename does not overwrite dst either */
+    }
     if (rename(tmp, dst) != 0) {
         return send_error(req, "500 Internal Server Error", "rename failed\n");
     }

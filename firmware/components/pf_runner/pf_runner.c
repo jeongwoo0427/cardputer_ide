@@ -14,6 +14,7 @@
 #include "pf_log.h"
 #include "pf_runner.h"
 #include "pf_wasm.h"
+#include "pf_python.h"
 #include "pf_crumb.h"
 
 static const char *TAG = "pf_runner";
@@ -57,6 +58,7 @@ void pf_runner_request_stop(void)
     if (st.state == PF_RUN_RUNNING) {
         ESP_LOGW(TAG, "stop requested for %s", st.app);
         pf_wasm_request_stop();   /* ELF apps can't be stopped; caller falls back to reboot */
+        pf_python_request_stop();
     }
 }
 
@@ -66,6 +68,10 @@ pf_app_kind_t pf_app_find(const char *name, char *path, size_t len)
     snprintf(path, len, "%s/%s.wasm", PF_APP_DIR, name);
     if (stat(path, &st) == 0) {
         return PF_APP_WASM;
+    }
+    snprintf(path, len, "%s/%s.py", PF_APP_DIR, name);
+    if (stat(path, &st) == 0) {
+        return PF_APP_PY;
     }
     snprintf(path, len, "%s/%s.elf", PF_APP_DIR, name);
     if (stat(path, &st) == 0) {
@@ -153,6 +159,8 @@ static void *runner_thread(void *arg)
         pf_crumb_set(crumb);
         if (kind == PF_APP_WASM) {
             pf_wasm_run(path, argc, argv, &res);
+        } else if (kind == PF_APP_PY) {
+            pf_python_run(path, argc, argv, &res);
         } else if (kind == PF_APP_ELF) {
             pf_loader_run(path, argc, argv, &res);
         } else {

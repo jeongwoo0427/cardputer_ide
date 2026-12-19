@@ -26,6 +26,19 @@
 
 static const char *TAG = "cpx";
 
+/*
+ * Flash reserve. M5Launcher sizes this app's partition to the image when it
+ * installs it, so an image that grows later no longer fits and needs a
+ * Launcher reinstall. This block makes the image ~1.9 MB from the start;
+ * shrink CPX_RESERVE_KB by however much real code grows (CMakeLists.txt).
+ * Non-zero first byte keeps it in flash (.rodata), not .bss.
+ */
+#if CPX_RESERVE_KB > 0
+static const uint8_t s_flash_reserve[CPX_RESERVE_KB * 1024] __attribute__((aligned(4))) = {0xCF};
+#else
+static const uint8_t s_flash_reserve[4] = {0xCF};
+#endif
+
 /* The flasher tool reads these lines from the boot log to find where to
  * write a new platform image. Keep the format. */
 static void log_partitions(void)
@@ -41,6 +54,9 @@ static void log_partitions(void)
                  p->type, p->subtype, (unsigned long)p->address, (unsigned long)(p->size / 1024));
     }
     esp_partition_iterator_release(it);
+    /* also keeps the reserve from being dropped by --gc-sections */
+    ESP_LOGI(TAG, "flash reserve %u KB @%p", (unsigned)(sizeof(s_flash_reserve) / 1024),
+             (const void *)s_flash_reserve);
 }
 
 static void splash(const char *line)

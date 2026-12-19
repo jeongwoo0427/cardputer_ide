@@ -1,0 +1,2 @@
+CPX_MOD_DIR := $(USERMOD_DIR)
+SRC_USERMOD_C += $(CPX_MOD_DIR)/modcpx.c

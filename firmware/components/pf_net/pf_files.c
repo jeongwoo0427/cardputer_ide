@@ -1,15 +1,20 @@
 /*
- * Files for the web IDE (P6). Everything lives on the SD card under cpx/.
+ * Generic file access for the web side (P6+). The web IDE and its future
+ * features live on the SD card and use only this API, so they can grow
+ * without new firmware. Root: SD card cpx/.
  *
- *   GET  /src              app source folders: [{"name":..,"files":[..]}]
- *   GET  /src/<app>/<f>    a source file (text)
- *   PUT  /src/<app>/<f>    save a source file
- *   PUT  /www/<path>       install a web IDE file (cpx/www/<path>)
- *   POST /stop             stop the running app
- *   GET  /<path>           static file from cpx/www (index.html for "/"),
- *                          <path>.gz is sent gzip-encoded when it exists
+ *   GET    /fs/<path>             file content, or a folder listing (JSON):
+ *                                 [{"name":..,"dir":true|false,"size":N}]
+ *   GET    /fs                    listing of cpx/ itself
+ *   PUT    /fs/<path>             write a file (folders are created)
+ *   DELETE /fs/<path>             delete a file, or an empty folder
+ *                                 (?recursive=1 for a whole folder)
+ *   POST   /fs/<path>?to=<path>   rename / move
+ *   POST   /stop                  stop the running app
+ *   GET    /<path>                static file from cpx/www (index.html for
+ *                                 "/"); <path>.gz is sent gzip-encoded
  *
- * Names: each path segment is [A-Za-z0-9._-], not starting with '.'.
+ * Paths: segments of [A-Za-z0-9._-], not starting with '.', at most 6 deep.
  */
 #include <dirent.h>
 #include <errno.h>
@@ -27,11 +32,11 @@
 
 static const char *TAG = "pf_files";
 
-#define SRC_DIR   "/sdcard/cpx/src"
+#define FS_ROOT   "/sdcard/cpx"
 #define WWW_DIR   "/sdcard/cpx/www"
 #define CHUNK     4096
-#define SRC_MAX   (64 * 1024)
-#define WWW_MAX   (2 * 1024 * 1024)
+#define FILE_MAX  (2 * 1024 * 1024)
+#define FS_DEPTH  6
 #define PATH_MAX_ 160
 
 static esp_err_t send_err(httpd_req_t *req, const char *status, const char *msg)
@@ -155,7 +160,8 @@ static const char *mime(const char *path)
         {".json", "application/json"}, {".wasm", "application/wasm"},
         {".svg", "image/svg+xml"}, {".png", "image/png"}, {".ico", "image/x-icon"},
         {".txt", "text/plain; charset=utf-8"}, {".c", "text/plain; charset=utf-8"},
-        {".h", "text/plain; charset=utf-8"},
+        {".h", "text/plain; charset=utf-8"}, {".py", "text/plain; charset=utf-8"},
+        {".md", "text/markdown; charset=utf-8"},
     };
     for (size_t i = 0; i < sizeof(T) / sizeof(T[0]); i++) {
         if (strcasecmp(dot, T[i].ext) == 0) {
@@ -250,107 +256,178 @@ static esp_err_t h_static(httpd_req_t *req)
     return err == ESP_ERR_NOT_FOUND ? pf_web_not_found(req) : err;
 }
 
-static esp_err_t h_src_list(httpd_req_t *req)
+/* "/fs/<rel>" -> absolute path; rel "" = the root. */
+static bool fs_path(httpd_req_t *req, char *out, size_t max, char *rel_out, size_t rel_max)
 {
-    if (!pf_http_authorized(req)) {
-        return ESP_OK;
+    char rel[100];
+    if (strcmp(req->uri, "/fs") == 0 || strncmp(req->uri, "/fs?", 4) == 0) {
+        rel[0] = '\0';
+    } else if (!uri_rest(req->uri, "/fs/", rel, sizeof(rel))) {
+        return false;
+    }
+    size_t n = strlen(rel);
+    if (n && rel[n - 1] == '/') {
+        rel[--n] = '\0';
+    }
+    if (n && !rel_path_ok(rel, FS_DEPTH)) {
+        return false;
+    }
+    snprintf(out, max, n ? FS_ROOT "/%s" : FS_ROOT, rel);
+    if (rel_out) {
+        strlcpy(rel_out, rel, rel_max);
+    }
+    return true;
+}
+
+static bool query_flag(httpd_req_t *req, const char *key, char *val, size_t max)
+{
+    char q[128];
+    return httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK &&
+           httpd_query_key_value(q, key, val, max) == ESP_OK;
+}
+
+static esp_err_t send_listing(httpd_req_t *req, const char *dir)
+{
+    DIR *d = opendir(dir);
+    if (!d) {
+        return send_err(req, "404 Not Found", "no such folder\n");
     }
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     httpd_resp_sendstr_chunk(req, "[");
-    DIR *d = opendir(SRC_DIR);
     bool first = true;
-    if (d) {
-        struct dirent *e;
-        while ((e = readdir(d)) != NULL) {
-            if (e->d_type != DT_DIR || e->d_name[0] == '.' || !pf_app_name_valid(e->d_name)) {
-                continue;
-            }
-            char item[96], sub[PATH_MAX_];
-            snprintf(item, sizeof(item), "%s{\"name\":\"%s\",\"files\":[", first ? "" : ",", e->d_name);
-            httpd_resp_sendstr_chunk(req, item);
-            first = false;
-            snprintf(sub, sizeof(sub), SRC_DIR "/%s", e->d_name);
-            DIR *sd = opendir(sub);
-            bool f1 = true;
-            if (sd) {
-                struct dirent *fe;
-                while ((fe = readdir(sd)) != NULL) {
-                    if (fe->d_type == DT_DIR || fe->d_name[0] == '.' || !rel_path_ok(fe->d_name, 1)) {
-                        continue;
-                    }
-                    snprintf(item, sizeof(item), "%s\"%s\"", f1 ? "" : ",", fe->d_name);
-                    httpd_resp_sendstr_chunk(req, item);
-                    f1 = false;
-                }
-                closedir(sd);
-            }
-            httpd_resp_sendstr_chunk(req, "]}");
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (e->d_name[0] == '.' || strlen(e->d_name) > 64) {
+            continue;
         }
-        closedir(d);
+        char full[PATH_MAX_ + 70], item[128];
+        snprintf(full, sizeof(full), "%s/%s", dir, e->d_name);
+        struct stat st;
+        bool is_dir = e->d_type == DT_DIR;
+        long size = (!is_dir && stat(full, &st) == 0) ? (long)st.st_size : 0;
+        snprintf(item, sizeof(item), "%s{\"name\":\"%s\",\"dir\":%s,\"size\":%ld}", first ? "" : ",",
+                 e->d_name, is_dir ? "true" : "false", size);
+        httpd_resp_sendstr_chunk(req, item);
+        first = false;
     }
+    closedir(d);
     httpd_resp_sendstr_chunk(req, "]\n");
     return httpd_resp_sendstr_chunk(req, NULL);
 }
 
-/* /src/<app>/<file>: app must be a valid app name, file one segment */
-static bool src_path(httpd_req_t *req, char *out, size_t max)
-{
-    char rel[100];
-    if (!uri_rest(req->uri, "/src/", rel, sizeof(rel)) || !rel_path_ok(rel, 2)) {
-        return false;
-    }
-    char *slash = strchr(rel, '/');
-    if (!slash) {
-        return false;
-    }
-    *slash = '\0';
-    if (!pf_app_name_valid(rel)) {
-        return false;
-    }
-    snprintf(out, max, SRC_DIR "/%s/%s", rel, slash + 1);
-    return true;
-}
-
-static esp_err_t h_src_get(httpd_req_t *req)
+static esp_err_t h_fs_get(httpd_req_t *req)
 {
     if (!pf_http_authorized(req)) {
         return ESP_OK;
     }
     char path[PATH_MAX_];
-    if (!src_path(req, path, sizeof(path))) {
-        return send_err(req, "400 Bad Request", "bad path: /src/<app>/<file>\n");
-    }
-    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    if (send_file(req, path, "text/plain; charset=utf-8", false) == ESP_ERR_NOT_FOUND) {
-        return send_err(req, "404 Not Found", "no such file\n");
-    }
-    return ESP_OK;
-}
-
-static esp_err_t h_src_put(httpd_req_t *req)
-{
-    if (!pf_http_authorized(req)) {
-        return ESP_OK;
-    }
-    char path[PATH_MAX_];
-    if (!src_path(req, path, sizeof(path))) {
-        return send_err(req, "400 Bad Request", "bad path: /src/<app>/<file>\n");
-    }
-    return receive_file(req, path, SRC_MAX);
-}
-
-static esp_err_t h_www_put(httpd_req_t *req)
-{
-    if (!pf_http_authorized(req)) {
-        return ESP_OK;
-    }
-    char rel[100], path[PATH_MAX_];
-    if (!uri_rest(req->uri, "/www/", rel, sizeof(rel)) || !rel_path_ok(rel, 4)) {
+    if (!fs_path(req, path, sizeof(path), NULL, 0)) {
         return send_err(req, "400 Bad Request", "bad path\n");
     }
-    snprintf(path, sizeof(path), WWW_DIR "/%s", rel);
-    return receive_file(req, path, WWW_MAX);
+    struct stat st;
+    if (stat(path, &st) != 0) {
+        return send_err(req, "404 Not Found", "not found\n");
+    }
+    if (S_ISDIR(st.st_mode)) {
+        return send_listing(req, path);
+    }
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    const char *type = mime(path);
+    if (strcmp(type, "application/octet-stream") == 0) {
+        type = "text/plain; charset=utf-8";   /* sources: .py, .md, ... */
+    }
+    return send_file(req, path, type, false);
+}
+
+static esp_err_t h_fs_put(httpd_req_t *req)
+{
+    if (!pf_http_authorized(req)) {
+        return ESP_OK;
+    }
+    char path[PATH_MAX_], rel[100];
+    if (!fs_path(req, path, sizeof(path), rel, sizeof(rel)) || !rel[0]) {
+        return send_err(req, "400 Bad Request", "bad path\n");
+    }
+    return receive_file(req, path, FILE_MAX);
+}
+
+/* rm -r, depth-limited by the path rules */
+static int remove_tree(const char *path)
+{
+    struct stat st;
+    if (stat(path, &st) != 0) {
+        return -1;
+    }
+    if (!S_ISDIR(st.st_mode)) {
+        return unlink(path);
+    }
+    DIR *d = opendir(path);
+    if (d) {
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL) {
+            if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) {
+                continue;
+            }
+            char sub[PATH_MAX_ + 260];
+            snprintf(sub, sizeof(sub), "%s/%s", path, e->d_name);
+            remove_tree(sub);
+        }
+        closedir(d);
+    }
+    return rmdir(path);
+}
+
+static esp_err_t h_fs_delete(httpd_req_t *req)
+{
+    if (!pf_http_authorized(req)) {
+        return ESP_OK;
+    }
+    char path[PATH_MAX_], rel[100], rec[4] = "";
+    if (!fs_path(req, path, sizeof(path), rel, sizeof(rel)) || !rel[0]) {
+        return send_err(req, "400 Bad Request", "bad path (the root cannot be deleted)\n");
+    }
+    struct stat st;
+    if (stat(path, &st) != 0) {
+        return send_err(req, "404 Not Found", "not found\n");
+    }
+    int rc;
+    if (S_ISDIR(st.st_mode)) {
+        rc = query_flag(req, "recursive", rec, sizeof(rec)) && rec[0] == '1' ? remove_tree(path) : rmdir(path);
+    } else {
+        rc = unlink(path);
+    }
+    if (rc != 0) {
+        return send_err(req, "409 Conflict", S_ISDIR(st.st_mode) ? "folder not empty (use ?recursive=1)\n"
+                                                                  : "cannot delete\n");
+    }
+    ESP_LOGI(TAG, "deleted %s", path);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}\n");
+}
+
+static esp_err_t h_fs_post(httpd_req_t *req)
+{
+    if (!pf_http_authorized(req)) {
+        return ESP_OK;
+    }
+    char path[PATH_MAX_], rel[100], to[100], dst[PATH_MAX_];
+    if (!fs_path(req, path, sizeof(path), rel, sizeof(rel)) || !rel[0] ||
+        !query_flag(req, "to", to, sizeof(to)) || !rel_path_ok(to, FS_DEPTH)) {
+        return send_err(req, "400 Bad Request", "use POST /fs/<path>?to=<new path>\n");
+    }
+    snprintf(dst, sizeof(dst), FS_ROOT "/%s", to);
+    struct stat st;
+    if (stat(dst, &st) == 0) {
+        return send_err(req, "409 Conflict", "target exists\n");
+    }
+    mkdirs_for(dst);
+    if (rename(path, dst) != 0) {
+        return send_err(req, "404 Not Found", "rename failed\n");
+    }
+    ESP_LOGI(TAG, "renamed %s -> %s", path, dst);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}\n");
 }
 
 static esp_err_t h_stop(httpd_req_t *req)
@@ -366,12 +443,13 @@ static esp_err_t h_stop(httpd_req_t *req)
 void pf_files_register(httpd_handle_t srv)
 {
     const httpd_uri_t uris[] = {
-        {.uri = "/stop",   .method = HTTP_POST, .handler = h_stop},
-        {.uri = "/src",    .method = HTTP_GET,  .handler = h_src_list},
-        {.uri = "/src/*",  .method = HTTP_GET,  .handler = h_src_get},
-        {.uri = "/src/*",  .method = HTTP_PUT,  .handler = h_src_put},
-        {.uri = "/www/*",  .method = HTTP_PUT,  .handler = h_www_put},
-        {.uri = "/*",      .method = HTTP_GET,  .handler = h_static},   /* last */
+        {.uri = "/stop",   .method = HTTP_POST,   .handler = h_stop},
+        {.uri = "/fs",     .method = HTTP_GET,    .handler = h_fs_get},
+        {.uri = "/fs/*",   .method = HTTP_GET,    .handler = h_fs_get},
+        {.uri = "/fs/*",   .method = HTTP_PUT,    .handler = h_fs_put},
+        {.uri = "/fs/*",   .method = HTTP_DELETE, .handler = h_fs_delete},
+        {.uri = "/fs/*",   .method = HTTP_POST,   .handler = h_fs_post},
+        {.uri = "/*",      .method = HTTP_GET,    .handler = h_static},   /* last */
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) {
         httpd_register_uri_handler(srv, &uris[i]);

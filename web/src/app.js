@@ -1,4 +1,6 @@
-// CPX web IDE v1: edit a C app, compile it in the browser, upload, run, watch.
+// CPX web IDE: edit a C or Python app, build (C: in the browser), upload, run, watch.
+// Talks to the device only through its generic API (/fs, /apps, /run, /log,
+// /stop, /info), so new IDE features need no firmware change.
 import { EditorState, Compartment } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
@@ -7,9 +9,10 @@ import { closeBrackets, closeBracketsKeymap, autocompletion } from '@codemirror/
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { setDiagnostics, lintGutter } from '@codemirror/lint';
 import { cpp } from '@codemirror/lang-cpp';
+import { python } from '@codemirror/lang-python';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { vim, Vim } from '@replit/codemirror-vim';
-import { TEMPLATES } from './templates.js';
+import { TEMPLATES, PY_TEMPLATES } from './templates.js';
 
 const $ = (id) => document.getElementById(id);
 const NAME_RE = /^[A-Za-z0-9_-]{1,32}$/;
@@ -75,6 +78,7 @@ const compilerReady = ask({ type: 'init' }).then((r) => {
 /* ---------- editor ---------- */
 
 const vimMode = new Compartment();
+const langMode = new Compartment();
 const useVim = localStorage.getItem('cpx.vim') === '1';
 $('vim').checked = useVim;
 
@@ -88,7 +92,7 @@ const view = new EditorView({
       history(), drawSelection(), indentOnInput(), bracketMatching(), closeBrackets(),
       autocompletion(), highlightActiveLine(), highlightSelectionMatches(),
       syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
-      cpp(), oneDark,
+      langMode.of(cpp()), oneDark,
       EditorState.tabSize.of(4),
       keymap.of([
         { key: 'Mod-s', run: () => { save(); return true; } },
@@ -126,8 +130,10 @@ function showDiagnostics(diags) {
 /* ---------- apps ---------- */
 
 let current = null;
+let lang = 'c';          // 'c' | 'py' for the current app
 let dirty = false;
 let apps = [];
+const srcFile = () => (lang === 'py' ? 'main.py' : 'main.c');
 
 function updateTitle() {
   document.title = current ? `${dirty ? '● ' : ''}${current} — CPX` : 'CPX';
@@ -135,7 +141,8 @@ function updateTitle() {
 }
 
 async function refreshApps(select) {
-  apps = (await apiJson('/src')).map((a) => a.name).sort();
+  const r = await api('/fs/src', { raw: true });
+  apps = r.ok ? (await r.json()).filter((e) => e.dir).map((e) => e.name).sort() : [];
   const sel = $('app');
   sel.innerHTML = '';
   for (const a of apps) sel.add(new Option(a, a));
@@ -150,12 +157,20 @@ async function open(name) {
     return;
   }
   let text = '';
+  let newLang = 'c';
   try {
-    text = await (await api(`/src/${name}/main.c`)).text();
+    const files = (await apiJson(`/fs/src/${name}`)).map((e) => e.name);
+    newLang = files.includes('main.py') && !files.includes('main.c') ? 'py' : 'c';
+    text = await (await api(`/fs/src/${name}/${newLang === 'py' ? 'main.py' : 'main.c'}`)).text();
   } catch (e) {
     line(`cannot open ${name}: ${e.message}`, 'err');
     return;
   }
+  lang = newLang;
+  view.dispatch({ effects: langMode.reconfigure(lang === 'py' ? python() : cpp()) });
+  $('lang').textContent = lang === 'py' ? 'Python' : 'C';
+  $('build').disabled = lang === 'py';
+  $('build').title = lang === 'py' ? 'Python needs no build step' : 'Build (Ctrl/Cmd+B)';
   const draft = localStorage.getItem(`cpx.draft.${name}`);
   current = name;
   view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
@@ -179,13 +194,17 @@ async function newApp() {
   if (!name) { $('app').value = current || ''; return; }
   if (!NAME_RE.test(name)) { alert('Use 1-32 letters, numbers, _ or -'); $('app').value = current || ''; return; }
   if (apps.includes(name)) { await open(name); return; }
+  const l = (prompt('Language: c or python', 'c') || '').trim().toLowerCase();
+  if (!l) { $('app').value = current || ''; return; }
+  const py = l.startsWith('p');
+  const T = py ? PY_TEMPLATES : TEMPLATES;
   const kind = prompt('Template: hello, blink or empty', name === 'blink' ? 'blink' : 'hello');
-  const src = TEMPLATES[kind] || TEMPLATES.hello;
-  await api(`/src/${name}/main.c`, { method: 'PUT', body: src });
+  const src = T[kind] || T.hello;
+  await api(`/fs/src/${name}/${py ? 'main.py' : 'main.c'}`, { method: 'PUT', body: src });
   dirty = false;
   await refreshApps(name);
   await open(name);
-  line(`created ${name} (${TEMPLATES[kind] ? kind : 'hello'} template)`, 'dim');
+  line(`created ${name} (${py ? 'Python' : 'C'}, ${T[kind] ? kind : 'hello'} template)`, 'dim');
 }
 
 $('app').onchange = (e) => (e.target.value === '__new' ? newApp() : open(e.target.value));
@@ -194,11 +213,11 @@ async function save() {
   if (!current) return false;
   const src = view.state.doc.toString();
   try {
-    await api(`/src/${current}/main.c`, { method: 'PUT', body: src });
+    await api(`/fs/src/${current}/${srcFile()}`, { method: 'PUT', body: src });
     dirty = false;
     localStorage.removeItem(`cpx.draft.${current}`);
     updateTitle();
-    setStatus(`saved ${current}/main.c`, 'ok');
+    setStatus(`saved ${current}/${srcFile()}`, 'ok');
     return true;
   } catch (e) {
     setStatus('save failed', 'err');
@@ -212,11 +231,12 @@ async function save() {
 let busy = false;
 function setBusy(b) {
   busy = b;
-  for (const id of ['save', 'build', 'run']) $(id).disabled = b;
+  for (const id of ['save', 'run']) $(id).disabled = b;
+  $('build').disabled = b || lang === 'py';
 }
 
 async function build() {
-  if (!current || busy) return null;
+  if (!current || busy || lang === 'py') return null;
   setBusy(true);
   try {
     if (!(await compilerReady)) return null;
@@ -244,12 +264,21 @@ let follow = null;   // running log follower
 async function run() {
   if (!current || busy || follow) return;
   if (dirty && !(await save())) return;
-  const wasm = await build();
-  if (!wasm) return;
+  let body, type;
+  if (lang === 'py') {
+    body = view.state.doc.toString();
+    type = 'py';
+    showDiagnostics([]);
+  } else {
+    body = await build();
+    type = 'wasm';
+    if (!body) return;
+  }
   setBusy(true);
+  let runLog = '';
   try {
     setStatus('uploading…');
-    await api(`/apps/${current}?type=wasm`, { method: 'PUT', body: wasm });
+    await api(`/apps/${current}?type=${type}`, { method: 'PUT', body });
     const info = await apiJson('/info');
     let since = info.log_end;
     const r = await api(`/run/${current}`, { method: 'POST', raw: true });
@@ -264,7 +293,7 @@ async function run() {
       const lr = await api(`/log?since=${since}`);
       const text = await lr.text();
       since = +lr.headers.get('X-Next') || since;
-      if (text) out(text);
+      if (text) { out(text); runLog += text; }
       const done = +lr.headers.get('X-Done-Id');
       if (done >= run_id) {
         const exit = +lr.headers.get('X-Exit');
@@ -273,6 +302,7 @@ async function run() {
           setStatus(`${current} stopped`, 'warn');
         } else if (st.last_err !== 0) {
           setStatus(`${current} failed (see console)`, 'err');
+          if (lang === 'py') markTraceback(runLog);
         } else {
           setStatus(`${current} exited with ${exit}`, exit ? 'warn' : 'ok');
         }
@@ -293,6 +323,25 @@ async function run() {
     $('stop').disabled = true;
     setBusy(false);
   }
+}
+
+// MicroPython traceback -> mark the innermost line of main.py
+//   File "main.py", line 7, in <module>
+//   NameError: name 'x' isn't defined
+function markTraceback(text) {
+  const lines = text.split('\n');
+  let lineNo = 0, msg = '';
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const m = /File "main\.py", line (\d+)/.exec(lines[i]);
+    if (m) {
+      lineNo = +m[1];
+      for (let k = i + 1; k < lines.length; k++) {
+        if (/^\w*(Error|Exception|Interrupt)\b/.test(lines[k].trim())) { msg = lines[k].trim(); break; }
+      }
+      break;
+    }
+  }
+  if (lineNo) showDiagnostics([{ line: lineNo, severity: 'error', message: msg || 'error' }]);
 }
 
 async function stop() {
@@ -337,7 +386,7 @@ setInterval(pollDevice, 5000);
   try {
     await refreshApps();
     if (!apps.length) {
-      await api('/src/hello/main.c', { method: 'PUT', body: TEMPLATES.hello });
+      await api('/fs/src/hello/main.c', { method: 'PUT', body: TEMPLATES.hello });
       await refreshApps('hello');
       line('created a first app: hello', 'dim');
     }

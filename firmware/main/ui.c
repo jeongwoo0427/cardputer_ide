@@ -336,6 +336,9 @@ static void apps_screen(void)
                 if (len > 5 && strcasecmp(e->d_name + len - 5, ".wasm") == 0) {
                     kind = "C";
                     ext = 5;
+                } else if (len > 3 && strcasecmp(e->d_name + len - 3, ".py") == 0) {
+                    kind = "PY";
+                    ext = 3;
                 } else if (len > 4 && strcasecmp(e->d_name + len - 4, ".elf") == 0) {
                     kind = "ELF";
                     ext = 4;

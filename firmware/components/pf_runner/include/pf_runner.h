@@ -46,9 +46,9 @@ void pf_runner_get_status(pf_runner_status_t *out);
  *  the caller should restart the platform (ELF apps, or a loop with no calls). */
 void pf_runner_request_stop(void);
 
-typedef enum { PF_APP_NONE = 0, PF_APP_WASM, PF_APP_ELF } pf_app_kind_t;
+typedef enum { PF_APP_NONE = 0, PF_APP_WASM, PF_APP_ELF, PF_APP_PY } pf_app_kind_t;
 
-/** Locate app @p name on the SD card (.wasm preferred, then .elf). */
+/** Locate app @p name on the SD card (.wasm, then .py, then .elf). */
 pf_app_kind_t pf_app_find(const char *name, char *path, size_t len);
 
 /** true if @p name is 1..32 chars of [A-Za-z0-9_-] */
