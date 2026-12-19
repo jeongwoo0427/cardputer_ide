@@ -70,3 +70,6 @@ CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=16
 
 # SD cards use 512-byte sectors: 4 KB sector buffers wasted ~20 KB (FATFS window + one per open file)
 CONFIG_FATFS_SECTOR_512=y
+# FF_MAX_SS is max(SD 512, wear levelling sector): no internal FAT here, so 512; buffers sized per volume
+CONFIG_WL_SECTOR_SIZE_512=y
+CONFIG_FATFS_USE_DYN_BUFFERS=y

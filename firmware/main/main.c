@@ -146,6 +146,7 @@ void app_main(void)
 
     ctx.i2c_ok = check_i2c();
     ctx.kbd_ok = pf_board_i2c_bus() && pf_kbd_init(pf_board_i2c_bus()) == ESP_OK;
+    mem("i2c+kbd");
 
     pf_sd_info_t sd;
     ctx.sd_ok = pf_board_sd_mount(&sd) == ESP_OK;
