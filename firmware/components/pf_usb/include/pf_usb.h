@@ -2,7 +2,7 @@
 /*
  * USB port role.
  *   serial  : the chip's USB-Serial-JTAG (esptool flashing, serial log) — ESP-IDF default
- *   network : USB network device (CDC-NCM). Plug the Cardputer into a computer,
+ *   network : USB network device (CDC-ECM). Plug the Cardputer into a computer,
  *             tablet or phone and it shows up as a wired network: the Cardputer
  *             is 192.168.7.1 (and cardputer.local), the host gets an address by DHCP.
  * The choice is stored in NVS ("cpx"/"usb_mode") and takes effect after a reboot.

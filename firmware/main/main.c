@@ -12,6 +12,7 @@
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_partition.h"
+#include "esp_timer.h"
 #include "board_pins.h"
 #include "pf_board.h"
 #include "pf_crumb.h"
@@ -27,18 +28,8 @@
 
 static const char *TAG = "cpx";
 
-/*
- * Flash reserve. M5Launcher sizes this app's partition to the image when it
- * installs it, so an image that grows later no longer fits and needs a
- * Launcher reinstall. This block makes the image ~1.9 MB from the start;
- * shrink CPX_RESERVE_KB by however much real code grows (CMakeLists.txt).
- * Non-zero first byte keeps it in flash (.rodata), not .bss.
- */
-#if CPX_RESERVE_KB > 0
-static const uint8_t s_flash_reserve[CPX_RESERVE_KB * 1024] __attribute__((aligned(4))) = {0xCF};
-#else
+/* (0.8 kept a flash reserve here for M5Launcher; CPX now owns the flash.) */
 static const uint8_t s_flash_reserve[4] = {0xCF};
-#endif
 
 /* The flasher tool reads these lines from the boot log to find where to
  * write a new platform image. Keep the format. */
@@ -58,6 +49,16 @@ static void log_partitions(void)
     /* also keeps the reserve from being dropped by --gc-sections */
     ESP_LOGI(TAG, "flash reserve %u KB @%p", (unsigned)(sizeof(s_flash_reserve) / 1024),
              (const void *)s_flash_reserve);
+}
+
+static void mark_valid(void *arg)
+{
+    esp_ota_img_states_t st;
+    const esp_partition_t *run = esp_ota_get_running_partition();
+    if (esp_ota_get_state_partition(run, &st) == ESP_OK && st == ESP_OTA_IMG_PENDING_VERIFY) {
+        esp_ota_mark_app_valid_cancel_rollback();
+        ESP_LOGI(TAG, "update confirmed: %s is now the good slot", run->label);
+    }
 }
 
 static void splash(const char *line)
@@ -121,6 +122,14 @@ void app_main(void)
     }
     pf_net_start();   /* settings in NVS "cpx"; imports an old SD wifi.txt once */
     pf_usb_start();   /* USB port: serial or network (Settings > USB) */
+
+    /* A new OTA image must prove itself: mark it good after 20 s of running,
+     * otherwise a crash/reset before that boots the previous slot again. */
+    static esp_timer_handle_t s_valid;
+    const esp_timer_create_args_t va = {.callback = mark_valid, .name = "ota_ok"};
+    if (esp_timer_create(&va, &s_valid) == ESP_OK) {
+        esp_timer_start_once(s_valid, 20 * 1000000LL);
+    }
 
     ESP_LOGI(TAG, "boot done, entering menu");
     ui_run(&ctx);

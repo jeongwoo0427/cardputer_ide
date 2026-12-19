@@ -1,5 +1,9 @@
-# Build-time only. M5Launcher picks the real layout when installing the app .bin.
-# Name,    Type, SubType, Offset,  Size
-nvs,       data, nvs,     0x9000,  0x6000
-phy_init,  data, phy,     0xf000,  0x1000
-factory,   app,  factory, 0x10000, 0x300000
+# CPX owns the whole 8 MB flash (no M5Launcher). Two app slots for over-the-air
+# updates (POST /ota); a bad update rolls back to the other slot.
+# nvs/otadata keep M5Launcher's offsets, so saved Wi-Fi survives the switch.
+# Name,    Type, SubType,  Offset,   Size
+nvs,       data, nvs,      0x9000,   0x5000
+otadata,   data, ota,      0xe000,   0x2000
+ota_0,     app,  ota_0,    0x10000,  0x380000
+ota_1,     app,  ota_1,    0x390000, 0x380000
+coredump,  data, coredump, 0x710000, 0x10000

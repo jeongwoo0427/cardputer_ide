@@ -1,5 +1,5 @@
 /*
- * USB network device (CDC-NCM via TinyUSB) with its own lwIP interface and a
+ * USB network device (CDC-ECM via TinyUSB) with its own lwIP interface and a
  * DHCP server, so the HTTP API / web IDE / mDNS work over a cable.
  */
 #include <string.h>
@@ -12,7 +12,8 @@
 #include "driver/usb_serial_jtag.h"
 #include "tinyusb.h"
 #include "tinyusb_default_config.h"
-#include "tinyusb_net.h"
+#include "tusb.h"
+#include "device/usbd_pvt.h"
 #include "pf_board.h"
 #include "pf_net.h"
 #include "pf_usb.h"
@@ -45,16 +46,58 @@ static void nvs_set(const char *key, int v)
     }
 }
 
+/* ---- USB descriptors: one CDC-ECM function (macOS, iPadOS, Linux, Android use it
+ * without drivers; the esp_tinyusb defaults only cover NCM, which macOS ignored) ---- */
+
+enum { ITF_NET = 0, ITF_NET_DATA, ITF_TOTAL };
+enum { STR_LANG = 0, STR_MANUF, STR_PRODUCT, STR_SERIAL, STR_NET, STR_MAC, STR_COUNT };
+#define EP_NOTIF 0x81
+#define EP_OUT   0x02
+#define EP_IN    0x82
+
+static const uint8_t s_cfg_desc[] = {
+    TUD_CONFIG_DESCRIPTOR(1, ITF_TOTAL, 0, TUD_CONFIG_DESC_LEN + TUD_CDC_ECM_DESC_LEN, 0, 100),
+    TUD_CDC_ECM_DESCRIPTOR(ITF_NET, STR_NET, STR_MAC, EP_NOTIF, 64, EP_OUT, EP_IN, 64, CFG_TUD_NET_MTU),
+};
+static char s_serial[13], s_mac_str[13];
+static const char *s_strings[STR_COUNT] = {
+    (const char[]){0x09, 0x04}, "M5Stack", "Cardputer CPX", s_serial, "CPX network", s_mac_str,
+};
+
+/* host-side MAC (TinyUSB's RNDIS code also wants this symbol) */
+uint8_t tud_network_mac_address[6];
+
 /* ---- lwIP side ---- */
+
+typedef struct {
+    uint16_t len;
+    uint8_t data[];
+} pkt_t;
+
+/* runs in the TinyUSB task: the only place that may call tud_network_* */
+static void do_tx(void *arg)
+{
+    pkt_t *p = arg;
+    if (tud_network_can_xmit(p->len)) {
+        tud_network_xmit(p, p->len);          /* copies through tud_network_xmit_cb */
+    }
+    free(p);
+}
 
 static esp_err_t netif_tx(void *h, void *buffer, size_t len)
 {
     (void)h;
-    if (!s_link) {
+    if (!s_link || !tud_mounted() || len > CFG_TUD_NET_MTU + 14) {
         return ESP_OK;          /* drop quietly while the host is away */
     }
-    esp_err_t err = tinyusb_net_send_sync(buffer, (uint16_t)len, NULL, pdMS_TO_TICKS(100));
-    return err == ESP_ERR_TIMEOUT ? ESP_OK : err;
+    pkt_t *p = malloc(sizeof(pkt_t) + len);
+    if (!p) {
+        return ESP_ERR_NO_MEM;
+    }
+    p->len = (uint16_t)len;
+    memcpy(p->data, buffer, len);
+    usbd_defer_func(do_tx, p, false);
+    return ESP_OK;
 }
 
 static void netif_free_rx(void *h, void *buffer)
@@ -63,24 +106,31 @@ static void netif_free_rx(void *h, void *buffer)
     free(buffer);
 }
 
-static esp_err_t usb_rx(void *buffer, uint16_t len, void *ctx)
+/* ---- TinyUSB network class callbacks ---- */
+
+bool tud_network_recv_cb(const uint8_t *src, uint16_t size)
 {
-    (void)ctx;
-    if (!s_netif) {
-        return ESP_OK;
+    if (s_netif && size) {
+        void *copy = malloc(size);
+        if (copy) {
+            memcpy(copy, src, size);
+            esp_netif_receive(s_netif, copy, size, copy);
+        }
     }
-    void *copy = malloc(len);
-    if (!copy) {
-        return ESP_ERR_NO_MEM;
-    }
-    memcpy(copy, buffer, len);
-    return esp_netif_receive(s_netif, copy, len, copy);
+    tud_network_recv_renew();
+    return true;
 }
 
-static void usb_net_init_cb(void *ctx)
+uint16_t tud_network_xmit_cb(uint8_t *dst, void *ref, uint16_t arg)
 {
-    (void)ctx;          /* host (re)opened the interface */
-    s_link = true;
+    const pkt_t *p = ref;
+    memcpy(dst, p->data, p->len);
+    return p->len;
+}
+
+void tud_network_init_cb(void)
+{
+    s_link = true;              /* host (re)opened the interface */
 }
 
 static bool probe_tinyusb(void) { return tud_mounted(); }
@@ -107,27 +157,26 @@ static void watch_task(void *arg)
 
 static esp_err_t start_network(void)
 {
-    const tinyusb_config_t tcfg = TINYUSB_DEFAULT_CONFIG();
+    uint8_t mac[6];
+    esp_read_mac(mac, ESP_MAC_ETH);
+    snprintf(s_serial, sizeof(s_serial), "%02X%02X%02X%02X%02X%02X", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+    /* host side MAC: locally administered, differs from ours */
+    memcpy(tud_network_mac_address, mac, 6);
+    tud_network_mac_address[0] |= 0x02;
+    tud_network_mac_address[5] ^= 0x01;
+    const uint8_t *hm = tud_network_mac_address;
+    snprintf(s_mac_str, sizeof(s_mac_str), "%02X%02X%02X%02X%02X%02X", hm[0], hm[1], hm[2], hm[3], hm[4], hm[5]);
+
+    tinyusb_config_t tcfg = TINYUSB_DEFAULT_CONFIG();
+    tcfg.descriptor.full_speed_config = s_cfg_desc;
+    tcfg.descriptor.string = s_strings;
+    tcfg.descriptor.string_count = STR_COUNT;
     esp_err_t err = tinyusb_driver_install(&tcfg);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "tinyusb: %s", esp_err_to_name(err));
         return err;
     }
-    uint8_t mac[6];
-    esp_read_mac(mac, ESP_MAC_ETH);
 
-    tinyusb_net_config_t ncfg = {
-        .on_recv_callback = usb_rx,
-        .on_init_callback = usb_net_init_cb,
-    };
-    memcpy(ncfg.mac_addr, mac, 6);
-    ncfg.mac_addr[0] |= 0x02;       /* host side: locally administered, differs from ours */
-    ncfg.mac_addr[5] ^= 0x01;
-    err = tinyusb_net_init(&ncfg);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "tinyusb net: %s", esp_err_to_name(err));
-        return err;
-    }
 
     esp_netif_ip_info_t ip = {0};
     esp_netif_str_to_ip4(PF_USB_IP, &ip.ip);

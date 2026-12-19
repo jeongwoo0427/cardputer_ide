@@ -6,11 +6,5 @@ idf_component_register(
 # screen text is truncated to the 30-column display on purpose
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-format-truncation)
 
-# Flash reserve (see main.c): image ~1.9 MB so Launcher gives a partition with
-# room to grow. When code grows, lower this by the same amount (keep the image
-# <= 2,039,488 bytes: the size of the partition Launcher made for 0.8).
-if(CPX_NO_PYTHON)
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE CPX_RESERVE_KB=0)
-else()
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE CPX_RESERVE_KB=739)
-endif()
+# No flash reserve any more: CPX owns the flash (partitions.csv), no M5Launcher.
+target_compile_definitions(${COMPONENT_LIB} PRIVATE CPX_RESERVE_KB=0)

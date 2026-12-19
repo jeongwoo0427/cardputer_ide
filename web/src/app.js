@@ -1137,6 +1137,30 @@ async function reboot() {
   await api('/reboot', { method: 'POST', raw: true }).catch(() => {});
   line('device restarting…', 'dim');
 }
+// Firmware update over the air: POST /ota with a cpx_platform.bin
+function updateFirmware() {
+  const inp = el('input');
+  inp.type = 'file'; inp.accept = '.bin';
+  inp.onchange = async () => {
+    const f = inp.files[0];
+    if (!f) return;
+    if (!(await confirmDlg('Update firmware', `Install ${f.name} (${fmtSize(f.size)}) on the Cardputer and restart it?\n\nIf the new firmware fails to start, the Cardputer goes back to the current one.`, 'Update'))) return;
+    showPanel('output');
+    line(`uploading ${f.name}…`, 'dim');
+    setRun('updating firmware…', 'running');
+    try {
+      const r = await apiJson('/ota', { method: 'POST', body: f });
+      line(`firmware ${r.version} written to ${r.slot} in ${(r.ms / 1000).toFixed(1)} s — restarting`, 'ok');
+      setRun('restarting…');
+      for (let i = 0; i < 40; i++) {
+        await new Promise((res) => setTimeout(res, 1500));
+        try { const info = await apiJson('/info'); line(`back: v${info.version}`, 'ok'); setRun(`firmware v${info.version}`, 'ok'); return; } catch { /* still booting */ }
+      }
+      line('the Cardputer did not come back yet — check its screen', 'warn');
+    } catch (e) { line(e.message, 'err'); setRun('update failed', 'err'); }
+  };
+  inp.click();
+}
 async function signOut() { await fetch('/auth/logout', { method: 'POST' }); location.reload(); }
 
 /* ================= activity bar / layout ================= */
@@ -1549,6 +1573,7 @@ const COMMANDS = [
   C('prefs.vim', 'Preferences: Toggle Vim Mode', () => setVim(!useVim)),
   C('prefs.wrap', 'Preferences: Toggle Word Wrap', () => { settings.wordWrap = !settings.wordWrap; applySettings(); saveSettings(); }, ['alt+z']),
   C('device.reboot', 'Device: Reboot', () => reboot()),
+  C('device.update', 'Device: Update Firmware…', () => updateFirmware()),
   C('device.wifi', 'Device: Wi-Fi Settings', () => window.open('/wifi', '_blank')),
   C('signout', 'Sign Out', () => signOut()),
 ];

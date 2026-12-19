@@ -23,6 +23,8 @@
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
+#include "esp_ota_ops.h"
+#include "esp_timer.h"
 #include "nvs.h"
 #include "pf_board.h"
 #include "esp_system.h"
@@ -337,12 +339,94 @@ static esp_err_t h_reboot(httpd_req_t *req)
     return ESP_OK;
 }
 
+/*
+ * POST /ota[?reboot=0]   body = cpx_platform.bin
+ * Writes the other app slot, checks it, makes it the boot slot and restarts.
+ * The new image must run 20 s to be kept (main.c), else the bootloader rolls back.
+ */
+static esp_err_t h_ota(httpd_req_t *req)
+{
+    if (!pf_http_authorized(req)) {
+        return ESP_OK;
+    }
+    const esp_partition_t *dst = esp_ota_get_next_update_partition(NULL);
+    if (!dst) {
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        return httpd_resp_sendstr(req, "no OTA slot (old flash layout: flash once over USB)\n");
+    }
+    if (req->content_len < 64 * 1024 || req->content_len > dst->size) {
+        httpd_resp_set_status(req, "413 Payload Too Large");
+        return httpd_resp_sendstr(req, "image size out of range\n");
+    }
+    pf_runner_status_t run;
+    pf_runner_get_status(&run);
+    if (run.state != PF_RUN_IDLE) {
+        httpd_resp_set_status(req, "409 Conflict");
+        return httpd_resp_sendstr(req, "an app is running: stop it first\n");
+    }
+    char *buf = malloc(4096);
+    esp_ota_handle_t h = 0;
+    esp_err_t err = buf ? esp_ota_begin(dst, OTA_WITH_SEQUENTIAL_WRITES, &h) : ESP_ERR_NO_MEM;
+    size_t left = req->content_len;
+    int64_t t0 = esp_timer_get_time();
+    ESP_LOGI(TAG, "OTA: %u bytes -> %s", (unsigned)left, dst->label);
+    while (err == ESP_OK && left > 0) {
+        int n = httpd_req_recv(req, buf, left < 4096 ? left : 4096);
+        if (n == HTTPD_SOCK_ERR_TIMEOUT) {
+            continue;
+        }
+        if (n <= 0) {
+            err = ESP_FAIL;
+            break;
+        }
+        err = esp_ota_write(h, buf, n);
+        left -= n;
+    }
+    free(buf);
+    if (h) {
+        esp_err_t e2 = esp_ota_end(h);          /* also verifies the image */
+        if (err == ESP_OK) {
+            err = e2;
+        }
+    }
+    esp_app_desc_t desc = {0};
+    if (err == ESP_OK && (esp_ota_get_partition_description(dst, &desc) != ESP_OK ||
+                          strcmp(desc.project_name, esp_app_get_description()->project_name) != 0)) {
+        err = ESP_ERR_INVALID_VERSION;          /* not a CPX image */
+    }
+    if (err == ESP_OK) {
+        err = esp_ota_set_boot_partition(dst);
+    }
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "OTA failed: %s", esp_err_to_name(err));
+        httpd_resp_set_status(req, "400 Bad Request");
+        char msg[96];
+        snprintf(msg, sizeof(msg), "update failed: %s%s\n", esp_err_to_name(err),
+                 err == ESP_ERR_INVALID_VERSION ? " (not a cpx_platform image)" : "");
+        return httpd_resp_sendstr(req, msg);
+    }
+    char q[32], v[8];
+    bool reboot = !(httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK &&
+                    httpd_query_key_value(q, "reboot", v, sizeof(v)) == ESP_OK && v[0] == '0');
+    char json[160];
+    snprintf(json, sizeof(json), "{\"ok\":true,\"version\":\"%s\",\"slot\":\"%s\",\"ms\":%lld,\"reboot\":%s}\n",
+             desc.version, dst->label, (long long)((esp_timer_get_time() - t0) / 1000), reboot ? "true" : "false");
+    ESP_LOGW(TAG, "OTA ok: %s -> %s%s", desc.version, dst->label, reboot ? ", restarting" : "");
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_sendstr(req, json);
+    if (reboot) {
+        vTaskDelay(pdMS_TO_TICKS(500));
+        esp_restart();
+    }
+    return ESP_OK;
+}
+
 esp_err_t pf_http_start(void)
 {
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.uri_match_fn = httpd_uri_match_wildcard;
     cfg.stack_size = 6144;
-    cfg.max_uri_handlers = 26;
+    cfg.max_uri_handlers = 30;
     cfg.recv_wait_timeout = 10;
     cfg.lru_purge_enable = true;
 
@@ -358,6 +442,7 @@ esp_err_t pf_http_start(void)
         {.uri = "/run/*",  .method = HTTP_POST, .handler = h_run},
         {.uri = "/log",    .method = HTTP_GET,  .handler = h_log},
         {.uri = "/reboot", .method = HTTP_POST, .handler = h_reboot},
+        {.uri = "/ota",    .method = HTTP_POST, .handler = h_ota},
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) {
         httpd_register_uri_handler(srv, &uris[i]);
