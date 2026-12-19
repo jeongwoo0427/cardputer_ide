@@ -6,7 +6,7 @@ P5 goal: set up Wi-Fi with the device keyboard alone, no SD card file, and have 
 - Networks that worked are stored on the device (NVS `cide` namespace), up to 5, most recently used first
 - At boot it joins the saved network with the strongest signal
 - If nothing can be joined, the hotspot `CardputerIDE-xxxx` starts by itself (can be turned off in Settings)
-- QR for joining the hotspot, QR for the page address
+- Hotspot join info (name, password, address) as text (QR codes were removed in 0.9.30)
 - Joining the hotspot opens the setup page automatically (captive portal). Wi-Fi can be set up from a browser too
 
 ## Install
@@ -52,14 +52,13 @@ Settings → Reboot. Success when the bottom line of the home screen shows `wifi
 
 Wi-Fi → Saved networks → pick one → Connect now / Forget. Forget also deletes the password.
 
-## 5. Hotspot and QR
+## 5. Hotspot
 
-1. WebUI → `Hotspot: OFF (turn on)` → the QR screen appears right away
-2. Scan the left QR (1 join wifi) with a phone camera → joins `CardputerIDE-xxxx`
-3. The setup page should open by itself. If not, use the right QR (2 open page) or `http://192.168.4.1`
-4. On the page: Scan → pick the access point → password → Connect. The moment it connects, the hotspot channel may change and the phone may drop and rejoin briefly.
+1. WebIDE → Connection → `( ) Hotspot` → the join info screen appears (name, password, `http://192.168.4.1`)
+2. Join `CardputerIDE-xxxx` from a phone with that password
+3. The setup page should open by itself. If not, open `http://192.168.4.1`
 
-The hotspot password is generated randomly once and saved, so the QR stays the same.
+The hotspot password is generated randomly once and saved, so it stays the same.
 
 ## 6. Auto hotspot
 

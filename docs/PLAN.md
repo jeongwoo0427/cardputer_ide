@@ -89,7 +89,7 @@ Saved apps also show up in the device's Apps menu and can be started from the ke
 | Menu | Contents |
 |---|---|
 | **Apps** | apps in SD `CardputerIDE/apps` (language and size shown) → Enter runs, output on the screen console. Esc/G0 stops |
-| **WebIDE** | current address, mode switch: same network (STA) / own hotspot (AP). QR for joining the hotspot + QR for the IDE address |
+| **WebIDE** | Connection: pick Wi-Fi / Hotspot / USB (switches at once; Wi-Fi scans when not connected, USB shows a plug-in guide). Settings: address, password. The bottom line shows the address to open. No QR codes (removed in 0.9.30) |
 | **Wi-Fi** | scan for access points → pick → type the password on the keyboard → connect and save. Manage saved networks |
 | **Settings** | auto hotspot at boot (when no access point connects), static IP, screen brightness, access token |
 | **About** | version, memory, I2C and SD status |
@@ -97,7 +97,7 @@ Saved apps also show up in the device's Apps menu and can be started from the ke
 ### 3.2 Network and WebIDE
 
 - At boot it joins whichever saved access point is in range.
-- Hotspot: SSID `CardputerIDE-xxxx`, a random password per device, shown as a QR code. Joining opens the IDE automatically (captive portal).
+- Hotspot: SSID `CardputerIDE-xxxx`, a random password per device, shown as text. Joining opens the IDE automatically (captive portal).
 - Access point and hotspot can be on at the same time.
 - The WebIDE server always runs in the background on every path. Address: the IP or `cide.local`.
 - **Wi-Fi passwords are stored in NVS in the dedicated `cide` namespace** (separate from Launcher data). They can be set from the web too.

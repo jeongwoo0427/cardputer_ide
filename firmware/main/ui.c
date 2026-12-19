@@ -34,7 +34,7 @@
 #include "pf_board.h"
 #include "pf_runner.h"
 #include "pf_ui.h"
-#include "qrcode.h"
+#include "nvs.h"
 #include "icons.h"
 #include "ui.h"
 
@@ -254,6 +254,8 @@ static void list_row(int row, const char *text, bool on)
     }
 }
 
+static bool s_list_dirty;          /* set by a refresh callback: list_menu redraws the rows */
+
 /* An item that starts with LIST_HEAD is a section heading: drawn dim, never selected. */
 #define LIST_HEAD '\x01'
 static bool is_head(const char *const items[], int i) { return items[i][0] == LIST_HEAD; }
@@ -302,6 +304,11 @@ static int list_menu(const char *ttl, const char *const items[], int n, int *sel
         if (refresh && esp_timer_get_time() >= next_refresh) {
             refresh();
             next_refresh = esp_timer_get_time() + 1000000;
+            if (s_list_dirty) {
+                s_list_dirty = false;
+                drawn_sel = -1;
+                continue;
+            }
         }
         pf_key_t k;
         if (!pf_kbd_get(&k, pdMS_TO_TICKS(250))) {
@@ -1218,69 +1225,7 @@ static void fill_network(char l[][PF_UI_COLS + 1], int *n)
     *n = i;
 }
 
-/* ---- QR codes ---- */
-
-typedef struct {
-    int x, y, box;    /* top-left and side of the white box, in pixels */
-    int scale;
-} qr_place_t;
-
-static void qr_draw_cb(esp_qrcode_handle_t q, void *user)
-{
-    qr_place_t *p = user;
-    int size = esp_qrcode_get_size(q);
-    int scale = p->box / (size + 4);      /* 2-module quiet zone each side */
-    if (scale > 3) {
-        scale = 3;
-    }
-    if (scale < 1) {
-        scale = 1;
-    }
-    p->scale = scale;
-    int off = (p->box - size * scale) / 2;
-    pf_ui_fill(p->x, p->y, p->box, p->box, PF_WHITE);
-    for (int y = 0; y < size; y++) {
-        int x = 0;
-        while (x < size) {
-            if (!esp_qrcode_get_module(q, x, y)) {
-                x++;
-                continue;
-            }
-            int run = 1;
-            while (x + run < size && esp_qrcode_get_module(q, x + run, y)) {
-                run++;
-            }
-            pf_ui_fill(p->x + off + x * scale, p->y + off + y * scale, run * scale, scale, PF_BLACK);
-            x += run;
-        }
-    }
-}
-
-static bool qr_draw(int x, int y, int box, const char *text)
-{
-    qr_place_t place = {.x = x, .y = y, .box = box};
-    esp_qrcode_config_t cfg = ESP_QRCODE_CONFIG_DEFAULT();
-    cfg.display_func_with_cb = qr_draw_cb;
-    cfg.user_data = &place;
-    cfg.max_qrcode_version = 6;
-    cfg.qrcode_ecc_level = ESP_QRCODE_ECC_LOW;
-    return esp_qrcode_generate(&cfg, text) == ESP_OK;
-}
-
-/* Escape ; , : \ " for the WIFI: QR format. */
-static void wifi_qr_escape(char *out, size_t max, const char *s)
-{
-    size_t n = 0;
-    for (; *s && n + 2 < max; s++) {
-        if (strchr("\\;,:\"", *s)) {
-            out[n++] = '\\';
-        }
-        out[n++] = *s;
-    }
-    out[n] = '\0';
-}
-
-/* Two codes: join the hotspot, then open the page. */
+/* How to join the hotspot and open the IDE (text only). */
 static void hotspot_screen(void)
 {
     pf_net_status_t st;
@@ -1290,54 +1235,11 @@ static void hotspot_screen(void)
         message("Hotspot", l, 3, C_WARN);
         return;
     }
-    title("Hotspot");
-    clear_body();
-    const int box = 92, top = 14;
-    char text[160], es[70], ep[140];
-    wifi_qr_escape(es, sizeof(es), st.ap_ssid);
-    wifi_qr_escape(ep, sizeof(ep), st.ap_pass);
-    snprintf(text, sizeof(text), "WIFI:T:WPA;S:%s;P:%s;;", es, ep);
-    qr_draw(14, top, box, text);
-    qr_draw(130, top, box, "http://" PF_NET_AP_IP "/");
-    pf_ui_text(14, top + box + 2, 1, C_FG, C_BG, "1 join wifi");
-    pf_ui_text(130, top + box + 2, 1, C_FG, C_BG, "2 open page");
-    char line[PF_UI_COLS + 1];
-    snprintf(line, sizeof(line), "%s / %s", st.ap_ssid, st.ap_pass);
-    pf_ui_line(ROW_HINT, C_WARN, C_BG, line);
-    pf_kbd_flush();
-    pf_key_t k;
-    while (!pf_kbd_get(&k, portMAX_DELAY)) {
-    }
-}
-
-/* Address of the IDE on the joined network, as a QR code for phones and tablets. */
-static void wifi_addr_screen(void)
-{
-    pf_net_status_t st;
-    pf_net_get_status(&st);
-    if (st.state != PF_NET_CONNECTED) {
-        const char *l[] = {"not on a Wi-Fi network", "", "Network -> Scan & join"};
-        message("Wi-Fi", l, 3, C_WARN);
-        return;
-    }
-    title("Wi-Fi");
-    clear_body();
-    char text[48];
-    snprintf(text, sizeof(text), "http://%s/", st.ip);
-    qr_draw(14, 14, 92, text);
-    char l1[PF_UI_COLS + 1], l2[PF_UI_COLS + 1], l3[PF_UI_COLS + 1];
-    snprintf(l1, sizeof(l1), "%.15s", st.ssid);
-    snprintf(l2, sizeof(l2), "%.15s", st.ip);
-    snprintf(l3, sizeof(l3), "or http://%.13s.local", st.host);
-    pf_ui_text(112, 22, 1, C_OK, C_BG, "same network:");
-    pf_ui_text(112, 38, 1, C_FG, C_BG, l1);
-    pf_ui_text(112, 62, 1, C_FG, C_BG, "open http://");
-    pf_ui_text(112, 78, 1, C_INFO, C_BG, l2);
-    pf_ui_line(ROW_HINT, C_INFO, C_BG, l3);
-    pf_kbd_flush();
-    pf_key_t k;
-    while (!pf_kbd_get(&k, portMAX_DELAY)) {
-    }
+    char l1[PF_UI_COLS + 1], l2[PF_UI_COLS + 1];
+    snprintf(l1, sizeof(l1), " name:     %.19s", st.ap_ssid);
+    snprintf(l2, sizeof(l2), " password: %.19s", st.ap_pass);
+    const char *l[] = {"join this Wi-Fi:", l1, l2, "", "then open in a browser:", " http://" PF_NET_AP_IP};
+    message("Hotspot", l, 6, C_OK);
 }
 
 /* USB: tell the user to plug in, wait for the computer, then show the address. */
@@ -1375,12 +1277,6 @@ static void usb_screen(void)
             pf_usb_get_status(&u);
         }
     }
-    pf_net_status_t st;
-    pf_net_get_status(&st);
-    char l3[PF_UI_COLS + 1];
-    snprintf(l3, sizeof(l3), " http://%.18s.local", st.host);
-    const char *l[] = {"connected", "", "open in a browser:", l3, " http://" PF_USB_IP};
-    message("USB cable", l, 5, C_OK);
 }
 
 /* Wait (a few s) for the hotspot after switching to it. */
@@ -1448,7 +1344,7 @@ static void network_screen(void)
             items[n] = "Scan & join";    act[n++] = 1;
             items[n] = "Saved networks"; act[n++] = 2;
         } else if (st.mode == PF_NET_MODE_HOTSPOT) {
-            items[n] = "Join info & QR"; act[n++] = 3;
+            items[n] = "Join info";      act[n++] = 3;
         }
         items[n] = "Status"; act[n++] = 4;
         if (sel >= n) {
@@ -1522,50 +1418,6 @@ static void webide_address(void)
 }
 
 /* Set up one way to reach the IDE: 0 USB, 1 Wi-Fi, 2 hotspot. */
-static void webui_setup(int way)
-{
-    pf_net_status_t st;
-    pf_net_get_status(&st);
-    if (way == 0) {
-        usb_screen();
-    } else if (way == 1) {
-        if (st.mode != PF_NET_MODE_WIFI) {
-            pf_net_set_mode(PF_NET_MODE_WIFI);
-        }
-        if (st.mode == PF_NET_MODE_WIFI && st.state == PF_NET_CONNECTED) {
-            wifi_addr_screen();
-        } else if (scan_screen()) {
-            wifi_addr_screen();
-        }
-    } else {
-        if (st.mode != PF_NET_MODE_HOTSPOT) {
-            pf_net_set_mode(PF_NET_MODE_HOTSPOT);
-        }
-        if (wait_hotspot()) {
-            hotspot_screen();
-        }
-    }
-}
-
-/* 0 USB, 1 Wi-Fi, 2 hotspot, -1 back */
-static int webui_choose(void)
-{
-    static const char *const items[] = {"USB cable   computer", "Wi-Fi       same network", "Hotspot     Cardputer's own"};
-    int sel = 0;
-    return list_menu("WebIDE: connect by", items, 3, &sel, " Enter: set up  Esc: back", NULL);
-}
-
-static void webui_refresh(void)
-{
-    status(C_DIM, "Open the address in a browser");
-}
-
-/* "Wi-Fi     192.168.0.85     >" : name, value, arrow in one row */
-static void webui_row(char *out, size_t sz, const char *name, const char *val)
-{
-    snprintf(out, sz, "%-9.9s %-17.17s>", name, val);
-}
-
 static void webui_password_menu(void)
 {
     int sel = 0;
@@ -1591,50 +1443,182 @@ static void webui_password_menu(void)
     }
 }
 
+/* ---- WebIDE: how the IDE is reached (Wi-Fi, hotspot or USB) + its settings ---- */
+
+#define IDE_NVS_NS "cide"
+
+/* USB chosen here (the radio is left as it is); otherwise the network mode decides */
+static bool ide_via_usb(void)
+{
+    nvs_handle_t h;
+    uint8_t v = 0;
+    if (nvs_open(IDE_NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_u8(h, "ide_usb", &v);
+        nvs_close(h);
+    }
+    return v != 0;
+}
+
+static void ide_set_via_usb(bool on)
+{
+    nvs_handle_t h;
+    if (nvs_open(IDE_NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_u8(h, "ide_usb", on);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+enum { VIA_NONE = -1, VIA_WIFI, VIA_HOTSPOT, VIA_USB };
+
+static int ide_via(const pf_net_status_t *st)
+{
+    if (ide_via_usb()) {
+        return VIA_USB;
+    }
+    return st->mode == PF_NET_MODE_WIFI ? VIA_WIFI : st->mode == PF_NET_MODE_HOTSPOT ? VIA_HOTSPOT : VIA_NONE;
+}
+
+static char s_ide_rows[5][PF_UI_COLS + 1];
+
+static void ide_fill_rows(void)
+{
+    pf_net_status_t st;
+    pf_net_get_status(&st);
+    pf_usb_status_t usb;
+    pf_usb_get_status(&usb);
+    int via = ide_via(&st);
+    char rows[5][PF_UI_COLS + 1];
+    const char *wifi_v = st.mode != PF_NET_MODE_WIFI ? ""
+                         : st.state == PF_NET_CONNECTED ? st.ssid
+                         : st.state == PF_NET_CONNECTING ? "connecting..." : "not connected";
+    const char *usb_v = usb.mode != PF_USB_NETWORK ? "serial mode"
+                        : usb.link_up ? "connected" : usb.connected ? "starting..." : "not plugged in";
+    snprintf(rows[0], sizeof(rows[0]), "(%c) Wi-Fi     %.15s", via == VIA_WIFI ? '*' : ' ', wifi_v);
+    snprintf(rows[1], sizeof(rows[1]), "(%c) Hotspot   %.15s", via == VIA_HOTSPOT ? '*' : ' ', st.ap_on ? st.ap_ssid : "");
+    snprintf(rows[2], sizeof(rows[2]), "(%c) USB       %.15s", via == VIA_USB ? '*' : ' ', via == VIA_USB || usb.link_up ? usb_v : "");
+    snprintf(rows[3], sizeof(rows[3]), "    Address   %-12.12s >", st.host);
+    snprintf(rows[4], sizeof(rows[4]), "    Password  %-12.12s >", pf_auth_required() ? "on" : "off");
+    if (memcmp(rows, s_ide_rows, sizeof(rows)) != 0) {
+        memcpy(s_ide_rows, rows, sizeof(rows));
+        s_list_dirty = true;
+    }
+}
+
+/* bottom line: where to open the IDE now, or what is missing */
+static void ide_refresh(void)
+{
+    ide_fill_rows();
+    pf_net_status_t st;
+    pf_net_get_status(&st);
+    pf_usb_status_t usb;
+    pf_usb_get_status(&usb);
+    char line[PF_UI_COLS + 1];
+    uint16_t c = C_OK;
+    switch (ide_via(&st)) {
+    case VIA_WIFI:
+        if (st.state == PF_NET_CONNECTED) {
+            snprintf(line, sizeof(line), "Open: http://%s", st.ip);
+        } else {
+            snprintf(line, sizeof(line), "Wi-Fi: %s", st.state == PF_NET_CONNECTING ? "connecting..." : "not connected");
+            c = C_WARN;
+        }
+        break;
+    case VIA_HOTSPOT:
+        if (st.ap_on) {
+            snprintf(line, sizeof(line), "Open: http://" PF_NET_AP_IP);
+        } else {
+            snprintf(line, sizeof(line), "Hotspot: starting...");
+            c = C_WARN;
+        }
+        break;
+    case VIA_USB:
+        if (usb.link_up) {
+            snprintf(line, sizeof(line), "Open: http://%.16s.local", st.host);
+        } else {
+            snprintf(line, sizeof(line), "USB: %s", usb.mode != PF_USB_NETWORK ? "serial mode" : "plug in a cable");
+            c = C_WARN;
+        }
+        break;
+    default:
+        snprintf(line, sizeof(line), "Pick how to connect");
+        c = C_DIM;
+        break;
+    }
+    status(c, line);
+}
+
+/* Wi-Fi picked: join a saved network if one is around, else scan. */
+static void ide_pick_wifi(void)
+{
+    ide_set_via_usb(false);
+    pf_net_status_t st;
+    pf_net_get_status(&st);
+    if (st.mode != PF_NET_MODE_WIFI) {
+        pf_net_set_mode(PF_NET_MODE_WIFI);
+    }
+    if (st.mode == PF_NET_MODE_WIFI && st.state == PF_NET_CONNECTED) {
+        return;
+    }
+    if (st.saved_count > 0) {
+        /* give the saved networks up to 20 s */
+        pf_kbd_flush();
+        for (int t = 0; t < 80; t++) {
+            pf_net_get_status(&st);
+            if (st.state == PF_NET_CONNECTED) {
+                return;
+            }
+            status(C_WARN, t < 4 || st.state == PF_NET_CONNECTING ? "Wi-Fi: connecting..." : "Wi-Fi: looking for networks...");
+            pf_key_t k;
+            if (pf_kbd_get(&k, pdMS_TO_TICKS(250)) && k_back(&k)) {
+                return;
+            }
+        }
+    }
+    scan_screen();
+}
+
+static void ide_pick_hotspot(void)
+{
+    ide_set_via_usb(false);
+    pf_net_status_t st;
+    pf_net_get_status(&st);
+    if (st.mode != PF_NET_MODE_HOTSPOT) {
+        pf_net_set_mode(PF_NET_MODE_HOTSPOT);
+    }
+    if (wait_hotspot()) {
+        hotspot_screen();          /* name and password to join */
+    }
+}
+
+static void ide_pick_usb(void)
+{
+    ide_set_via_usb(true);
+    pf_usb_status_t u;
+    pf_usb_get_status(&u);
+    if (u.mode != PF_USB_NETWORK || !u.link_up) {
+        usb_screen();              /* serial mode: switch + reboot; else plug-in guide */
+    }
+}
+
 /*
- * Two groups: OPEN WITH (the ways to reach the IDE, each with its state; Enter shows
- * the address or sets that way up) and SETTINGS (address, password).
- * With nothing connected the first visit offers the connect chooser.
+ *  CONNECTION   (*) Wi-Fi / ( ) Hotspot / ( ) USB   Enter switches at once
+ *  SETTINGS     Address, Password
+ *  bottom line  where to open the IDE
  */
 static void webui_screen(void)
 {
     int sel = 1;
-    bool offered = false;
     while (1) {
-        pf_net_status_t st;
-        pf_net_get_status(&st);
-        pf_usb_status_t usb;
-        pf_usb_get_status(&usb);
-        bool wifi_ok = st.mode == PF_NET_MODE_WIFI && st.state == PF_NET_CONNECTED;
-        if (!offered && !wifi_ok && !usb.link_up && !st.ap_on) {
-            offered = true;
-            int w = webui_choose();
-            if (w >= 0) {
-                webui_setup(w);
-            }
-            continue;                    /* Esc: show the full list */
-        }
-        offered = true;
-        char rows[5][PF_UI_COLS + 1], v[24];
-        const char *wifi_v = wifi_ok ? st.ip
-                             : st.mode != PF_NET_MODE_WIFI ? "off"
-                             : st.state == PF_NET_CONNECTING ? "connecting..." : "not connected";
-        webui_row(rows[0], sizeof(rows[0]), "Wi-Fi", wifi_v);
-        const char *usb_v = usb.link_up ? "connected"
-                            : usb.mode != PF_USB_NETWORK ? "serial mode"
-                            : usb.connected ? "starting..." : "not plugged in";
-        webui_row(rows[1], sizeof(rows[1]), "USB", usb_v);
-        webui_row(rows[2], sizeof(rows[2]), "Hotspot", st.ap_on ? st.ap_ssid : "off");
-        snprintf(v, sizeof(v), "%s", st.host);
-        webui_row(rows[3], sizeof(rows[3]), "Address", v);
-        webui_row(rows[4], sizeof(rows[4]), "Password", pf_auth_required() ? "on" : "off");
-        const char *items[] = {"\x01" "OPEN WITH", rows[0], rows[1], rows[2],
-                               "\x01" "SETTINGS", rows[3], rows[4]};
-        int pick = list_menu("WebIDE", items, 7, &sel, " Enter: select  Esc: back", webui_refresh);
+        memset(s_ide_rows, 0, sizeof(s_ide_rows));
+        ide_fill_rows();
+        const char *items[] = {"\x01" "CONNECTION", s_ide_rows[0], s_ide_rows[1], s_ide_rows[2],
+                               "\x01" "SETTINGS", s_ide_rows[3], s_ide_rows[4]};
+        int pick = list_menu("WebIDE", items, 7, &sel, " Enter: select  Esc: back", ide_refresh);
         switch (pick) {
-        case 1: webui_setup(1); break;
-        case 2: webui_setup(0); break;
-        case 3: webui_setup(2); break;
+        case 1: ide_pick_wifi(); break;
+        case 2: ide_pick_hotspot(); break;
+        case 3: ide_pick_usb(); break;
         case 5: webide_address(); break;
         case 6: webui_password_menu(); break;
         default: return;
