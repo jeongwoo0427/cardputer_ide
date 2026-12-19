@@ -1501,7 +1501,7 @@ function slider(min, max, value, onPreview, onSave) {
 const preview = (pct) => api('/device/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brightness: pct }) }).catch(() => {});
 function tabDisplay(body) {
   if (!needDevice(body)) return;
-  body.append(el('p', 'note', 'Activity = a key on the Cardputer or something done in the IDE (save, build, run, upload, settings). While the IDE is open in a visible tab, or a computer is connected over USB, the Cardputer does not go to deep sleep (the screen still dims and turns off).'));
+  body.append(el('p', 'note', 'Activity = a key on the Cardputer or something done in the IDE (save, build, run, upload, settings). While a computer is connected over USB, the screen stays on (no dimming, no screen off, no sleep). While the IDE is open in a visible tab, the Cardputer does not go to deep sleep (the screen still dims and turns off). A plain charger doesn't count.'));
   body.append(el('h3', null, 'Brightness'),
     field('Screen brightness', 'Normal backlight level.',
       slider(5, 100, dev.brightness, preview, (x) => putDevice({ brightness: x }))),

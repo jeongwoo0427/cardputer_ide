@@ -5,8 +5,9 @@
  *   no key for t_sleep-> deep sleep; any key or G0 wakes it (it boots again)
  * 0 = never. Settings live in NVS "cide" (bl, bl_dim, t_dim, t_off, t_sleep).
  * Activity: key presses, and actions from the web IDE (save, build, run, upload, settings).
- * Deep sleep also waits while the IDE is open in a visible browser tab (keep-alive) or a
- * USB host is connected; its timer then starts from when that stopped.
+ * While a computer is connected over USB the screen stays fully on (no dim, off or sleep);
+ * the timers start when it is unplugged. Deep sleep also waits while the IDE is open in a
+ * visible browser tab (keep-alive); its timer then starts from when that stopped.
  */
 #include <string.h>
 #include "freertos/FreeRTOS.h"
@@ -121,10 +122,13 @@ static void idle_task(void *arg)
         if (s_sleep_req && now - s_sleep_req > 600000) {
             enter_sleep();
         }
+        pf_battery_t b;
+        pf_board_battery(&b);                   /* cached; .usb = a computer is attached */
+        if (b.usb) {
+            s_last_us = now;                    /* connected over USB: stay fully on */
+        }
         int64_t idle_s = (now - s_last_us) / 1000000;
         if (s_cfg.t_sleep) {
-            pf_battery_t b;
-            pf_board_battery(&b);               /* cached; .usb = a USB host is attached */
             if (now < s_keep_until || b.usb) {
                 s_hold_last = now;
             }
