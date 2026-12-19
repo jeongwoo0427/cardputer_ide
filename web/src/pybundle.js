@@ -2,10 +2,10 @@
 // The firmware (pf_python.c) splits it again, so "import util" works and
 // tracebacks name util.py with its own line numbers.
 //
-//   #@cpx-bundle 1
-//   #@cpx-module main.py
+//   #@cide-bundle 1
+//   #@cide-module main.py
 //   ...
-//   #@cpx-module util.py
+//   #@cide-module util.py
 //   ...
 
 const IMPORT_RE = /^[ \t]*(?:import[ \t]+([^\n#]+)|from[ \t]+([\w.]+)[ \t]+import\b)/gm;
@@ -41,10 +41,10 @@ export function bundlePython(files, entry = 'main.py') {
     }
   };
   visit(entry);
-  const parts = ['#@cpx-bundle 1\n'];
+  const parts = ['#@cide-bundle 1\n'];
   for (const name of order) {
     const src = files[name];
-    parts.push(`#@cpx-module ${name}\n`, src.endsWith('\n') ? src : src + '\n');
+    parts.push(`#@cide-module ${name}\n`, src.endsWith('\n') ? src : src + '\n');
   }
   return { text: parts.join(''), modules: order };
 }

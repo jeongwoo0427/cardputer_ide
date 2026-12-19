@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""cpx — build, upload and run ELF apps on the Cardputer platform over Wi-Fi.
+"""cide — build, upload and run ELF apps on the Cardputer platform over Wi-Fi.
 
-  cpx run <app> [args...]   build + upload + run + stream output until it exits
-  cpx new <app>             create apps/<app> from apps/_template
-  cpx build <app>           idf.py build in apps/<app>
-  cpx push <app>            upload apps/<app>/build/<app>.app.elf
-  cpx ls                    apps on the SD card
-  cpx info                  platform status
-  cpx log [-f]              platform log (-f: keep following)
-  cpx reboot                restart the platform (stuck app)
+  cide run <app> [args...]   build + upload + run + stream output until it exits
+  cide new <app>             create apps/<app> from apps/_template
+  cide build <app>           idf.py build in apps/<app>
+  cide push <app>            upload apps/<app>/build/<app>.app.elf
+  cide ls                    apps on the SD card
+  cide info                  platform status
+  cide log [-f]              platform log (-f: keep following)
+  cide reboot                restart the platform (stuck app)
 
 Environment:
-  CPX_HOST   device address (default: cardputer.local)
-  CPX_TOKEN  shared token, if one is set on the device (NVS "cpx"/token)
+  CIDE_HOST   device address (default: cardputer.local)
+  CIDE_TOKEN  shared token, if one is set on the device (NVS "cide"/token)
 
 Needs only the Python standard library. Run `get_idf` first for build/run.
 """
@@ -28,12 +28,12 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APPS = os.path.join(ROOT, "apps")
-HOST = os.environ.get("CPX_HOST", "cardputer.local")
-TOKEN = os.environ.get("CPX_TOKEN", "")
+HOST = os.environ.get("CIDE_HOST", "cardputer.local")
+TOKEN = os.environ.get("CIDE_TOKEN", "")
 NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 
 
-class CpxError(Exception):
+class CideError(Exception):
     pass
 
 
@@ -43,7 +43,7 @@ def request(method, path, body=None, timeout=10):
     url = f"http://{HOST}{path}"
     req = urllib.request.Request(url, data=body, method=method)
     if TOKEN:
-        req.add_header("X-CPX-Token", TOKEN)
+        req.add_header("X-CIDE-Token", TOKEN)
     if body is not None:
         req.add_header("Content-Type", "application/octet-stream")
     try:
@@ -51,13 +51,13 @@ def request(method, path, body=None, timeout=10):
             return resp.status, dict(resp.headers), resp.read()
     except urllib.error.HTTPError as e:
         msg = e.read().decode(errors="replace").strip()
-        raise CpxError(f"{method} {path}: HTTP {e.code} {msg}")
+        raise CideError(f"{method} {path}: HTTP {e.code} {msg}")
     except (urllib.error.URLError, OSError) as e:
         reason = getattr(e, "reason", e)
-        raise CpxError(
+        raise CideError(
             f"cannot reach {HOST} ({reason}).\n"
             f"  - Is the platform running and showing a Wi-Fi IP?\n"
-            f"  - If .local does not resolve, use the IP: CPX_HOST=<ip> cpx ..."
+            f"  - If .local does not resolve, use the IP: CIDE_HOST=<ip> cide ..."
         )
 
 
@@ -70,13 +70,13 @@ def get_json(path):
 
 def check_name(name):
     if not NAME_RE.match(name):
-        raise CpxError("app name must be 1-32 chars of A-Z a-z 0-9 _ -")
+        raise CideError("app name must be 1-32 chars of A-Z a-z 0-9 _ -")
 
 
 def app_dir(name):
     d = os.path.join(APPS, name)
     if not os.path.isdir(d):
-        raise CpxError(f"no such app: apps/{name} (create it with: cpx new {name})")
+        raise CideError(f"no such app: apps/{name} (create it with: cide new {name})")
     return d
 
 
@@ -90,7 +90,7 @@ def cmd_new(name):
     check_name(name)
     dst = os.path.join(APPS, name)
     if os.path.exists(dst):
-        raise CpxError(f"apps/{name} already exists")
+        raise CideError(f"apps/{name} already exists")
     src = os.path.join(APPS, "_template")
     shutil.copytree(src, dst, ignore=shutil.ignore_patterns("build", "sdkconfig", "sdkconfig.old",
                                                             "managed_components", "dependencies.lock"))
@@ -99,18 +99,18 @@ def cmd_new(name):
         text = f.read()
     with open(cm, "w") as f:
         f.write(text.replace("APPNAME", name))
-    print(f"created apps/{name}  (edit apps/{name}/main/main.c, then: cpx run {name})")
+    print(f"created apps/{name}  (edit apps/{name}/main/main.c, then: cide run {name})")
 
 
 def cmd_build(name):
     check_name(name)
     d = app_dir(name)
     if shutil.which("idf.py") is None:
-        raise CpxError("idf.py not found. Run get_idf first.")
+        raise CideError("idf.py not found. Run get_idf first.")
     if not os.path.exists(os.path.join(d, "sdkconfig")):
         subprocess.run(["idf.py", "set-target", "esp32s3"], cwd=d, check=True,
                        stdout=subprocess.DEVNULL)
-    print(f"[cpx] building apps/{name} ...")
+    print(f"[cide] building apps/{name} ...")
     r = subprocess.run(["idf.py", "build"], cwd=d, stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT, text=True)
     if r.returncode != 0:
@@ -118,20 +118,20 @@ def cmd_build(name):
         lines = r.stdout.splitlines()
         errs = [l for l in lines if "error" in l.lower() or "warning" in l.lower()]
         print("\n".join(errs[-40:] or lines[-40:]))
-        raise CpxError("build failed")
+        raise CideError("build failed")
     path = elf_path(name)
-    print(f"[cpx] built {os.path.relpath(path, ROOT)} ({os.path.getsize(path)} bytes)")
+    print(f"[cide] built {os.path.relpath(path, ROOT)} ({os.path.getsize(path)} bytes)")
 
 
 def cmd_push(name):
     check_name(name)
     path = elf_path(name)
     if not os.path.exists(path):
-        raise CpxError(f"{os.path.relpath(path, ROOT)} not found; run: cpx build {name}")
+        raise CideError(f"{os.path.relpath(path, ROOT)} not found; run: cide build {name}")
     with open(path, "rb") as f:
         data = f.read()
     request("PUT", f"/apps/{name}", data, timeout=30)
-    print(f"[cpx] uploaded {name}.elf ({len(data)} bytes) to {HOST}")
+    print(f"[cide] uploaded {name}.elf ({len(data)} bytes) to {HOST}")
 
 
 def follow_log(since, until_run_id=None):
@@ -159,15 +159,15 @@ def cmd_run(name, args):
     try:
         _, code = follow_log(start, until_run_id=run_id)
     except KeyboardInterrupt:
-        print("\n[cpx] stopped following. The app may still be running; "
-              "`cpx reboot` restarts the platform.")
+        print("\n[cide] stopped following. The app may still be running; "
+              "`cide reboot` restarts the platform.")
         return 130
     info = get_json("/info")
     if info.get("last_err"):
-        print(f"[cpx] load failed ({info['last_err']}): usually a function the platform "
+        print(f"[cide] load failed ({info['last_err']}): usually a function the platform "
               f"does not export. See the log above.")
         return 1
-    print(f"[cpx] {name} exited with {code}")
+    print(f"[cide] {name} exited with {code}")
     return 0
 
 
@@ -197,9 +197,9 @@ def cmd_log(args):
 def cmd_reboot():
     try:
         request("POST", "/reboot", b"", timeout=3)
-    except CpxError:
+    except CideError:
         pass  # connection may drop while rebooting
-    print("[cpx] reboot requested")
+    print("[cide] reboot requested")
 
 
 def main(argv):
@@ -226,8 +226,8 @@ def main(argv):
             return cmd_reboot()
         print(__doc__)
         return 2
-    except CpxError as e:
-        print(f"[cpx] {e}", file=sys.stderr)
+    except CideError as e:
+        print(f"[cide] {e}", file=sys.stderr)
         return 1
 
 

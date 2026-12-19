@@ -1,12 +1,12 @@
 /*
  * Wi-Fi: saved networks + auto-connect, on-demand hotspot, mDNS, HTTP API.
  *
- * Settings live in NVS, namespace "cpx" only. The NVS partition belongs to
+ * Settings live in NVS, namespace "cide" only. The NVS partition belongs to
  * M5Launcher and other firmwares as well, so it is never erased here: if it
  * cannot be opened, settings work for this boot only (status.nvs_ok=false).
  * The Wi-Fi driver itself keeps nothing in NVS (CONFIG_ESP_WIFI_NVS_ENABLED=n).
  *
- * NVS keys ("cpx"):
+ * NVS keys ("cide"):
  *   wn        u8   number of saved networks (0..PF_NET_MAX_SAVED)
  *   ws<i>     str  ssid, most recently used first
  *   wp<i>     str  password
@@ -39,7 +39,7 @@
 #include "pf_net_priv.h"
 
 static const char *TAG = "pf_net";
-static const char *NS = "cpx";
+static const char *NS = "cide";
 
 #define BIT_GOT_IP  BIT0
 #define BIT_DISC    BIT1
@@ -126,7 +126,70 @@ static bool reason_is_password(int r)
            r == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT || r == WIFI_REASON_HANDSHAKE_TIMEOUT;
 }
 
-/* ---------- settings (NVS "cpx") ---------- */
+/* ---------- settings (NVS "cide") ---------- */
+
+/* 0.9.2 renamed the NVS namespace "cpx" -> "cide": copy every key once.
+ * The old namespace is left as it was (a downgrade still finds its settings). */
+static void nvs_migrate(void)
+{
+    nvs_handle_t dst;
+    if (nvs_open(NS, NVS_READWRITE, &dst) != ESP_OK) {
+        return;
+    }
+    int8_t done = 0;
+    if (nvs_get_i8(dst, "_migrated", &done) == ESP_OK && done) {
+        nvs_close(dst);
+        return;
+    }
+    nvs_handle_t src;
+    int copied = 0;
+    if (nvs_open("cpx", NVS_READONLY, &src) == ESP_OK) {
+        nvs_iterator_t it = NULL;
+        esp_err_t e = nvs_entry_find(NVS_DEFAULT_PART_NAME, "cpx", NVS_TYPE_ANY, &it);
+        while (e == ESP_OK) {
+            nvs_entry_info_t in;
+            nvs_entry_info(it, &in);
+            switch (in.type) {
+            case NVS_TYPE_I8: { int8_t v; if (nvs_get_i8(src, in.key, &v) == ESP_OK) { nvs_set_i8(dst, in.key, v); copied++; } break; }
+            case NVS_TYPE_U8: { uint8_t v; if (nvs_get_u8(src, in.key, &v) == ESP_OK) { nvs_set_u8(dst, in.key, v); copied++; } break; }
+            case NVS_TYPE_I16: { int16_t v; if (nvs_get_i16(src, in.key, &v) == ESP_OK) { nvs_set_i16(dst, in.key, v); copied++; } break; }
+            case NVS_TYPE_U16: { uint16_t v; if (nvs_get_u16(src, in.key, &v) == ESP_OK) { nvs_set_u16(dst, in.key, v); copied++; } break; }
+            case NVS_TYPE_I32: { int32_t v; if (nvs_get_i32(src, in.key, &v) == ESP_OK) { nvs_set_i32(dst, in.key, v); copied++; } break; }
+            case NVS_TYPE_U32: { uint32_t v; if (nvs_get_u32(src, in.key, &v) == ESP_OK) { nvs_set_u32(dst, in.key, v); copied++; } break; }
+            case NVS_TYPE_I64: { int64_t v; if (nvs_get_i64(src, in.key, &v) == ESP_OK) { nvs_set_i64(dst, in.key, v); copied++; } break; }
+            case NVS_TYPE_U64: { uint64_t v; if (nvs_get_u64(src, in.key, &v) == ESP_OK) { nvs_set_u64(dst, in.key, v); copied++; } break; }
+            case NVS_TYPE_STR: {
+                size_t n = 0;
+                if (nvs_get_str(src, in.key, NULL, &n) == ESP_OK) {
+                    char *v = malloc(n);
+                    if (v && nvs_get_str(src, in.key, v, &n) == ESP_OK) { nvs_set_str(dst, in.key, v); copied++; }
+                    free(v);
+                }
+                break;
+            }
+            case NVS_TYPE_BLOB: {
+                size_t n = 0;
+                if (nvs_get_blob(src, in.key, NULL, &n) == ESP_OK) {
+                    void *v = malloc(n ? n : 1);
+                    if (v && nvs_get_blob(src, in.key, v, &n) == ESP_OK) { nvs_set_blob(dst, in.key, v, n); copied++; }
+                    free(v);
+                }
+                break;
+            }
+            default: break;
+            }
+            e = nvs_entry_next(&it);
+        }
+        nvs_release_iterator(it);
+        nvs_close(src);
+    }
+    nvs_set_i8(dst, "_migrated", 1);
+    nvs_commit(dst);
+    nvs_close(dst);
+    if (copied) {
+        ESP_LOGW(TAG, "settings moved from NVS \"cpx\" to \"%s\" (%d keys)", NS, copied);
+    }
+}
 
 static void nvs_load(void)
 {
@@ -381,7 +444,7 @@ static void start_services(void)
     s_services = true;
     if (mdns_init() == ESP_OK) {
         mdns_hostname_set(s_st.host);
-        mdns_instance_name_set("cpx platform");
+        mdns_instance_name_set("CardputerIDE");
         mdns_service_add(NULL, "_http", "_tcp", 80, NULL, 0);
         ESP_LOGI(TAG, "mDNS: http://%s.local", s_st.host);
     } else {
@@ -409,7 +472,7 @@ static void ap_prepare(void)
 {
     uint8_t mac[6];
     esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
-    snprintf(s_st.ap_ssid, sizeof(s_st.ap_ssid), "CPX-%02X%02X", mac[4], mac[5]);
+    snprintf(s_st.ap_ssid, sizeof(s_st.ap_ssid), "CardputerIDE-%02X%02X", mac[4], mac[5]);
     if (strlen(s_st.ap_pass) < 8) {
         static const char cs[] = "abcdefghjkmnpqrstuvwxyz23456789";
         for (int i = 0; i < 8; i++) {
@@ -880,6 +943,7 @@ esp_err_t pf_net_start(void)
     esp_err_t err = nvs_flash_init();
     if (err == ESP_OK) {
         s_st.nvs_ok = true;
+        nvs_migrate();
         nvs_load();
     } else {
         ESP_LOGE(TAG, "NVS unavailable (%s): Wi-Fi settings will not be saved", esp_err_to_name(err));

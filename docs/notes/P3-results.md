@@ -40,6 +40,6 @@ app trapped: out of bounds memory access  -> 플랫폼 정상 동작 유지
 이제 SD카드를 옮기지 않고 Claude가 USB로 직접 설치·로그 확인을 한다.
 
 - 맥 Chrome + Web Serial, `http://localhost:8765` (`~/development/cpx-flasher`)
-- CPX 앱 파티션에만 쓰고 MD5로 검증. 파티션 위치는 펌웨어가 부팅 때 찍는 로그에서 읽고, 쓰기 전에 그 위치에 앱 이미지(0xE9)가 있는지 다시 확인
+- CardputerIDE 앱 파티션에만 쓰고 MD5로 검증. 파티션 위치는 펌웨어가 부팅 때 찍는 로그에서 읽고, 쓰기 전에 그 위치에 앱 이미지(0xE9)가 있는지 다시 확인
 - 알게 된 점: esptool-js 0.7.1의 `readFlash`는 이 USB-JTAG에서 데이터가 오지 않음 / Web Serial로 포트를 열면 RTS가 올라가 칩이 리셋 상태로 멈춤 → 열자마자 DTR·RTS 해제 / macOS는 터미널 프로그램의 `다운로드` 폴더 접근을 막음
-- CPX 파티션 크기 1088 KB, 현재 펌웨어 1071 KB → 여유 17 KB. 넘으면 Launcher로 한 번 재설치 필요
+- CardputerIDE 파티션 크기 1088 KB, 현재 펌웨어 1071 KB → 여유 17 KB. 넘으면 Launcher로 한 번 재설치 필요

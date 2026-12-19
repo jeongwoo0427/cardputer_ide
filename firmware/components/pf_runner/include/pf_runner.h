@@ -10,7 +10,7 @@
 extern "C" {
 #endif
 
-#define PF_APP_DIR       "/sdcard/cpx/apps"
+#define PF_APP_DIR       "/sdcard/CardputerIDE/apps"
 #define PF_APP_NAME_MAX  32
 
 typedef enum {

@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CPX</title>
+<title>CardputerIDE</title>
 <link rel="stylesheet" href="style.css">
-<link rel="icon" href="data:,">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20viewBox%3D%220%200%2032%2032%22%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%3E%3Crect%20x%3D%222%22%20y%3D%225%22%20width%3D%2228%22%20height%3D%2222%22%20rx%3D%224%22%20fill%3D%22%23e87518%22/%3E%3Crect%20x%3D%225%22%20y%3D%228%22%20width%3D%2222%22%20height%3D%2210%22%20rx%3D%221.5%22%20fill%3D%22%2314161d%22/%3E%3Cpath%20d%3D%22M11%2011l-2.5%202%202.5%202M21%2011l2.5%202-2.5%202M17.5%2010.5l-3%205%22%20fill%3D%22none%22%20stroke%3D%22%23ffb46b%22%20stroke-width%3D%221.4%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22/%3E%3Cg%20fill%3D%22%2314161d%22%20opacity%3D%22.55%22%3E%3Crect%20x%3D%226%22%20y%3D%2220%22%20width%3D%223%22%20height%3D%222%22%20rx%3D%22.5%22/%3E%3Crect%20x%3D%2210.5%22%20y%3D%2220%22%20width%3D%223%22%20height%3D%222%22%20rx%3D%22.5%22/%3E%3Crect%20x%3D%2215%22%20y%3D%2220%22%20width%3D%223%22%20height%3D%222%22%20rx%3D%22.5%22/%3E%3Crect%20x%3D%2219.5%22%20y%3D%2220%22%20width%3D%223%22%20height%3D%222%22%20rx%3D%22.5%22/%3E%3Crect%20x%3D%2224%22%20y%3D%2220%22%20width%3D%222%22%20height%3D%222%22%20rx%3D%22.5%22/%3E%3Crect%20x%3D%228%22%20y%3D%2223%22%20width%3D%2216%22%20height%3D%221.6%22%20rx%3D%22.5%22/%3E%3C/g%3E%3C/svg%3E">
 </head>
 <body>
 <div id="titlebar">
-  <span class="brand">CPX</span>
+  <span class="brand" title="CardputerIDE"><svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg"><rect x="2" y="5" width="28" height="22" rx="4" fill="#e87518"/><rect x="5" y="8" width="22" height="10" rx="1.5" fill="#14161d"/><path d="M11 11l-2.5 2 2.5 2M21 11l2.5 2-2.5 2M17.5 10.5l-3 5" fill="none" stroke="#ffb46b" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><g fill="#14161d" opacity=".55"><rect x="6" y="20" width="3" height="2" rx=".5"/><rect x="10.5" y="20" width="3" height="2" rx=".5"/><rect x="15" y="20" width="3" height="2" rx=".5"/><rect x="19.5" y="20" width="3" height="2" rx=".5"/><rect x="24" y="20" width="2" height="2" rx=".5"/><rect x="8" y="23" width="16" height="1.6" rx=".5"/></g></svg><span>CardputerIDE</span></span>
   <div id="runbar">
     <select id="appsel" title="App to build and run"></select>
     <button id="build" class="tb" title="Build (⌘B)"><svg viewBox="0 0 16 16"><path d="M3 2h7l3 3v9H3z M10 2v3h3" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M5.5 9.5l1.5 1.5 3-3.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></button>
@@ -45,9 +45,9 @@
     </section>
     <section id="view-apps" class="view" hidden>
       <div class="viewhead"><span>APPS</span><span class="grow"></span><button class="ib" id="newapp2" title="New App…">＋</button></div>
-      <div class="sectionhead">SOURCES <span class="dim">cpx/src</span></div>
+      <div class="sectionhead">SOURCES <span class="dim">CardputerIDE/src</span></div>
       <div id="applist"></div>
-      <div class="sectionhead">BUILT <span class="dim">cpx/apps</span></div>
+      <div class="sectionhead">BUILT <span class="dim">CardputerIDE/apps</span></div>
       <div id="builtlist"></div>
     </section>
     <section id="view-device" class="view" hidden>
@@ -62,8 +62,8 @@
     <div id="editorwrap">
       <div id="editor"></div>
       <div id="welcome" tabindex="-1">
-        <h1>CPX</h1>
-        <p>Code on the Cardputer. Sources live in <code>cpx/src/&lt;app&gt;</code>, builds go to <code>cpx/apps</code>.</p>
+        <h1 class="welcome-brand"><svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg"><rect x="2" y="5" width="28" height="22" rx="4" fill="#e87518"/><rect x="5" y="8" width="22" height="10" rx="1.5" fill="#14161d"/><path d="M11 11l-2.5 2 2.5 2M21 11l2.5 2-2.5 2M17.5 10.5l-3 5" fill="none" stroke="#ffb46b" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><g fill="#14161d" opacity=".55"><rect x="6" y="20" width="3" height="2" rx=".5"/><rect x="10.5" y="20" width="3" height="2" rx=".5"/><rect x="15" y="20" width="3" height="2" rx=".5"/><rect x="19.5" y="20" width="3" height="2" rx=".5"/><rect x="24" y="20" width="2" height="2" rx=".5"/><rect x="8" y="23" width="16" height="1.6" rx=".5"/></g></svg><span>CardputerIDE</span></h1>
+        <p>Code on the Cardputer. Sources live in <code>CardputerIDE/src/&lt;app&gt;</code>, builds go to <code>CardputerIDE/apps</code>.</p>
         <ul>
           <li><a data-cmd="newApp">New App…</a></li>
           <li><a data-cmd="palette">Show All Commands</a> <kbd>⌘⇧P</kbd></li>
@@ -104,7 +104,7 @@
 <div id="palette" hidden><input id="pal-input" autocomplete="off" spellcheck="false"><div id="pal-list"></div></div>
 <div id="ctxmenu" hidden></div>
 <div id="modal" hidden><div class="box"><div id="m-title"></div><div id="m-body"></div><div class="mbtns"><button id="m-cancel">Cancel</button><button id="m-ok" class="primary">OK</button></div></div></div>
-<div id="login" hidden><form class="box" id="loginform"><div class="brand big">CPX</div><p>Enter the web password set on the Cardputer (WebUI menu).</p>
+<div id="login" hidden><form class="box" id="loginform"><div class="brand big"><svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg"><rect x="2" y="5" width="28" height="22" rx="4" fill="#e87518"/><rect x="5" y="8" width="22" height="10" rx="1.5" fill="#14161d"/><path d="M11 11l-2.5 2 2.5 2M21 11l2.5 2-2.5 2M17.5 10.5l-3 5" fill="none" stroke="#ffb46b" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><g fill="#14161d" opacity=".55"><rect x="6" y="20" width="3" height="2" rx=".5"/><rect x="10.5" y="20" width="3" height="2" rx=".5"/><rect x="15" y="20" width="3" height="2" rx=".5"/><rect x="19.5" y="20" width="3" height="2" rx=".5"/><rect x="24" y="20" width="2" height="2" rx=".5"/><rect x="8" y="23" width="16" height="1.6" rx=".5"/></g></svg><span>CardputerIDE</span></div><p>Enter the web password set on the Cardputer (WebUI menu).</p>
   <input type="password" id="loginpw" placeholder="Password" autocomplete="current-password"><div id="loginerr"></div><button class="primary">Sign in</button></form></div>
 <div id="dropmask" hidden>Drop files to upload to <b id="droptarget"></b></div>
 <script src="app.js"></script>

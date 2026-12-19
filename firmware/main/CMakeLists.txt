@@ -6,5 +6,5 @@ idf_component_register(
 # screen text is truncated to the 30-column display on purpose
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-format-truncation)
 
-# No flash reserve any more: CPX owns the flash (partitions.csv), no M5Launcher.
-target_compile_definitions(${COMPONENT_LIB} PRIVATE CPX_RESERVE_KB=0)
+# No flash reserve any more: CardputerIDE owns the flash (partitions.csv), no M5Launcher.
+target_compile_definitions(${COMPONENT_LIB} PRIVATE CIDE_RESERVE_KB=0)

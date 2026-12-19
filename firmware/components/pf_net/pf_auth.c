@@ -2,10 +2,10 @@
  * Web password (P7+). Optional: until one is set on the device (WebUI menu),
  * the web API is open, as before.
  *
- * NVS "cpx"/webpass = "<salt hex>:<sha256(salt + password) hex>"
- * Browser: POST /auth/login (body = password) -> cookie cpx_s (session,
+ * NVS "cide"/webpass = "<salt hex>:<sha256(salt + password) hex>"
+ * Browser: POST /auth/login (body = password) -> cookie cide_s (session,
  * kept in RAM, lost at reboot). CLI tools send the password itself in the
- * X-CPX-Token header.
+ * X-CIDE-Token header.
  *
  *   GET  /auth          {"required":bool,"ok":bool}
  *   POST /auth/login    body: password
@@ -90,7 +90,7 @@ esp_err_t pf_auth_set_password(const char *pw)
         snprintf(rec, sizeof(rec), "%s:%s", salt_hex, h);
     }
     nvs_handle_t nh;
-    esp_err_t err = nvs_open("cpx", NVS_READWRITE, &nh);
+    esp_err_t err = nvs_open("cide", NVS_READWRITE, &nh);
     if (err == ESP_OK) {
         err = rec[0] ? nvs_set_str(nh, "webpass", rec) : nvs_erase_key(nh, "webpass");
         if (err == ESP_ERR_NVS_NOT_FOUND) {
@@ -116,7 +116,7 @@ esp_err_t pf_auth_set_password(const char *pw)
 void pf_auth_init(const char *legacy_token)
 {
     nvs_handle_t nh;
-    if (nvs_open("cpx", NVS_READONLY, &nh) == ESP_OK) {
+    if (nvs_open("cide", NVS_READONLY, &nh) == ESP_OK) {
         size_t len = sizeof(s_rec);
         if (nvs_get_str(nh, "webpass", s_rec, &len) != ESP_OK) {
             s_rec[0] = '\0';
@@ -153,11 +153,11 @@ bool pf_auth_request_ok(httpd_req_t *req)
     }
     char v[48];
     size_t len = sizeof(v);
-    if (httpd_req_get_cookie_val(req, "cpx_s", v, &len) == ESP_OK && session_ok(v)) {
+    if (httpd_req_get_cookie_val(req, "cide_s", v, &len) == ESP_OK && session_ok(v)) {
         return true;
     }
     char pw[65];
-    if (httpd_req_get_hdr_value_str(req, "X-CPX-Token", pw, sizeof(pw)) == ESP_OK && check_password(pw)) {
+    if (httpd_req_get_hdr_value_str(req, "X-CIDE-Token", pw, sizeof(pw)) == ESP_OK && check_password(pw)) {
         return true;
     }
     return false;
@@ -202,7 +202,7 @@ static esp_err_t h_login(httpd_req_t *req)
     s_next_slot = (s_next_slot + 1) % SESSIONS;
     portEXIT_CRITICAL(&s_mux);
     static char cookie[96];   /* must live until the response is sent */
-    snprintf(cookie, sizeof(cookie), "cpx_s=%s; Path=/; HttpOnly; SameSite=Strict", tok);
+    snprintf(cookie, sizeof(cookie), "cide_s=%s; Path=/; HttpOnly; SameSite=Strict", tok);
     httpd_resp_set_hdr(req, "Set-Cookie", cookie);
     return httpd_resp_sendstr(req, "{\"ok\":true}\n");
 }
@@ -211,7 +211,7 @@ static esp_err_t h_logout(httpd_req_t *req)
 {
     char v[48];
     size_t len = sizeof(v);
-    if (httpd_req_get_cookie_val(req, "cpx_s", v, &len) == ESP_OK) {
+    if (httpd_req_get_cookie_val(req, "cide_s", v, &len) == ESP_OK) {
         portENTER_CRITICAL(&s_mux);
         for (int i = 0; i < SESSIONS; i++) {
             if (strcmp(s_sessions[i], v) == 0) {
@@ -220,7 +220,7 @@ static esp_err_t h_logout(httpd_req_t *req)
         }
         portEXIT_CRITICAL(&s_mux);
     }
-    httpd_resp_set_hdr(req, "Set-Cookie", "cpx_s=; Path=/; Max-Age=0");
+    httpd_resp_set_hdr(req, "Set-Cookie", "cide_s=; Path=/; Max-Age=0");
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, "{\"ok\":true}\n");
 }

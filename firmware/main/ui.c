@@ -538,7 +538,7 @@ static void auto_icon(uint16_t *px, const app_ent_t *a)
     }
 }
 
-/* cpx/apps/<name>.icon: "CPXI", u16 w, u16 h (32x32), RGB565 little-endian */
+/* CardputerIDE/apps/<name>.icon: "CIDI", u16 w, u16 h (32x32), RGB565 little-endian */
 static bool load_icon(uint16_t *px, const char *name)
 {
     char path[96];
@@ -548,7 +548,7 @@ static bool load_icon(uint16_t *px, const char *name)
         return false;
     }
     uint8_t hdr[8];
-    bool ok = fread(hdr, 1, 8, f) == 8 && !memcmp(hdr, "CPXI", 4) &&
+    bool ok = fread(hdr, 1, 8, f) == 8 && (!memcmp(hdr, "CIDI", 4) || !memcmp(hdr, "CPXI", 4)) &&
               (hdr[4] | hdr[5] << 8) == G_ICON && (hdr[6] | hdr[7] << 8) == G_ICON &&
               fread(px, 2, G_ICON * G_ICON, f) == G_ICON * G_ICON;
     fclose(f);
@@ -654,7 +654,7 @@ static void grid_detail(const grid_t *g)
             snprintf(d, sizeof(d), "%.18s  %s  %uK", a->name, a->kind, a->kb);
         }
     } else {
-        snprintf(d, sizeof(d), "no apps in cpx/apps");
+        snprintf(d, sizeof(d), "no apps in CardputerIDE/apps");
     }
     pf_ui_text_center(G_DETAIL, &pf_font_s, PF_RGB(200, 204, 214), C_GRID_BG, d);
 }
@@ -742,7 +742,7 @@ static void apps_screen(void)
             snprintf(ttl, sizeof(ttl), "Delete %.16s", g.apps[g.sel].name);
             snprintf(q, sizeof(q), "delete app \"%.16s\"?", g.apps[g.sel].name);
             pf_ui_clear(C_BG);
-            if (confirm(ttl, q, "(its source in cpx/src is kept)")) {
+            if (confirm(ttl, q, "(its source in CardputerIDE/src is kept)")) {
                 bool ok = delete_app(g.apps[g.sel].name);
                 status(ok ? PF_GREEN : PF_RED, ok ? " deleted" : " delete failed");
                 vTaskDelay(pdMS_TO_TICKS(500));
@@ -1128,7 +1128,7 @@ static void fill_wifi(char l[][PF_UI_COLS + 1], int *n)
     snprintf(l[i++], PF_UI_COLS + 1, "saved networks: %d", net.saved_count);
     snprintf(l[i++], PF_UI_COLS + 1, "name:   %.18s.local", net.host);
     snprintf(l[i++], PF_UI_COLS + 1, "hotspot: %s", net.ap_on ? net.ap_ssid : "off");
-    snprintf(l[i++], PF_UI_COLS + 1, "storage: %s", net.nvs_ok ? "NVS (cpx)" : "NOT SAVED");
+    snprintf(l[i++], PF_UI_COLS + 1, "storage: %s", net.nvs_ok ? "NVS (cide)" : "NOT SAVED");
     *n = i;
 }
 
@@ -1332,7 +1332,7 @@ static void fill_about(char l[][PF_UI_COLS + 1], int *n)
     const esp_app_desc_t *app = esp_app_get_description();
     const esp_partition_t *part = esp_ota_get_running_partition();
     int i = 0;
-    snprintf(l[i++], PF_UI_COLS + 1, "CPX platform %s", app->version);
+    snprintf(l[i++], PF_UI_COLS + 1, "CardputerIDE %s", app->version);
     snprintf(l[i++], PF_UI_COLS + 1, "ESP-IDF %s", app->idf_ver);
     snprintf(l[i++], PF_UI_COLS + 1, "part %.8s @0x%06lx %luK", part->label,
              (unsigned long)part->address, (unsigned long)(part->size / 1024));
@@ -1524,7 +1524,7 @@ static void settings_screen(void)
         } else if (pick == 2) {
             char path[64];
             if (pf_app_find("selftest", path, sizeof(path)) == PF_APP_NONE) {
-                const char *l[] = {"selftest app not found", "", "expected cpx/apps/selftest.wasm"};
+                const char *l[] = {"selftest app not found", "", "expected CardputerIDE/apps/selftest.wasm"};
                 message("Settings", l, 3, PF_YELLOW);
             } else {
                 run_app("selftest");
@@ -1695,7 +1695,7 @@ static void home_detail(int sel, char *out, size_t n)
 static void home_title(bool force)
 {
     if (force) {
-        pf_ui_line(ROW_TITLE, PF_ORANGE, C_BAR, " CPX");
+        pf_ui_line(ROW_TITLE, PF_ORANGE, C_BAR, " CardputerIDE");
     }
     s_icons_bg = C_BAR;
     draw_sys_icons(force);
@@ -1785,7 +1785,7 @@ void ui_run(const ui_ctx_t *ctx)
         snprintf(l1, sizeof(l1), "%.30s", pf_reset_reason_str(ctx->crash.reason));
         snprintf(l2, sizeof(l2), "at %.27s", ctx->crash.where[0] ? ctx->crash.where : "?");
         const char *l[] = {"last run crashed:", l1, l2, "", "details: About, serial log"};
-        message("CPX", l, 5, PF_RED);
+        message("CardputerIDE", l, 5, PF_RED);
     }
 
     int sel = 0;

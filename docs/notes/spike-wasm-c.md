@@ -18,7 +18,7 @@
 | 앱 크기 | 12.9KB (printf 포함 libc 링크) |
 | C 문법 | 구조체, 공용체, 비트필드, enum, 함수 포인터, 지정 초기화(중첩 포함), volatile, 64비트 정수, float/double printf, static 테이블 — 모두 정상 |
 | 계산 결과 | Modbus CRC16 `0xCDC5` (정답), 비트 연산·부동소수점 정상 |
-| 기기 함수 연결 | `env.gpio_set_level`, `env.i2c_master_transmit_receive`, `env.vTaskDelay`, `env.cpx_reg_write` 등 **ESP-IDF 이름 그대로 import** 됨 |
+| 기기 함수 연결 | `env.gpio_set_level`, `env.i2c_master_transmit_receive`, `env.vTaskDelay`, `env.cide_reg_write` 등 **ESP-IDF 이름 그대로 import** 됨 |
 | 구조체 전달 | `gpio_config_t`, `i2c_master_bus_config_t`를 포인터로 넘겨 호스트에서 필드 읽기 성공 (wasm32 레이아웃 기준으로 변환 필요) |
 | printf, argv | WASI(`fd_write`, `args_get`)로 처리 → 플랫폼에서 WASI 일부만 구현하면 됨 |
 

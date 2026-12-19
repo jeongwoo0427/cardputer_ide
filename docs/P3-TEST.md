@@ -4,11 +4,11 @@ P3 목표: 브라우저에서 컴파일할 C 앱(WebAssembly)을 카드퓨터가
 
 ## 준비 (SD카드)
 
-`cpx-p3.zip`을 풀어서 `cpx` 폴더를 SD카드 맨 위에 덮어쓴다.
+`cide-p3.zip`을 풀어서 `cide` 폴더를 SD카드 맨 위에 덮어쓴다.
 
 ```
-cpx/
-├─ cpx_platform.bin      # v0.4.0-p3
+CardputerIDE/
+├─ cardputer_ide.bin      # v0.4.0-p3
 ├─ wifi.txt.example
 └─ apps/
    ├─ selftest.wasm      # C → WebAssembly 자가 테스트
@@ -16,11 +16,11 @@ cpx/
    └─ hello.elf          # 네이티브 ELF (P1)
 ```
 
-`cpx/wifi.txt`가 있으면 Wi‑Fi도 연결된다 (없어도 테스트는 된다).
+`CardputerIDE/wifi.txt`가 있으면 Wi‑Fi도 연결된다 (없어도 테스트는 된다).
 
 ## 설치와 확인
 
-1. Launcher로 `cpx/cpx_platform.bin`을 설치한다.
+1. Launcher로 `CardputerIDE/cardputer_ide.bin`을 설치한다.
 2. 부팅 후 상태 화면이 뜨면 두 앱이 자동으로 차례로 실행된다.
 
 기대 결과:

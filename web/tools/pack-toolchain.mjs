@@ -1,6 +1,6 @@
 // Pack the browser compiler into one file:
-//   cc.wasm (xcc's wcc, self-hosted) + libc headers/libs + the CPX SDK headers.
-// Format: "CPXT" u32 count, then per entry: u16 path length, path (utf-8),
+//   cc.wasm (xcc's wcc, self-hosted) + libc headers/libs + the CardputerIDE SDK headers.
+// Format: "CIDT" u32 count, then per entry: u16 path length, path (utf-8),
 // u32 size, bytes. Paths are absolute in the compiler's in-memory filesystem.
 //
 //   node tools/pack-toolchain.mjs <xcc dir> <repo sdk/c/include> <out>
@@ -26,12 +26,12 @@ const walk = (node, prefix) => {
   }
 };
 walk(list, '/');
-// CPX SDK (ESP-IDF shaped headers)
+// CardputerIDE SDK (ESP-IDF shaped headers)
 const walkDir = (dir) => {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
     if (statSync(p).isDirectory()) walkDir(p);
-    else add('/cpx/include/' + relative(sdk, p), p);
+    else add('/cide/include/' + relative(sdk, p), p);
   }
 };
 walkDir(sdk);
@@ -40,7 +40,7 @@ const enc = new TextEncoder();
 let size = 8;
 for (const [p, d] of entries) size += 2 + enc.encode(p).length + 4 + d.length;
 const buf = new Uint8Array(size), dv = new DataView(buf.buffer);
-buf.set(enc.encode('CPXT'), 0);
+buf.set(enc.encode('CIDT'), 0);
 dv.setUint32(4, entries.length, true);
 let o = 8;
 for (const [p, d] of entries) {

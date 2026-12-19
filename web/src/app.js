@@ -1,8 +1,8 @@
-// CPX web IDE (VS Code style).
+// CardputerIDE web IDE (VS Code style).
 // Everything goes through the device's generic API (/fs, /apps, /run, /log,
 // /stop, /info, /auth), so IDE features can grow without new firmware.
-//   sources: /cpx/src/<app>/  (C: *.c *.h, Python: main.py + modules)
-//   builds:  /cpx/apps/<app>.wasm | .py   (one file per app)
+//   sources: /CardputerIDE/src/<app>/  (C: *.c *.h, Python: main.py + modules)
+//   builds:  /CardputerIDE/apps/<app>.wasm | .py   (one file per app)
 import { EditorState, Compartment } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab, toggleComment, deleteTrailingWhitespace, undo } from '@codemirror/commands';
@@ -21,8 +21,8 @@ import { bundlePython } from './pybundle.js';
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const NAME_RE = /^[A-Za-z0-9_-]{1,32}$/;
-const SRC = '/cpx/src', APPS = '/cpx/apps';
-const SETTINGS_PATH = '/cpx/ide/settings.json';
+const SRC = '/CardputerIDE/src', APPS = '/CardputerIDE/apps';
+const SETTINGS_PATH = '/CardputerIDE/ide/settings.json';
 // Read-only paths come from settings.json "readOnly" (platform files by default). They are shown
 // dimmed at the bottom of their folder, and changing them needs one extra confirmation.
 const roList = () => (Array.isArray(settings.readOnly) ? settings.readOnly : DEFAULT_SETTINGS.readOnly)
@@ -34,7 +34,7 @@ const locked = (p) => isSystem(p) || holdsSystem(p);
 // true = go ahead
 async function guardRO(p, what) {
   if (!locked(p)) return true;
-  return confirmDlg('Read-only file', `${p} ${isSystem(p) ? 'is' : 'contains'} a read-only CPX platform file ` +
+  return confirmDlg('Read-only file', `${p} ${isSystem(p) ? 'is' : 'contains'} a read-only CardputerIDE file ` +
     `(listed in ${SETTINGS_PATH.slice(1)} → "readOnly").\n\n${what} it anyway? The Cardputer or this IDE may stop working.`, `${what} anyway`);
 }
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -172,17 +172,17 @@ const vimMode = new Compartment();
 const prefsComp = new Compartment();
 const roComp = new Compartment();
 
-/* ---- IDE settings: SD card cpx/ide/settings.json (cached in localStorage for a fast start) ---- */
+/* ---- IDE settings: SD card CardputerIDE/ide/settings.json (cached in localStorage for a fast start) ---- */
 const DEFAULT_SETTINGS = { vim: false, fontSize: 13.5, tabSize: 4, wordWrap: false,
-  readOnly: ['cpx/www', 'cpx/cpx_platform.bin', 'cpx/apps'], keybindings: {} };
+  readOnly: ['CardputerIDE/www', 'CardputerIDE/apps'], keybindings: {} };
 let settings = { ...DEFAULT_SETTINGS };
-try { Object.assign(settings, JSON.parse(localStorage.getItem('cpx.settings') || '{}')); } catch { /* ignore */ }
-if (localStorage.getItem('cpx.vim') === '1') settings.vim = true;
+try { settings = parseSettings(localStorage.getItem('cide.settings') || '{}'); } catch { /* ignore */ }
+if (localStorage.getItem('cide.vim') === '1') settings.vim = true;
 let useVim = !!settings.vim;
 const settingsText = () => JSON.stringify(settings, null, 2) + '\n';
 let saveTimer = 0;
 function saveSettings() {
-  localStorage.setItem('cpx.settings', JSON.stringify(settings));
+  localStorage.setItem('cide.settings', JSON.stringify(settings));
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
     try {
@@ -195,12 +195,16 @@ function saveSettings() {
 function parseSettings(text) {
   const o = JSON.parse(text);
   if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('settings.json must be a JSON object');
+  // 0.9.2: SD folder cpx/ became CardputerIDE/
+  if (Array.isArray(o.readOnly)) {
+    o.readOnly = o.readOnly.filter((x) => !/cpx_platform\.bin$/.test(x)).map((x) => String(x).replace(/^\/?cpx(\/|$)/, 'CardputerIDE$1'));
+  }
   return { ...DEFAULT_SETTINGS, ...o };
 }
 async function loadSettings() {
   try {
     settings = parseSettings(await fsRead(SETTINGS_PATH));
-    localStorage.setItem('cpx.settings', JSON.stringify(settings));
+    localStorage.setItem('cide.settings', JSON.stringify(settings));
   } catch (e) {
     if (!/404|not found|no such/i.test(e.message)) line(`settings.json: ${e.message} (using defaults)`, 'warn');
     else saveSettings();                       // first run: create the file
@@ -255,8 +259,8 @@ function extensions(lang, ro = false) {
       if (u.docChanged) {
         const dirty = u.state.doc.toString() !== t.saved;
         if (dirty !== t.dirty) { t.dirty = dirty; renderTabs(); }
-        if (dirty) localStorage.setItem('cpx.draft:' + t.path, u.state.doc.toString());
-        else localStorage.removeItem('cpx.draft:' + t.path);
+        if (dirty) localStorage.setItem('cide.draft:' + t.path, u.state.doc.toString());
+        else localStorage.removeItem('cide.draft:' + t.path);
       }
       if (u.selectionSet || u.docChanged) updatePos(u.state);
     }),
@@ -302,7 +306,7 @@ function renderTabs() {
   $('viewer').hidden = !t || t.kind === 'text';
   $('sb-lang').textContent = t && t.lang ? LANG_NAME[t.lang] || '' : '';
   if (!t || t.kind !== 'text') $('sb-pos').textContent = '';
-  document.title = t ? `${t.dirty ? '● ' : ''}${t.kind === 'settings' ? 'Settings' : baseName(t.path)} — CPX` : 'CPX';
+  document.title = t ? `${t.dirty ? '● ' : ''}${t.kind === 'settings' ? 'Settings' : baseName(t.path)} — CardputerIDE` : 'CardputerIDE';
 }
 
 function switchTab(i) {
@@ -347,12 +351,12 @@ async function openFile(path, { line: goLine } = {}) {
   const ro = isSystem(path);
   const t = { path, kind, lang, size, ro, saved: text, dirty: false, diags: problems.filter((d) => d.path === path) };
   if (kind === 'text') {
-    const draft = localStorage.getItem('cpx.draft:' + path);
+    const draft = localStorage.getItem('cide.draft:' + path);
     let doc = text;
     if (draft !== null && draft !== text &&
         await modal({ title: 'Unsaved changes', body: `${name} has unsaved changes from an earlier session. Restore them?`, ok: 'Restore' })) {
       doc = draft;
-    } else localStorage.removeItem('cpx.draft:' + path);
+    } else localStorage.removeItem('cide.draft:' + path);
     t.state = EditorState.create({ doc, extensions: extensions(lang, ro) });
     t.dirty = doc !== text;
   }
@@ -380,7 +384,7 @@ function showViewer(t) {
     api(fsUrl(t.path)).then((r) => r.blob()).then((b) => { img.src = URL.createObjectURL(b); });
     v.append(img);
   } else {
-    v.append(el('p', null, t.ro ? 'CPX platform file — read-only in the IDE.' : 'This file is not shown in the editor (binary or too large).'));
+    v.append(el('p', null, t.ro ? 'CardputerIDE file — read-only in the IDE.' : 'This file is not shown in the editor (binary or too large).'));
   }
   const dl = el('button', null, 'Download');
   dl.onclick = () => download(t.path);
@@ -400,7 +404,7 @@ async function closeTab(t) {
   if (!t) return;
   if (t.dirty) {
     const r = await modal({ title: 'Unsaved changes', body: `Save changes to ${baseName(t.path)}?`, ok: 'Save' });
-    if (r) { if (!(await saveTab(t))) return; } else localStorage.removeItem('cpx.draft:' + t.path);
+    if (r) { if (!(await saveTab(t))) return; } else localStorage.removeItem('cide.draft:' + t.path);
   }
   const i = tabs.indexOf(t);
   if (i < 0) return;
@@ -419,10 +423,10 @@ async function saveTab(t) {
   }
   try {
     await fsWrite(t.path, text);
-    if (t.path === SETTINGS_PATH) { settings = parseSettings(text); localStorage.setItem('cpx.settings', JSON.stringify(settings)); applySettings(); }
+    if (t.path === SETTINGS_PATH) { settings = parseSettings(text); localStorage.setItem('cide.settings', JSON.stringify(settings)); applySettings(); }
     t.saved = text;
     t.dirty = false;
-    localStorage.removeItem('cpx.draft:' + t.path);
+    localStorage.removeItem('cide.draft:' + t.path);
     renderTabs();
     setRun(`saved ${baseName(t.path)}`);
     refreshDir(parentOf(t.path));
@@ -435,7 +439,7 @@ async function saveAll(prefix = '') {
 }
 function setVim(on) {
   settings.vim = !!on;
-  localStorage.removeItem('cpx.vim');
+  localStorage.removeItem('cide.vim');
   applySettings();
   saveSettings();
 }
@@ -666,7 +670,7 @@ async function uploadFiles(dir, files) {
   if (n) n.open = true;
   for (const d of new Set(files.map(({ rel }) => parentOf(join(dir, rel))))) if (nodes.get(d) && d !== dir) await loadDir(d);
   renderTree();
-  if (dir.startsWith('/cpx')) await loadApps();
+  if (dir.startsWith('/CardputerIDE')) await loadApps();
 }
 async function entriesToFiles(items) {
   const out = [];
@@ -757,14 +761,14 @@ function selectedDir() {
 /* ================= apps ================= */
 
 let apps = [];            // [{name, lang}]
-let currentApp = localStorage.getItem('cpx.app') || '';
+let currentApp = localStorage.getItem('cide.app') || '';
 const appOfPath = (p) => (p.startsWith(SRC + '/') ? p.slice(SRC.length + 1).split('/')[0] || null : null);
 
 async function loadApps() {
   if (!nodes.get('/').children) await loadDir('/');
-  if (!nodes.get('/cpx')) { try { await fsMkdir('/cpx'); } catch { /* no SD */ } await loadDir('/'); }
-  if (!nodes.get('/cpx').children) await loadDir('/cpx');
-  if (!nodes.get(SRC)) { try { await fsMkdir(SRC); } catch { /* no SD */ } await loadDir('/cpx'); }
+  if (!nodes.get('/CardputerIDE')) { try { await fsMkdir('/CardputerIDE'); } catch { /* no SD */ } await loadDir('/'); }
+  if (!nodes.get('/CardputerIDE').children) await loadDir('/CardputerIDE');
+  if (!nodes.get(SRC)) { try { await fsMkdir(SRC); } catch { /* no SD */ } await loadDir('/CardputerIDE'); }
   await loadDir(SRC);
   const list = [];
   for (const p of nodes.get(SRC).children || []) {
@@ -822,7 +826,7 @@ function renderApps() {
 function setApp(name) {
   if (!name || name === currentApp) return;
   currentApp = name;
-  localStorage.setItem('cpx.app', name);
+  localStorage.setItem('cide.app', name);
   renderApps();
 }
 $('appsel').onchange = (e) => { if (e.target.value === '__new') { e.target.value = currentApp; newApp(); } else setApp(e.target.value); };
@@ -844,7 +848,7 @@ async function newApp() {
   try {
     await fsWrite(file, T[tpl.value] || T.hello);
     currentApp = name;
-    localStorage.setItem('cpx.app', name);
+    localStorage.setItem('cide.app', name);
     await loadApps();
     await openFile(file);
     line(`created ${name} (${py ? 'Python' : 'C'}, ${tpl.value})`, 'dim');
@@ -852,7 +856,7 @@ async function newApp() {
 }
 
 async function deleteApp(name) {
-  if (!(await confirmDlg('Delete App', `Delete the app "${name}"?\n\nThis removes its sources (cpx/src/${name}) and its build (cpx/apps/${name}.*). This cannot be undone.`))) return;
+  if (!(await confirmDlg('Delete App', `Delete the app "${name}"?\n\nThis removes its sources (CardputerIDE/src/${name}) and its build (CardputerIDE/apps/${name}.*). This cannot be undone.`))) return;
   const src = `${SRC}/${name}`;
   for (const t of [...tabs]) if (t.path.startsWith(src + '/')) { t.dirty = false; await closeTab(t); }
   try { await fsDelete(src, true); } catch (e) { line(e.message, 'err'); }
@@ -928,7 +932,7 @@ function syncTab(t, text) {
 }
 
 // -> {type, body} or null
-// src/<app>/icon.png -> cpx/apps/<app>.icon: "CPXI", u16 w, u16 h, then w*h RGB565 (LE).
+// src/<app>/icon.png -> CardputerIDE/apps/<app>.icon: "CIDI", u16 w, u16 h, then w*h RGB565 (LE).
 // Transparent pixels become 0xF81F (the key colour the Cardputer skips).
 const ICON = 32;
 async function buildIcon(app) {
@@ -946,7 +950,7 @@ async function buildIcon(app) {
     g.drawImage(bmp, (ICON - w) >> 1, (ICON - h) >> 1, w, h);
     const px = g.getImageData(0, 0, ICON, ICON).data;
     const out = new DataView(new ArrayBuffer(8 + ICON * ICON * 2));
-    [67, 80, 88, 73].forEach((b, i) => out.setUint8(i, b));
+    [67, 73, 68, 73].forEach((b, i) => out.setUint8(i, b));
     out.setUint16(4, ICON, true); out.setUint16(6, ICON, true);
     for (let i = 0; i < ICON * ICON; i++) {
       const [r, gg, b, a] = px.subarray(i * 4, i * 4 + 4);
@@ -958,7 +962,7 @@ async function buildIcon(app) {
     line(`icon: ${baseName(png)} → ${dst.slice(1)}`, 'dim');
   } catch (e) { line(`icon: ${e.message}`, 'warn'); }
 }
-// Put a build into cpx/apps (the firmware removes the app's other kinds).
+// Put a build into CardputerIDE/apps (the firmware removes the app's other kinds).
 async function install(app, type, body) {
   setRun('installing…');
   await buildIcon(app);
@@ -1026,7 +1030,7 @@ function tracebackProblems(text, app) {
   return [{ path: `${SRC}/${app}/${last.file}`, line: last.line, severity: 'error', message: msg || 'error' }];
 }
 
-// Build & run (default), or run the build already in cpx/apps (rebuild = false).
+// Build & run (default), or run the build already in CardputerIDE/apps (rebuild = false).
 async function run({ rebuild = true } = {}) {
   if (busy || follow) return;
   const app = apps.find((a) => a.name === currentApp);
@@ -1171,7 +1175,7 @@ async function checkUpdates() {
     } else if (u.state !== 'error') { line('reload the page to use the new IDE', 'ok'); setRun('IDE updated — reload', 'ok'); }
   } catch (e) { line(e.message, 'err'); setRun('update failed', 'err'); }
 }
-// Firmware update over the air: POST /ota with a cpx_platform.bin
+// Firmware update over the air: POST /ota with a cardputer_ide.bin
 function updateFirmware() {
   const inp = el('input');
   inp.type = 'file'; inp.accept = '.bin';
@@ -1235,7 +1239,7 @@ let recording = null;      // {id, parts: [], replace}
 let kbFilter = '';
 function openSettings(section) {
   let i = tabs.findIndex((t) => t.kind === 'settings');
-  if (i < 0) { tabs.push({ path: 'cpx://settings', kind: 'settings', dirty: false }); i = tabs.length - 1; }
+  if (i < 0) { tabs.push({ path: 'cide://settings', kind: 'settings', dirty: false }); i = tabs.length - 1; }
   switchTab(i);
   if (section === 'keys') setTimeout(() => { const f = $('kb-filter'); if (f) { f.scrollIntoView(); f.focus(); } }, 0);
 }
@@ -1402,7 +1406,7 @@ async function revertFile() {
   const t = textTab();
   if (!t) return;
   syncTab(Object.assign(t, { dirty: false }), await fsRead(t.path));
-  localStorage.removeItem('cpx.draft:' + t.path);
+  localStorage.removeItem('cide.draft:' + t.path);
   renderTabs();
 }
 function cycleApp(d) {
@@ -1517,7 +1521,7 @@ const COMMANDS = [
   // build & run
   C('app.run', 'Run: Build & Run App', () => run(), ['mod+enter', 'f5']),
   C('app.runOnly', 'Run: Run Without Building', () => run({ rebuild: false }), ['mod+shift+enter', 'ctrl+f5']),
-  C('app.build', 'Run: Build App (to cpx/apps)', () => build(), ['mod+b']),
+  C('app.build', 'Run: Build App (to CardputerIDE/apps)', () => build(), ['mod+b']),
   C('app.stop', 'Run: Stop App', () => stop(), ['shift+f5', 'mod+.']),
   C('app.restart', 'Run: Restart App', () => restart(), ['mod+shift+f5']),
   C('app.new', 'App: New App…', () => newApp(), ['mod+alt+n']),
@@ -1651,10 +1655,10 @@ Vim.defineEx('stop', 'sto', () => stop());
 Vim.defineEx('format', 'form', () => formatDocument());
 Vim.defineEx('tabnext', 'tabn', () => cycleTab(1));
 Vim.defineEx('tabprevious', 'tabp', () => cycleTab(-1));
-Vim.defineAction('cpxNextTab', () => cycleTab(1));
-Vim.defineAction('cpxPrevTab', () => cycleTab(-1));
-Vim.mapCommand('gt', 'action', 'cpxNextTab', {}, { context: 'normal' });
-Vim.mapCommand('gT', 'action', 'cpxPrevTab', {}, { context: 'normal' });
+Vim.defineAction('cideNextTab', () => cycleTab(1));
+Vim.defineAction('cidePrevTab', () => cycleTab(-1));
+Vim.mapCommand('gt', 'action', 'cideNextTab', {}, { context: 'normal' });
+Vim.mapCommand('gT', 'action', 'cidePrevTab', {}, { context: 'normal' });
 
 let palItems = [], palSel = 0, palFiles = [];
 const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -1745,8 +1749,8 @@ for (const a of document.querySelectorAll('#welcome a[data-cmd]')) {
   setInterval(pollDevice, 4000);
   try {
     await loadDir('/');
-    const cpx = nodes.get('/cpx');
-    if (cpx) cpx.open = true;
+    const root = nodes.get('/CardputerIDE');
+    if (root) root.open = true;
     await loadApps();
     const src = nodes.get(SRC);
     if (src) src.open = true;

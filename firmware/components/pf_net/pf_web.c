@@ -1,7 +1,7 @@
 /*
  * Browser side of the network settings, and the captive portal.
  *
- *   GET  /               web IDE if installed (cpx/www), else the setup page
+ *   GET  /               web IDE if installed (CardputerIDE/www), else the setup page
  *   GET  /wifi           setup page (status, saved networks, scan + join)
  *   GET  /wifi/status    JSON status
  *   GET  /wifi/scan      JSON list of networks in range (takes a few seconds)
@@ -9,7 +9,7 @@
  *   POST /wifi/forget    form body ssid=
  *
  * Any other URL that arrives over the hotspot is redirected to "/", which
- * is what makes phones open the page by themselves after joining CPX-xxxx.
+ * is what makes phones open the page by themselves after joining CardputerIDE-xxxx.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,7 +25,7 @@ static const char *TAG = "pf_web";
 static const char PAGE[] =
 "<!doctype html><html><head><meta charset=utf-8>"
 "<meta name=viewport content='width=device-width,initial-scale=1'>"
-"<title>CPX Wi-Fi</title><style>"
+"<title>CardputerIDE Wi-Fi</title><style>"
 "body{font:15px system-ui,sans-serif;margin:0;background:#111;color:#eee}"
 "main{max-width:520px;margin:auto;padding:16px}h1{font-size:20px;color:#e87518;margin:4px 0 12px}"
 "h2{font-size:15px;color:#aaa;margin:20px 0 6px}.card{background:#1d1d1d;border-radius:8px;padding:10px 12px}"
@@ -35,7 +35,7 @@ static const char PAGE[] =
 "button.ghost{background:#333;color:#ddd}input{width:100%;box-sizing:border-box;padding:9px;margin:6px 0;"
 "background:#000;color:#eee;border:1px solid #444;border-radius:6px;font-size:15px}"
 ".ok{color:#4c4}.bad{color:#f55}#form{display:none}"
-"</style></head><body><main><h1>CPX Wi-Fi</h1>"
+"</style></head><body><main><h1>CardputerIDE Wi-Fi</h1>"
 "<div class=card id=st>...</div>"
 "<h2>Saved networks</h2><div class=card id=saved></div>"
 "<h2>Join a network <button class=ghost onclick=scan() id=sb>Scan</button></h2>"

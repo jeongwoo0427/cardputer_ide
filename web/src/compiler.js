@@ -1,11 +1,11 @@
-// C -> WebAssembly for CPX apps, using xcc's compiler running on runWasi().
+// C -> WebAssembly for CardputerIDE apps, using xcc's compiler running on runWasi().
 import { MemFS, runWasi } from './wasi.js';
 
 // Functions the device provides to apps (firmware/components/pf_wasm/pf_wasm.c).
 // Anything else the app calls is reported as an error before upload.
 export const DEVICE_IMPORTS = {
   env: ['gpio_config', 'gpio_set_level', 'gpio_get_level', 'vTaskDelay', 'xTaskGetTickCount',
-    'esp_timer_get_time', 'cpx_reg_read', 'cpx_reg_write', 'cpx_abort_on_error'],
+    'esp_timer_get_time', 'cide_reg_read', 'cide_reg_write', 'cide_abort_on_error'],
   wasi_snapshot_preview1: ['fd_write', 'fd_read', 'fd_seek', 'fd_close', 'fd_filestat_get',
     'fd_prestat_get', 'args_sizes_get', 'args_get', 'environ_sizes_get', 'environ_get',
     'clock_time_get', 'random_get', 'proc_exit'],
@@ -14,7 +14,7 @@ export const DEVICE_IMPORTS = {
 export function unpackToolchain(bytes) {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const dec = new TextDecoder();
-  if (dec.decode(bytes.subarray(0, 4)) !== 'CPXT') throw new Error('bad toolchain file');
+  if (dec.decode(bytes.subarray(0, 4)) !== 'CIDT') throw new Error('bad toolchain file');
   const n = dv.getUint32(4, true);
   const files = new Map();
   let o = 8;
@@ -88,7 +88,7 @@ export class Compiler {
       return { ok: false, diagnostics: [{ file: '', line: 0, severity: 'error', message: 'no .c files in this app' }], log: '', ms: 0 };
     }
     const out = `/out/${app}.wasm`;
-    const args = ['cc', '-I', '/cpx/include', '-I', dir, '-Wl,--allow-undefined', '-o', out, ...cfiles.sort()];
+    const args = ['cc', '-I', '/cide/include', '-I', dir, '-Wl,--allow-undefined', '-o', out, ...cfiles.sort()];
     const r = await runWasi(this.module, { args, fs });
     const log = (r.stdout + r.stderr).trim();
     const diagnostics = parseDiagnostics(log, map);

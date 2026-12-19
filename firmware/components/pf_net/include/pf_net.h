@@ -10,7 +10,7 @@ extern "C" {
 #endif
 
 /* Old SD-card settings file. Read once at boot and imported into NVS. */
-#define PF_NET_CONFIG_PATH "/sdcard/cpx/wifi.txt"
+#define PF_NET_CONFIG_PATH "/sdcard/CardputerIDE/wifi.txt"
 
 #define PF_NET_MAX_SAVED   5
 #define PF_NET_AP_IP       "192.168.4.1"
@@ -38,7 +38,7 @@ typedef struct {
     char ap_pass[17];
     int  ap_clients;
 
-    bool nvs_ok;           /* settings are persisted (NVS "cpx" namespace) */
+    bool nvs_ok;           /* settings are persisted (NVS "cide" namespace) */
     int  saved_count;
 
     uint32_t join_done_id; /* last finished pf_net_join() request */
@@ -53,7 +53,7 @@ typedef struct {
 } pf_net_ap_t;
 
 /**
- * Bring up Wi-Fi: load settings from NVS (namespace "cpx" only; the NVS
+ * Bring up Wi-Fi: load settings from NVS (namespace "cide" only; the NVS
  * partition is shared with M5Launcher and is never erased), import the old
  * SD wifi.txt once, then auto-connect to the strongest saved network in a
  * background task. HTTP API + mDNS start as soon as there is an interface.
@@ -81,12 +81,12 @@ bool pf_net_is_saved(const char *ssid);
 /** Serve the HTTP API and mDNS on an extra interface too (e.g. USB network). */
 void pf_net_add_interface(esp_netif_t *nif);
 
-/** Turn the own hotspot (CPX-xxxx) on/off now. */
+/** Turn the own hotspot (CardputerIDE-xxxx) on/off now. */
 esp_err_t pf_net_hotspot(bool on);
 /** Setting: start the hotspot automatically when no saved network connects. */
 esp_err_t pf_net_set_ap_auto(bool on);
 
-/** Web password: required once set (NVS "cpx"/webpass, salted SHA-256). */
+/** Web password: required once set (NVS "cide"/webpass, salted SHA-256). */
 bool pf_auth_required(void);
 /** Set (pw) or remove (NULL / "") the web password; signs out all sessions. */
 esp_err_t pf_auth_set_password(const char *pw);

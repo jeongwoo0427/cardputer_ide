@@ -1,4 +1,4 @@
-// Build the web IDE into web/dist (what goes to the SD card as cpx/www).
+// Build the web IDE into web/dist (what goes to the SD card as CardputerIDE/www).
 //   node build.mjs [xcc dir]       (xcc dir: default ~/xcc, needs cc.wasm)
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';

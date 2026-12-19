@@ -19,7 +19,7 @@
 #include "pf_usb.h"
 
 static const char *TAG = "pf_usb";
-#define NVS_NS "cpx"
+#define NVS_NS "cide"
 
 static pf_usb_mode_t s_mode, s_saved;
 static esp_netif_t *s_netif;
@@ -61,7 +61,7 @@ static const uint8_t s_cfg_desc[] = {
 };
 static char s_serial[13], s_mac_str[13];
 static const char *s_strings[STR_COUNT] = {
-    (const char[]){0x09, 0x04}, "M5Stack", "Cardputer CPX", s_serial, "CPX network", s_mac_str,
+    (const char[]){0x09, 0x04}, "M5Stack", "CardputerIDE", s_serial, "CardputerIDE network", s_mac_str,
 };
 
 /* host-side MAC (TinyUSB's RNDIS code also wants this symbol) */

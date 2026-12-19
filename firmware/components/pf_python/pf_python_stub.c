@@ -1,4 +1,4 @@
-/* Build without MicroPython (idf.py -DCPX_NO_PYTHON=1): .py apps are refused. */
+/* Build without MicroPython (idf.py -DCIDE_NO_PYTHON=1): .py apps are refused. */
 #include <errno.h>
 #include <string.h>
 #include "pf_python.h"

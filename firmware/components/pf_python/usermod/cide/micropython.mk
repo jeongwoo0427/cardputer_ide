@@ -1,0 +1,2 @@
+CIDE_MOD_DIR := $(USERMOD_DIR)
+SRC_USERMOD_C += $(CIDE_MOD_DIR)/modcide.c

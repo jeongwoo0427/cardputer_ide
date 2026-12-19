@@ -1,5 +1,5 @@
 /*
- * Hardware calls for the Python modules. Plain C types only: modcpx.c is
+ * Hardware calls for the Python modules. Plain C types only: modcide.c is
  * also preprocessed on the build host (MicroPython's qstr scan), where
  * ESP-IDF headers do not exist.
  */

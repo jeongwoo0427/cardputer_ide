@@ -15,7 +15,7 @@ esp_err_t pf_http_start(void);
  * Started with the hotspot; idempotent. */
 void pf_dns_start(void);
 
-/* Web password check (session cookie or X-CPX-Token). Sends 401 itself. */
+/* Web password check (session cookie or X-CIDE-Token). Sends 401 itself. */
 bool pf_http_authorized(httpd_req_t *req);
 
 /* Setup page, /wifi endpoints and the captive-portal redirect. */

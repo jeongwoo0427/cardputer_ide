@@ -1,5 +1,5 @@
 /*
- * MicroPython configuration for CPX Python apps (embed port).
+ * MicroPython configuration for CardputerIDE Python apps (embed port).
  * Small on purpose: the platform has ~150 KB of RAM left with Wi-Fi on,
  * and the image must fit the partition M5Launcher gives it.
  */
@@ -46,7 +46,7 @@ void pf_python_vm_hook(void);
 #define mp_hal_set_interrupt_char(c) ((void)(c))
 #define MICROPY_HW_BOARD_NAME               "Cardputer ADV"
 #define MICROPY_HW_MCU_NAME                 "ESP32-S3"
-#define MICROPY_PY_SYS_PLATFORM             "cpx"
+#define MICROPY_PY_SYS_PLATFORM             "cardputer"
 #define MICROPY_PY_IO                       (0)   /* no open(): no files from apps (yet) */
 /* nlrxtensa.c's "j nlr_push_tail" cannot reach across -ffunction-sections
  * in a large image; setjmp/longjmp (ESP-IDF wraps longjmp for Xtensa

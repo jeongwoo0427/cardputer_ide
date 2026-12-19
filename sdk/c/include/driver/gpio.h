@@ -1,4 +1,4 @@
-/* CPX SDK — subset of ESP-IDF driver/gpio.h (same names, values, signatures) */
+/* CardputerIDE SDK — subset of ESP-IDF driver/gpio.h (same names, values, signatures) */
 #pragma once
 #include <stdint.h>
 #include "esp_err.h"

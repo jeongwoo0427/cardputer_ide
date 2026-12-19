@@ -1,5 +1,5 @@
 /*
- * Python modules for CPX apps, same scope and names as the C API:
+ * Python modules for CardputerIDE apps, same scope and names as the C API:
  *   gpio.config(pin, mode, pull_up=False, pull_down=False)
  *   gpio.set_level(pin, level)   gpio.get_level(pin)
  *   gpio.MODE_DISABLE / MODE_INPUT / MODE_OUTPUT / MODE_OUTPUT_OD /
@@ -77,11 +77,11 @@ static const mp_rom_map_elem_t gpio_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_MODE_INPUT_OUTPUT_OD), MP_ROM_INT(7)},
 };
 static MP_DEFINE_CONST_DICT(gpio_globals, gpio_globals_table);
-const mp_obj_module_t cpx_gpio_module = {
+const mp_obj_module_t cide_gpio_module = {
     .base = {&mp_type_module},
     .globals = (mp_obj_dict_t *)&gpio_globals,
 };
-MP_REGISTER_MODULE(MP_QSTR_gpio, cpx_gpio_module);
+MP_REGISTER_MODULE(MP_QSTR_gpio, cide_gpio_module);
 
 /* ---------------- time ---------------- */
 
@@ -158,11 +158,11 @@ static const mp_rom_map_elem_t time_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_ticks_diff), MP_ROM_PTR(&time_ticks_diff_obj)},
 };
 static MP_DEFINE_CONST_DICT(time_globals, time_globals_table);
-const mp_obj_module_t cpx_time_module = {
+const mp_obj_module_t cide_time_module = {
     .base = {&mp_type_module},
     .globals = (mp_obj_dict_t *)&time_globals,
 };
-MP_REGISTER_MODULE(MP_QSTR_time, cpx_time_module);
+MP_REGISTER_MODULE(MP_QSTR_time, cide_time_module);
 
 /* ---------------- reg ---------------- */
 
@@ -195,8 +195,8 @@ static const mp_rom_map_elem_t reg_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_write), MP_ROM_PTR(&reg_write_obj)},
 };
 static MP_DEFINE_CONST_DICT(reg_globals, reg_globals_table);
-const mp_obj_module_t cpx_reg_module = {
+const mp_obj_module_t cide_reg_module = {
     .base = {&mp_type_module},
     .globals = (mp_obj_dict_t *)&reg_globals,
 };
-MP_REGISTER_MODULE(MP_QSTR_reg, cpx_reg_module);
+MP_REGISTER_MODULE(MP_QSTR_reg, cide_reg_module);

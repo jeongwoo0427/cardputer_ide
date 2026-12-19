@@ -320,7 +320,7 @@ static esp_err_t do_fw(void)
 {
     set_state(PF_UPD_DOWNLOADING, "downloading firmware...");
     esp_http_client_config_t http = {
-        .url = PF_UPDATE_BASE_URL "/cpx_platform.bin",
+        .url = PF_UPDATE_BASE_URL "/cardputer_ide.bin",
         .crt_bundle_attach = esp_crt_bundle_attach,
         .timeout_ms = 20000,
         .buffer_size = 2048,
@@ -338,7 +338,7 @@ static esp_err_t do_fw(void)
         }
     }
     int total = s_fw_size;
-    set_progress("cpx_platform.bin", 0, total);
+    set_progress("cardputer_ide.bin", 0, total);
     while (err == ESP_OK) {
         err = esp_https_ota_perform(h);
         if (err != ESP_ERR_HTTPS_OTA_IN_PROGRESS) {
@@ -408,8 +408,8 @@ static void on_ip(void *arg, esp_event_base_t base, int32_t id, void *data)
 
 esp_err_t pf_update_start(void)
 {
-    static const char *const dirs[] = {"/sdcard/cpx", "/sdcard/cpx/src", "/sdcard/cpx/apps",
-                                       "/sdcard/cpx/ide", PF_WWW_DIR};
+    static const char *const dirs[] = {"/sdcard/CardputerIDE", "/sdcard/CardputerIDE/src", "/sdcard/CardputerIDE/apps",
+                                       "/sdcard/CardputerIDE/ide", PF_WWW_DIR};
     for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
         mkdir(dirs[i], 0775);
     }

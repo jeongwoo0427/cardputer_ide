@@ -1,4 +1,4 @@
-/* CPX SDK — register access with the same names as ESP-IDF soc/soc.h.
+/* CardputerIDE SDK — register access with the same names as ESP-IDF soc/soc.h.
  *
  * In WebAssembly apps a pointer can't reach real hardware (the app lives in
  * a sandbox), so REG_READ/REG_WRITE ask the platform to do the access. Only
@@ -7,14 +7,14 @@
 #pragma once
 #include <stdint.h>
 
-uint32_t cpx_reg_read(uint32_t addr);
-void     cpx_reg_write(uint32_t addr, uint32_t val);
+uint32_t cide_reg_read(uint32_t addr);
+void     cide_reg_write(uint32_t addr, uint32_t val);
 
 #ifndef BIT
 #define BIT(n) (1UL << (n))
 #endif
-#define REG_READ(_r)              cpx_reg_read((uint32_t)(_r))
-#define REG_WRITE(_r, _v)         cpx_reg_write((uint32_t)(_r), (uint32_t)(_v))
+#define REG_READ(_r)              cide_reg_read((uint32_t)(_r))
+#define REG_WRITE(_r, _v)         cide_reg_write((uint32_t)(_r), (uint32_t)(_v))
 #define REG_SET_BIT(_r, _b)       REG_WRITE((_r), REG_READ(_r) | (_b))
 #define REG_CLR_BIT(_r, _b)       REG_WRITE((_r), REG_READ(_r) & ~(_b))
 #define REG_GET_BIT(_r, _b)       (REG_READ(_r) & (_b))

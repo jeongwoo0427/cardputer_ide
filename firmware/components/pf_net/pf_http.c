@@ -1,5 +1,5 @@
 /*
- * HTTP API used by the Mac-side `cpx` tool.
+ * HTTP API used by the Mac-side `cide` tool.
  *
  *   GET  /info            platform + runner status (JSON)
  *   GET  /apps            ELF apps on the SD card (JSON)
@@ -43,7 +43,7 @@ static const char *TAG = "pf_http";
 /* ---- helpers ---- */
 
 /* Web password (pf_auth.c): session cookie, or the password itself in the
- * X-CPX-Token header (cpx tool). Sends 401 itself. */
+ * X-CIDE-Token header (cide tool). Sends 401 itself. */
 bool pf_http_authorized(httpd_req_t *req)
 {
     if (pf_auth_request_ok(req)) {
@@ -86,7 +86,7 @@ static const char *state_str(pf_run_state_t s)
 
 static void ensure_app_dir(void)
 {
-    mkdir("/sdcard/cpx", 0775);
+    mkdir("/sdcard/CardputerIDE", 0775);
     mkdir(PF_APP_DIR, 0775);
 }
 
@@ -327,7 +327,7 @@ static esp_err_t h_reboot(httpd_req_t *req)
                   httpd_query_key_value(q, "usb", v, sizeof(v)) == ESP_OK && strcmp(v, "serial") == 0;
     if (serial) {                       /* one boot with the USB port as serial (esptool) */
         nvs_handle_t h;
-        if (nvs_open("cpx", NVS_READWRITE, &h) == ESP_OK) {
+        if (nvs_open("cide", NVS_READWRITE, &h) == ESP_OK) {
             nvs_set_i8(h, "usb_once", 1);
             nvs_commit(h);
             nvs_close(h);
@@ -341,7 +341,7 @@ static esp_err_t h_reboot(httpd_req_t *req)
 }
 
 /*
- * POST /ota[?reboot=0]   body = cpx_platform.bin
+ * POST /ota[?reboot=0]   body = cardputer_ide.bin
  * Writes the other app slot, checks it, makes it the boot slot and restarts.
  * The new image must run 20 s to be kept (main.c), else the bootloader rolls back.
  */
@@ -393,7 +393,7 @@ static esp_err_t h_ota(httpd_req_t *req)
     esp_app_desc_t desc = {0};
     if (err == ESP_OK && (esp_ota_get_partition_description(dst, &desc) != ESP_OK ||
                           strcmp(desc.project_name, esp_app_get_description()->project_name) != 0)) {
-        err = ESP_ERR_INVALID_VERSION;          /* not a CPX image */
+        err = ESP_ERR_INVALID_VERSION;          /* not a CardputerIDE image */
     }
     if (err == ESP_OK) {
         err = esp_ota_set_boot_partition(dst);
@@ -403,7 +403,7 @@ static esp_err_t h_ota(httpd_req_t *req)
         httpd_resp_set_status(req, "400 Bad Request");
         char msg[96];
         snprintf(msg, sizeof(msg), "update failed: %s%s\n", esp_err_to_name(err),
-                 err == ESP_ERR_INVALID_VERSION ? " (not a cpx_platform image)" : "");
+                 err == ESP_ERR_INVALID_VERSION ? " (not a cardputer_ide image)" : "");
         return httpd_resp_sendstr(req, msg);
     }
     char q[32], v[8];

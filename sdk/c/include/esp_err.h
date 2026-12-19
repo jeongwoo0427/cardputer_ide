@@ -1,4 +1,4 @@
-/* CPX SDK — same names and values as ESP-IDF esp_err.h */
+/* CardputerIDE SDK — same names and values as ESP-IDF esp_err.h */
 #pragma once
 #include <stdint.h>
 
@@ -15,11 +15,11 @@ typedef int esp_err_t;
 #define ESP_ERR_TIMEOUT         0x107
 
 /* Platform prints the error like ESP-IDF and stops the app. */
-void cpx_abort_on_error(esp_err_t err, const char *file, int line, const char *expr);
+void cide_abort_on_error(esp_err_t err, const char *file, int line, const char *expr);
 
 #define ESP_ERROR_CHECK(x) do {                                         \
         esp_err_t err_rc_ = (x);                                        \
         if (err_rc_ != ESP_OK) {                                        \
-            cpx_abort_on_error(err_rc_, __FILE__, __LINE__, #x);        \
+            cide_abort_on_error(err_rc_, __FILE__, __LINE__, #x);        \
         }                                                               \
     } while (0)

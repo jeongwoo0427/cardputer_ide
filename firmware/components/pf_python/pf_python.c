@@ -6,12 +6,12 @@
  * Errors print a normal traceback ("File "main.py", line N") to the log,
  * which the web IDE uses to mark the line. Stop = KeyboardInterrupt.
  *
- * An app is one file in cpx/apps. The IDE's build step bundles main.py and
+ * An app is one file in CardputerIDE/apps. The IDE's build step bundles main.py and
  * the local modules it imports into it:
- *     #@cpx-bundle 1
- *     #@cpx-module main.py
+ *     #@cide-bundle 1
+ *     #@cide-module main.py
  *     ...
- *     #@cpx-module util.py
+ *     #@cide-module util.py
  *     ...
  * "import util" then loads that part (mp_import_stat / mp_lexer_new_from_file
  * below), so tracebacks name the original file and line. A plain .py file
@@ -108,13 +108,24 @@ void pf_python_request_stop(void)
 
 /* ---- bundle ---- */
 
+/* "#@cide-<word>" (or the pre-0.9.2 "#@cpx-<word>") at p: length of the marker, 0 if none */
+static size_t marker(const char *p, size_t n, const char *word)
+{
+    static const char *const pre[] = {"#@cide-", "#@cpx-"};
+    for (int i = 0; i < 2; i++) {
+        size_t a = strlen(pre[i]), b = strlen(word);
+        if (n >= a + b && strncmp(p, pre[i], a) == 0 && strncmp(p + a, word, b) == 0) {
+            return a + b;
+        }
+    }
+    return 0;
+}
+
 /* Split a bundle into modules (in place: the text stays in the source buffer). */
 static void parse_bundle(const char *buf, size_t len)
 {
     s_nmods = 0;
-    static const char HDR[] = "#@cpx-bundle";
-    static const char MOD[] = "#@cpx-module ";
-    if (len < sizeof(HDR) - 1 || strncmp(buf, HDR, sizeof(HDR) - 1) != 0) {
+    if (!marker(buf, len, "bundle")) {
         strlcpy(s_mods[0].name, "main.py", sizeof(s_mods[0].name));
         s_mods[0].src = buf;
         s_mods[0].len = len;
@@ -125,13 +136,14 @@ static void parse_bundle(const char *buf, size_t len)
     while (p < end) {
         const char *nl = memchr(p, '\n', end - p);
         const char *next = nl ? nl + 1 : end;
-        if ((size_t)(end - p) > sizeof(MOD) - 1 && strncmp(p, MOD, sizeof(MOD) - 1) == 0 && s_nmods < MAX_MODULES) {
+        size_t ml = marker(p, end - p, "module ");
+        if (ml && (size_t)(end - p) > ml && s_nmods < MAX_MODULES) {
             bundle_mod_t *m = &s_mods[s_nmods++];
-            size_t nl_len = (nl ? nl : end) - (p + sizeof(MOD) - 1);
-            while (nl_len && (p[sizeof(MOD) - 1 + nl_len - 1] == '\r' || p[sizeof(MOD) - 1 + nl_len - 1] == ' ')) {
+            size_t nl_len = (nl ? nl : end) - (p + ml);
+            while (nl_len && (p[ml + nl_len - 1] == '\r' || p[ml + nl_len - 1] == ' ')) {
                 nl_len--;
             }
-            snprintf(m->name, sizeof(m->name), "%.*s", (int)nl_len, p + sizeof(MOD) - 1);
+            snprintf(m->name, sizeof(m->name), "%.*s", (int)nl_len, p + ml);
             m->src = next;
             m->len = 0;
         } else if (s_nmods) {

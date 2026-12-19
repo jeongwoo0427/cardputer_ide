@@ -2,11 +2,11 @@
 
 P1 목표: SD카드에 있는 C 프로그램(ELF)을 플랫폼이 불러와 실행할 수 있는지 확인한다. 이게 되면 이후 레슨 프로그램은 플랫폼 재설치 없이 돌릴 수 있다.
 
-## 준비물 (맥 다운로드/cpx 폴더)
+## 준비물 (맥 다운로드/CardputerIDE 폴더)
 
 ```
-cpx/
-├─ cpx_platform.bin     # v0.2.0-p1 플랫폼
+CardputerIDE/
+├─ cardputer_ide.bin     # v0.2.0-p1 플랫폼
 └─ apps/
    └─ hello.elf         # 테스트 앱 (1.6KB)
 ```
@@ -14,14 +14,14 @@ cpx/
 직접 빌드할 때:
 
 ```sh
-cd firmware && idf.py build          # → build/cpx_platform.bin
+cd firmware && idf.py build          # → build/cardputer_ide.bin
 cd ../apps/hello && idf.py build     # → build/hello.app.elf  (SD에는 hello.elf로 복사)
 ```
 
 ## 설치
 
-1. `cpx` 폴더를 통째로 SD카드 맨 위에 덮어쓴다. `cpx/apps/hello.elf`가 있어야 한다.
-2. Launcher에서 `cpx/cpx_platform.bin`을 다시 설치한다.
+1. `cide` 폴더를 통째로 SD카드 맨 위에 덮어쓴다. `CardputerIDE/apps/hello.elf`가 있어야 한다.
+2. Launcher에서 `CardputerIDE/cardputer_ide.bin`을 다시 설치한다.
 
 ## 확인
 

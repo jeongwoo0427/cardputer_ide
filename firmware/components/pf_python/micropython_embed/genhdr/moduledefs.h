@@ -24,9 +24,9 @@ extern const struct _mp_obj_module_t mp_module_gc;
 #undef MODULE_DEF_GC
 #define MODULE_DEF_GC { MP_ROM_QSTR(MP_QSTR_gc), MP_ROM_PTR(&mp_module_gc) },
 
-extern const struct _mp_obj_module_t cpx_gpio_module;
+extern const struct _mp_obj_module_t cide_gpio_module;
 #undef MODULE_DEF_GPIO
-#define MODULE_DEF_GPIO { MP_ROM_QSTR(MP_QSTR_gpio), MP_ROM_PTR(&cpx_gpio_module) },
+#define MODULE_DEF_GPIO { MP_ROM_QSTR(MP_QSTR_gpio), MP_ROM_PTR(&cide_gpio_module) },
 
 extern const struct _mp_obj_module_t mp_module_math;
 #undef MODULE_DEF_MATH
@@ -36,17 +36,17 @@ extern const struct _mp_obj_module_t mp_module_micropython;
 #undef MODULE_DEF_MICROPYTHON
 #define MODULE_DEF_MICROPYTHON { MP_ROM_QSTR(MP_QSTR_micropython), MP_ROM_PTR(&mp_module_micropython) },
 
-extern const struct _mp_obj_module_t cpx_reg_module;
+extern const struct _mp_obj_module_t cide_reg_module;
 #undef MODULE_DEF_REG
-#define MODULE_DEF_REG { MP_ROM_QSTR(MP_QSTR_reg), MP_ROM_PTR(&cpx_reg_module) },
+#define MODULE_DEF_REG { MP_ROM_QSTR(MP_QSTR_reg), MP_ROM_PTR(&cide_reg_module) },
 
 extern const struct _mp_obj_module_t mp_module_sys;
 #undef MODULE_DEF_SYS
 #define MODULE_DEF_SYS { MP_ROM_QSTR(MP_QSTR_sys), MP_ROM_PTR(&mp_module_sys) },
 
-extern const struct _mp_obj_module_t cpx_time_module;
+extern const struct _mp_obj_module_t cide_time_module;
 #undef MODULE_DEF_TIME
-#define MODULE_DEF_TIME { MP_ROM_QSTR(MP_QSTR_time), MP_ROM_PTR(&cpx_time_module) },
+#define MODULE_DEF_TIME { MP_ROM_QSTR(MP_QSTR_time), MP_ROM_PTR(&cide_time_module) },
 
 
 #define MICROPY_REGISTERED_MODULES \

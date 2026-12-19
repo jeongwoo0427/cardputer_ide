@@ -1,4 +1,4 @@
-/* Hardware side of the Python modules (see usermod/cpx/modcpx.c). Same
+/* Hardware side of the Python modules (see usermod/cide/modcide.c). Same
  * protections as the WebAssembly API in pf_wasm.c. */
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"

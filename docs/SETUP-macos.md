@@ -27,14 +27,14 @@ alias get_idf='. $HOME/esp/esp-idf/export.sh'
 ## 3. 빌드 확인
 
 ```sh
-git clone https://github.com/jeongwoo0427/cardputer-elf-host.git
-cd cardputer-elf-host/firmware
+git clone https://github.com/jeongwoo0427/cardputer_ide.git
+cd cardputer_ide/firmware
 get_idf
 idf.py set-target esp32s3     # 처음 한 번
 idf.py build
 ```
 
-결과물: `firmware/build/cpx_platform.bin` (Launcher에 설치할 앱 이미지)
+결과물: `firmware/build/cardputer_ide.bin` (Launcher에 설치할 앱 이미지)
 
 > **`idf.py flash`는 쓰지 않는다.** 부트로더와 파티션 테이블을 덮어써서 Launcher가 지워진다.
 

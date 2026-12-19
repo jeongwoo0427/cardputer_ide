@@ -1,4 +1,4 @@
-# CPX owns the whole 8 MB flash (no M5Launcher). Two app slots for over-the-air
+# CardputerIDE owns the whole 8 MB flash (no M5Launcher). Two app slots for over-the-air
 # updates (POST /ota); a bad update rolls back to the other slot.
 # nvs/otadata keep M5Launcher's offsets, so saved Wi-Fi survives the switch.
 # Name,    Type, SubType,  Offset,   Size

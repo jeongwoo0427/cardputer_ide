@@ -29,7 +29,7 @@
 static const char *TAG = "pf_wasm";
 
 #define APP_STACK_SIZE   (8 * 1024)    /* wasm operand/call stack */
-#define EXIT_MARKER      "cpx:exit"
+#define EXIT_MARKER      "cide:exit"
 
 /* One app runs at a time; this is its context. */
 static struct {
@@ -164,9 +164,9 @@ static bool reg_allowed(uint32_t addr)
     return (addr & 3) == 0 && addr >= 0x60000000u && addr < 0x600D1000u;
 }
 
-static uint32_t w_cpx_reg_read(wasm_exec_env_t env, uint32_t addr)
+static uint32_t w_cide_reg_read(wasm_exec_env_t env, uint32_t addr)
 {
-    CRUMB("cpx_reg_read");
+    CRUMB("cide_reg_read");
     if (!reg_allowed(addr)) {
         trap(env, "REG_READ: address is not a peripheral register");
         return 0;
@@ -174,9 +174,9 @@ static uint32_t w_cpx_reg_read(wasm_exec_env_t env, uint32_t addr)
     return REG_READ(addr);
 }
 
-static void w_cpx_reg_write(wasm_exec_env_t env, uint32_t addr, uint32_t val)
+static void w_cide_reg_write(wasm_exec_env_t env, uint32_t addr, uint32_t val)
 {
-    CRUMB("cpx_reg_write");
+    CRUMB("cide_reg_write");
     if (!reg_allowed(addr)) {
         trap(env, "REG_WRITE: address is not a peripheral register");
         return;
@@ -185,10 +185,10 @@ static void w_cpx_reg_write(wasm_exec_env_t env, uint32_t addr, uint32_t val)
 }
 
 /* ESP_ERROR_CHECK failure: print like ESP-IDF does, then stop the app. */
-static void w_cpx_abort_on_error(wasm_exec_env_t env, int32_t err, const char *file,
+static void w_cide_abort_on_error(wasm_exec_env_t env, int32_t err, const char *file,
                                  int32_t line, const char *expr)
 {
-    CRUMB("cpx_abort_on_error");
+    CRUMB("cide_abort_on_error");
     printf("ESP_ERROR_CHECK failed: esp_err_t 0x%lx (%s) at %s:%ld\nexpression: %s\n",
            (long)err, esp_err_to_name(err), file, (long)line, expr);
     fflush(stdout);
@@ -202,9 +202,13 @@ static NativeSymbol s_env_symbols[] = {
     {"vTaskDelay",         w_vTaskDelay,         "(i)",    NULL},
     {"xTaskGetTickCount",  w_xTaskGetTickCount,  "()i",    NULL},
     {"esp_timer_get_time", w_esp_timer_get_time, "()I",    NULL},
-    {"cpx_reg_read",       w_cpx_reg_read,       "(i)i",   NULL},
-    {"cpx_reg_write",      w_cpx_reg_write,      "(ii)",   NULL},
-    {"cpx_abort_on_error", w_cpx_abort_on_error, "(i$i$)", NULL},
+    {"cide_reg_read",       w_cide_reg_read,       "(i)i",   NULL},
+    {"cide_reg_write",      w_cide_reg_write,      "(ii)",   NULL},
+    {"cide_abort_on_error", w_cide_abort_on_error, "(i$i$)", NULL},
+    /* pre-0.9.2 names, so apps built before the rename still load */
+    {"cpx_reg_read",        w_cide_reg_read,       "(i)i",   NULL},
+    {"cpx_reg_write",       w_cide_reg_write,      "(ii)",   NULL},
+    {"cpx_abort_on_error",  w_cide_abort_on_error, "(i$i$)", NULL},
 };
 
 /* ================= wasi_snapshot_preview1 (minimal) ================= */

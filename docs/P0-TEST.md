@@ -6,14 +6,14 @@ P0 목표: 플랫폼이 Launcher로 설치되고 ADV에서 부팅되는지 확�
 
 - M0 완료: ESP-IDF 설치 (플래시 백업은 선택 — Launcher에 지키고 싶은 펌웨어가 있으면 권장)
 - FAT32로 포맷된 microSD (MBR 방식)
-- `cpx_platform.bin`: 직접 빌드(`firmware/build/cpx_platform.bin`)하거나 전달받은 파일을 쓴다
+- `cardputer_ide.bin`: 직접 빌드(`firmware/build/cardputer_ide.bin`)하거나 전달받은 파일을 쓴다
 
 ## 설치
 
-1. SD카드에 `cpx` 폴더를 만들고 `cpx_platform.bin`을 복사한다.
+1. SD카드에 `cide` 폴더를 만들고 `cardputer_ide.bin`을 복사한다.
 2. SD를 Cardputer에 넣고 켠다.
 3. Launcher 시작 화면에서 **Enter**를 눌러 Launcher 메뉴로 들어간다.
-4. SD → `cpx/cpx_platform.bin` 선택 → 설치.
+4. SD → `CardputerIDE/cardputer_ide.bin` 선택 → 설치.
 5. 설치가 끝나면 기기가 재부팅되고 플랫폼이 실행된다.
 
 Launcher로 돌아가려면 전원을 다시 켜고, 시작 화면에서 Enter를 누른다. 아무것도 누르지 않으면 설치된 플랫폼이 자동 실행된다.
@@ -31,7 +31,7 @@ Launcher로 돌아가려면 전원을 다시 켜고, 시작 화면에서 Enter�
 **2) 상태 화면**
 
 ```
-CPX PLATFORM
+CARDPUTERIDE
 v0.0.1-p0  P0 diag
 part <이름> <크기>K         ← Launcher가 넣어준 파티션
   @0x...... flash 8MB

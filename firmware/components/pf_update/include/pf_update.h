@@ -2,8 +2,8 @@
 /*
  * Updates from the internet (GitHub Pages mirror of the latest release):
  *   <base>/manifest.json   {"version", "firmware": {...}, "www": [{"file","size","sha256"}...]}
- *   <base>/cpx_platform.bin, <base>/www/<file>
- * - SD skeleton (cpx/src, cpx/apps, cpx/ide, cpx/www) is created at start.
+ *   <base>/cardputer_ide.bin, <base>/www/<file>
+ * - SD skeleton (CardputerIDE/src, CardputerIDE/apps, CardputerIDE/ide, CardputerIDE/www) is created at start.
  * - When Wi-Fi gets an address and the web IDE on the SD card is missing or older
  *   than this firmware, it is downloaded by itself.
  * - Firmware: over the air into the other slot (rollback if it does not start).
@@ -16,8 +16,8 @@
 extern "C" {
 #endif
 
-#define PF_UPDATE_BASE_URL "https://jeongwoo0427.github.io/cardputer-elf-host/latest"
-#define PF_WWW_DIR         "/sdcard/cpx/www"
+#define PF_UPDATE_BASE_URL "https://jeongwoo0427.github.io/cardputer_ide/latest"
+#define PF_WWW_DIR         "/sdcard/CardputerIDE/www"
 
 typedef enum {
     PF_UPD_IDLE = 0,

@@ -1,10 +1,10 @@
-# cardputer-elf-host
+# CardputerIDE
 
 M5Stack Cardputer ADV에서 임베디드 기기 제어를 C(와 Python)로 배우기 위한 학습 플랫폼.
 
-- **플랫폼 펌웨어 (CPX)**: 0.9부터 플래시 8MB 전체를 직접 쓴다 (M5Launcher 없음). 앱 슬롯 2개(OTA)라 업데이트는 와이파이/USB 네트워크로 하고, 새 펌웨어가 20초 안에 죽으면 이전 슬롯으로 자동 복귀한다.
+- **펌웨어**: 0.9부터 플래시 8MB 전체를 직접 쓴다 (M5Launcher 없음). 앱 슬롯 2개(OTA)라 업데이트는 와이파이/USB 네트워크로 하고, 새 펌웨어가 20초 안에 죽으면 이전 슬롯으로 자동 복귀한다.
 - **웹 IDE**: `http://cardputer.local/` (USB 케이블: `http://192.168.7.1/`). SD카드 전체 탐색기, C(브라우저 컴파일)·Python 앱, vim 키, 단축키 설정 — [web/README.md](web/README.md)
-- **흐름**: IDE(또는 `nvim` + `tools/cpx`)에서 작성 → 빌드(`cpx/apps`) → 실행·로그
+- **흐름**: IDE(또는 `nvim` + `tools/cide`)에서 작성 → 빌드(`CardputerIDE/apps`) → 실행·로그
 
 ## 설치·업데이트
 

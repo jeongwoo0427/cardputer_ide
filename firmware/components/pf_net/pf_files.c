@@ -2,7 +2,7 @@
  * Generic file access for the web side (P6+). The web IDE and its future
  * features live on the SD card and use only this API, so they can grow
  * without new firmware. Root: the whole SD card (the IDE asks before it
- * deletes anything outside cpx/).
+ * deletes anything outside CardputerIDE/).
  *
  *   GET    /fs/<path>             file content, or a folder listing (JSON):
  *                                 [{"name":..,"dir":true|false,"size":N}]
@@ -13,7 +13,7 @@
  *                                 (?recursive=1 for a whole folder)
  *   POST   /fs/<path>?to=<path>   rename / move
  *   POST   /stop                  stop the running app
- *   GET    /<path>                static file from cpx/www (index.html for
+ *   GET    /<path>                static file from CardputerIDE/www (index.html for
  *                                 "/"); <path>.gz is sent gzip-encoded
  *
  * /fs paths are URL-encoded; any name FAT allows (spaces, UTF-8) except
@@ -36,7 +36,7 @@
 static const char *TAG = "pf_files";
 
 #define FS_ROOT   "/sdcard"
-#define WWW_DIR   "/sdcard/cpx/www"
+#define WWW_DIR   "/sdcard/CardputerIDE/www"
 #define CHUNK     4096
 #define FILE_MAX  (2 * 1024 * 1024)
 #define FS_DEPTH  12
@@ -294,7 +294,7 @@ bool pf_files_have_ide(void)
     return stat(WWW_DIR "/index.html", &st) == 0 || stat(WWW_DIR "/index.html.gz", &st) == 0;
 }
 
-/* Static file from cpx/www. ESP_ERR_NOT_FOUND = nothing sent. */
+/* Static file from CardputerIDE/www. ESP_ERR_NOT_FOUND = nothing sent. */
 esp_err_t pf_files_send_static(httpd_req_t *req, const char *rel)
 {
     char path[PATH_MAX_], gzpath[PATH_MAX_ + 4], ae[64] = "";

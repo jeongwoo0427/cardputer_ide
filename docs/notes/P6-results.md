@@ -7,7 +7,7 @@
 | IDE 첫 로딩 (캐시 없음) | 5.4 s: app.js 0.9 s, toolchain 0.5 s, 컴파일러 준비 2.8 s. 이후 ETag로 304 |
 | 브라우저 컴파일 | hello 15 ms, blink 7–12 ms |
 | 컴파일 오류 | 해당 줄에 빨간 표시 + 콘솔 `main.c:14: error: expression expected` |
-| 저장·불러오기 | `cpx/src/<앱>/main.c` |
+| 저장·불러오기 | `CardputerIDE/src/<앱>/main.c` |
 | 실행 → 실시간 출력 | blink: 백라이트 6번 토글, exit 0, 저장부터 종료까지 2.9 s |
 | 중단 | 실행 중 Stop → 1 s 안에 `stopped` (`-ECANCELED`) |
 | Wi‑Fi 켠 채 앱 실행 | ✅ (아래 수정 후) selftest 4/4, 실행 중 남은 힙 약 30 KB |

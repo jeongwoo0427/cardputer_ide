@@ -19,8 +19,12 @@ svg { width: 16px; height: 16px; display: block; }
 /* title bar */
 #titlebar { height: 35px; display: flex; align-items: center; gap: 10px; padding: 0 8px; background: var(--side);
   border-bottom: 1px solid var(--border); }
-.brand { color: var(--orange); font-weight: 700; letter-spacing: 1px; }
-.brand.big { font-size: 28px; margin-bottom: 8px; }
+.brand { display: inline-flex; align-items: center; gap: 7px; color: #e7e7e7; font-weight: 600; letter-spacing: .2px; white-space: nowrap; }
+.brand svg { width: 22px; height: 22px; flex: none; }
+.brand.big { font-size: 24px; margin-bottom: 10px; justify-content: center; }
+.brand.big svg { width: 44px; height: 44px; }
+#welcome h1.welcome-brand { display: flex; align-items: center; gap: 14px; color: #e7e7e7; letter-spacing: .5px; font-size: 34px; }
+#welcome h1.welcome-brand svg { width: 64px; height: 64px; }
 #runbar { display: flex; align-items: center; gap: 2px; background: #252526; border: 1px solid var(--border);
   border-radius: 5px; padding: 1px 3px; }
 #appsel { background: transparent; color: var(--fg); border: 0; font: inherit; padding: 3px 4px; max-width: 180px; }
@@ -102,7 +106,7 @@ svg { width: 16px; height: 16px; display: block; }
 #editor .cm-gutters { background: var(--bg); border: 0; }
 #editor .cm-scroller { font-family: var(--mono); line-height: 1.5; }
 #welcome { padding: 60px 80px; color: var(--dim); overflow: auto; }
-#welcome h1 { color: var(--orange); font-size: 40px; margin: 0 0 8px; letter-spacing: 2px; }
+#welcome h1 { margin: 0 0 8px; }
 #welcome a { color: #3794ff; cursor: pointer; }
 #welcome li { margin: 8px 0; list-style: none; }
 #welcome ul { padding: 0; margin-top: 30px; }

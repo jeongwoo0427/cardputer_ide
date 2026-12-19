@@ -1,4 +1,4 @@
-/* CPX SDK — FreeRTOS basics (platform tick rate is 1000 Hz) */
+/* CardputerIDE SDK — FreeRTOS basics (platform tick rate is 1000 Hz) */
 #pragma once
 #include <stdint.h>
 
