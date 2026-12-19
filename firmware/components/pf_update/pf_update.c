@@ -421,7 +421,9 @@ static void kick_worker(void)
 
 static void on_ip(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
-    if (!s_auto_done) {          /* once per boot, after the first address */
+    /* Only when the web IDE is missing: a TLS check at every boot splits the heap
+     * (largest free block 74 -> 31 KB). Updates are checked from the menu or the IDE. */
+    if (!s_auto_done && !ide_present()) {          /* once per boot, after the first address */
         s_auto_done = true;
         xEventGroupSetBits(s_jobs, 8);
         kick_worker();
