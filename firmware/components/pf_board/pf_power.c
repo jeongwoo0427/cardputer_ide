@@ -110,6 +110,19 @@ void pf_board_battery(pf_battery_t *out)
              * be seen either (no USB data), so a steady rise of the average counts as charging.
              */
             int mv = sum / n * 2;                           /* 1:2 divider */
+            /* plugging a charger in lifts the cell voltage at once (pulling it drops it):
+             * a jump from the average shows it within a few seconds */
+            if (s_ema > 0 && s_samples > 3) {
+                if (mv - s_ema >= 45) {
+                    s_rising = true;
+                    s_trend_mv = s_ema;
+                    s_trend_at = now;
+                } else if (s_ema - mv >= 45) {
+                    s_rising = false;
+                    s_trend_mv = s_ema;
+                    s_trend_at = now;
+                }
+            }
             if (s_ema < 0 || b.usb != s_was_usb) {
                 s_ema = mv;
                 s_shown = -1;
@@ -128,7 +141,11 @@ void pf_board_battery(pf_battery_t *out)
             s_shown = pct;
             b.pct = pct;
             if (s_trend_mv < 0 || now - s_trend_at >= 60000000LL) {
-                s_rising = s_trend_mv > 0 && s_ema - s_trend_mv >= 15;   /* +15 mV a minute */
+                if (s_trend_mv > 0 && s_ema - s_trend_mv >= 15) {          /* +15 mV a minute */
+                    s_rising = true;
+                } else if (s_trend_mv > 0 && s_ema - s_trend_mv <= -5) {   /* falling: on battery */
+                    s_rising = false;
+                }                                                         /* flat: keep (full-ish charge) */
                 s_trend_mv = s_ema;
                 s_trend_at = now;
             }
