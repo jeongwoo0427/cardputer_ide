@@ -274,12 +274,13 @@ static esp_err_t do_check(void)
 
     char www[24];
     read_www_version(www, sizeof(www));
+    bool have_ide = ide_present();      /* SD access: never inside LOCK (interrupts are off there) */
     LOCK();
     strlcpy(s_st.latest, ver->valuestring, sizeof(s_st.latest));
     strlcpy(s_st.www, www, sizeof(s_st.www));
     s_st.checked = true;
     s_st.fw_newer = pf_update_vercmp(s_st.latest, s_st.current) > 0;
-    s_st.www_stale = !ide_present() || strcmp(www, s_st.latest) != 0;
+    s_st.www_stale = !have_ide || strcmp(www, s_st.latest) != 0;
     UNLOCK();
     cJSON_Delete(j);
     ESP_LOGI(TAG, "latest %s (running %s, IDE %s)", s_st.latest, s_st.current, www[0] ? www : "none");
