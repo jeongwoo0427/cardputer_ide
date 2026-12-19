@@ -514,16 +514,15 @@ static void ap_prepare(void)
     esp_netif_dhcps_start(s_ap);
 }
 
-/* Power save: on battery the modem sleeps between beacons (the web IDE still works,
- * replies take a little longer); with a computer on USB it stays fully awake. */
+/* Modem power save stays off: with it on (0.9.11) the Cardputer hit an interrupt
+ * watchdog right after joining a network. Battery is saved by keeping the radio
+ * off whenever there is nothing to join instead. */
 static void apply_ps(void)
 {
     if (s_radio_mode == WIFI_MODE_NULL) {
         return;
     }
-    pf_battery_t b;
-    pf_board_battery(&b);
-    int want = b.usb ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM;
+    int want = WIFI_PS_NONE;
     if (want != s_ps && esp_wifi_set_ps((wifi_ps_type_t)want) == ESP_OK) {
         s_ps = want;
     }
