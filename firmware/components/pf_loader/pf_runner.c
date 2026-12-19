@@ -1,0 +1,149 @@
+/*
+ * App runner: one task that runs ELF apps one at a time.
+ * The app's printf is captured by pointing this task's stdout at a tee FILE.
+ */
+#include <stdio.h>
+#include <string.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+#include "esp_log.h"
+#include "pf_log.h"
+#include "pf_runner.h"
+
+static const char *TAG = "pf_runner";
+
+#define ARGS_MAX     128
+#define ARGV_MAX     8
+#define RUNNER_STACK 8192
+#define RUNNER_PRIO  5
+
+typedef struct {
+    uint32_t run_id;
+    char     app[PF_APP_NAME_MAX + 1];
+    char     args[ARGS_MAX];
+} run_req_t;
+
+static QueueHandle_t s_queue;
+static pf_runner_status_t s_status;
+static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
+
+bool pf_app_name_valid(const char *name)
+{
+    size_t n = strlen(name);
+    if (n == 0 || n > PF_APP_NAME_MAX) {
+        return false;
+    }
+    for (size_t i = 0; i < n; i++) {
+        char c = name[i];
+        bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                  (c >= '0' && c <= '9') || c == '_' || c == '-';
+        if (!ok) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void pf_runner_get_status(pf_runner_status_t *out)
+{
+    portENTER_CRITICAL(&s_mux);
+    *out = s_status;
+    portEXIT_CRITICAL(&s_mux);
+}
+
+esp_err_t pf_runner_submit(const char *app, const char *args, uint32_t *run_id)
+{
+    if (!pf_app_name_valid(app)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    run_req_t req = {0};
+    strlcpy(req.app, app, sizeof(req.app));
+    if (args) {
+        strlcpy(req.args, args, sizeof(req.args));
+    }
+
+    portENTER_CRITICAL(&s_mux);
+    if (s_status.state != PF_RUN_IDLE) {
+        portEXIT_CRITICAL(&s_mux);
+        return ESP_ERR_INVALID_STATE;
+    }
+    s_status.state = PF_RUN_RUNNING;   /* claim now so a 2nd submit is refused */
+    s_status.run_id++;
+    req.run_id = s_status.run_id;
+    strlcpy(s_status.app, app, sizeof(s_status.app));
+    portEXIT_CRITICAL(&s_mux);
+
+    if (run_id) {
+        *run_id = req.run_id;
+    }
+    xQueueSend(s_queue, &req, portMAX_DELAY);
+    return ESP_OK;
+}
+
+static int split_args(char *app, char *args, char *argv[], int max)
+{
+    int argc = 0;
+    argv[argc++] = app;
+    char *save = NULL;
+    for (char *tok = strtok_r(args, " \t\r\n", &save);
+         tok && argc < max - 1;
+         tok = strtok_r(NULL, " \t\r\n", &save)) {
+        argv[argc++] = tok;
+    }
+    argv[argc] = NULL;
+    return argc;
+}
+
+static void runner_task(void *arg)
+{
+    /* Capture printf from apps running in this task. */
+    FILE *console = stdout;
+    FILE *tee = pf_log_tee_open(console);
+    if (tee) {
+        stdout = tee;
+    } else {
+        ESP_LOGW(TAG, "stdout tee unavailable; app printf goes to USB only");
+    }
+
+    run_req_t req;
+    while (1) {
+        xQueueReceive(s_queue, &req, portMAX_DELAY);
+
+        char path[64];
+        snprintf(path, sizeof(path), "%s/%s.elf", PF_APP_DIR, req.app);
+        char *argv[ARGV_MAX + 1];
+        int argc = split_args(req.app, req.args, argv, ARGV_MAX + 1);
+
+        printf("\n=== run #%lu: %s ===\n", (unsigned long)req.run_id, path);
+        pf_run_result_t res;
+        pf_loader_run(path, argc, argv, &res);
+        fflush(stdout);
+        if (res.err != 0) {
+            printf("=== run #%lu: load failed (%d) ===\n", (unsigned long)req.run_id, res.err);
+        } else {
+            printf("=== run #%lu: exit %d, %lld ms, heap used %u B, leak %d B ===\n",
+                   (unsigned long)req.run_id, res.exit_code, (long long)(res.run_us / 1000),
+                   (unsigned)(res.heap_before - res.heap_loaded),
+                   (int)res.heap_before - (int)res.heap_after);
+        }
+        fflush(stdout);
+
+        portENTER_CRITICAL(&s_mux);
+        s_status.last = res;
+        s_status.has_last = true;
+        s_status.done_id = req.run_id;
+        s_status.state = PF_RUN_IDLE;
+        portEXIT_CRITICAL(&s_mux);
+    }
+}
+
+esp_err_t pf_runner_start(void)
+{
+    s_queue = xQueueCreate(1, sizeof(run_req_t));
+    if (!s_queue) {
+        return ESP_ERR_NO_MEM;
+    }
+    BaseType_t ok = xTaskCreate(runner_task, "pf_runner", RUNNER_STACK, NULL, RUNNER_PRIO, NULL);
+    return ok == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
+}

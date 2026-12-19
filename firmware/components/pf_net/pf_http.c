@@ -1,0 +1,329 @@
+/*
+ * HTTP API used by the Mac-side `cpx` tool.
+ *
+ *   GET  /info            platform + runner status (JSON)
+ *   GET  /apps            ELF apps on the SD card (JSON)
+ *   PUT  /apps/<name>     upload <name>.elf (raw body)
+ *   POST /run/<name>      run it; body = argument string; -> {"run_id":N}
+ *   GET  /log?since=N     log bytes after offset N; X-Next / X-State / X-Done-Id headers
+ *   POST /reboot          restart the platform (escape hatch for a stuck app)
+ */
+#include <dirent.h>
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "esp_app_desc.h"
+#include "esp_heap_caps.h"
+#include "esp_http_server.h"
+#include "esp_log.h"
+#include "esp_system.h"
+#include "pf_log.h"
+#include "pf_net.h"
+#include "pf_net_priv.h"
+#include "pf_runner.h"
+
+static const char *TAG = "pf_http";
+
+#define UPLOAD_MAX   (512 * 1024)
+#define CHUNK        4096
+#define LOG_CHUNK    8192
+
+/* ---- helpers ---- */
+
+static bool authorized(httpd_req_t *req)
+{
+    if (!g_pf_net_token[0]) {
+        return true;
+    }
+    char got[sizeof(g_pf_net_token)] = "";
+    if (httpd_req_get_hdr_value_str(req, "X-CPX-Token", got, sizeof(got)) == ESP_OK &&
+        strcmp(got, g_pf_net_token) == 0) {
+        return true;
+    }
+    httpd_resp_set_status(req, "401 Unauthorized");
+    httpd_resp_sendstr(req, "missing or wrong X-CPX-Token\n");
+    return false;
+}
+
+static esp_err_t send_error(httpd_req_t *req, const char *status, const char *msg)
+{
+    httpd_resp_set_status(req, status);
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_sendstr(req, msg);
+}
+
+/* "/apps/hello?x=1" -> "hello" */
+static bool name_from_uri(const char *uri, const char *prefix, char *out, size_t max)
+{
+    size_t plen = strlen(prefix);
+    if (strncmp(uri, prefix, plen) != 0) {
+        return false;
+    }
+    const char *start = uri + plen;
+    size_t n = strcspn(start, "?");
+    if (n == 0 || n >= max) {
+        return false;
+    }
+    memcpy(out, start, n);
+    out[n] = '\0';
+    return pf_app_name_valid(out);
+}
+
+static const char *state_str(pf_run_state_t s)
+{
+    return s == PF_RUN_RUNNING ? "running" : "idle";
+}
+
+static void ensure_app_dir(void)
+{
+    mkdir("/sdcard/cpx", 0775);
+    mkdir(PF_APP_DIR, 0775);
+}
+
+/* ---- handlers ---- */
+
+static esp_err_t h_info(httpd_req_t *req)
+{
+    if (!authorized(req)) {
+        return ESP_OK;
+    }
+    pf_net_status_t net;
+    pf_net_get_status(&net);
+    pf_runner_status_t run;
+    pf_runner_get_status(&run);
+    const esp_app_desc_t *app = esp_app_get_description();
+
+    char json[512];
+    snprintf(json, sizeof(json),
+             "{\"version\":\"%s\",\"host\":\"%s\",\"ip\":\"%s\","
+             "\"heap\":%u,\"heap_max\":%u,\"exec\":%u,"
+             "\"state\":\"%s\",\"app\":\"%s\",\"run_id\":%lu,\"done_id\":%lu,"
+             "\"last_exit\":%d,\"last_err\":%d,\"log_end\":%lu}\n",
+             app->version, net.host, net.ip,
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_EXEC),
+             state_str(run.state), run.app, (unsigned long)run.run_id,
+             (unsigned long)run.done_id, run.has_last ? run.last.exit_code : 0,
+             run.has_last ? run.last.err : 0, (unsigned long)pf_log_end());
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, json);
+}
+
+static esp_err_t h_apps_list(httpd_req_t *req)
+{
+    if (!authorized(req)) {
+        return ESP_OK;
+    }
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_sendstr_chunk(req, "[");
+    DIR *dir = opendir(PF_APP_DIR);
+    bool first = true;
+    if (dir) {
+        struct dirent *e;
+        while ((e = readdir(dir)) != NULL) {
+            size_t n = strlen(e->d_name);
+            if (n < 5 || strcasecmp(e->d_name + n - 4, ".elf") != 0) {
+                continue;
+            }
+            char path[300];
+            snprintf(path, sizeof(path), "%s/%s", PF_APP_DIR, e->d_name);
+            struct stat st;
+            long size = stat(path, &st) == 0 ? (long)st.st_size : -1;
+            char item[96];
+            snprintf(item, sizeof(item), "%s{\"name\":\"%.*s\",\"size\":%ld}",
+                     first ? "" : ",", (int)(n - 4), e->d_name, size);
+            httpd_resp_sendstr_chunk(req, item);
+            first = false;
+        }
+        closedir(dir);
+    }
+    httpd_resp_sendstr_chunk(req, "]\n");
+    return httpd_resp_sendstr_chunk(req, NULL);
+}
+
+static esp_err_t h_apps_put(httpd_req_t *req)
+{
+    if (!authorized(req)) {
+        return ESP_OK;
+    }
+    char name[PF_APP_NAME_MAX + 1];
+    if (!name_from_uri(req->uri, "/apps/", name, sizeof(name))) {
+        return send_error(req, "400 Bad Request", "app name must be [A-Za-z0-9_-]{1,32}\n");
+    }
+    if (req->content_len == 0 || req->content_len > UPLOAD_MAX) {
+        return send_error(req, "413 Payload Too Large", "empty or larger than 512KB\n");
+    }
+    pf_runner_status_t run;
+    pf_runner_get_status(&run);
+    if (run.state != PF_RUN_IDLE) {
+        return send_error(req, "409 Conflict", "an app is running; try again when it ends\n");
+    }
+
+    ensure_app_dir();
+    char tmp[80], dst[80];
+    snprintf(tmp, sizeof(tmp), "%s/%s.tmp", PF_APP_DIR, name);
+    snprintf(dst, sizeof(dst), "%s/%s.elf", PF_APP_DIR, name);
+
+    FILE *f = fopen(tmp, "wb");
+    char *buf = malloc(CHUNK);
+    if (!f || !buf) {
+        if (f) {
+            fclose(f);
+        }
+        free(buf);
+        return send_error(req, "500 Internal Server Error", "cannot open file on SD\n");
+    }
+
+    size_t left = req->content_len;
+    bool ok = true;
+    while (left > 0) {
+        int got = httpd_req_recv(req, buf, left < CHUNK ? left : CHUNK);
+        if (got == HTTPD_SOCK_ERR_TIMEOUT) {
+            continue;
+        }
+        if (got <= 0 || fwrite(buf, 1, got, f) != (size_t)got) {
+            ok = false;
+            break;
+        }
+        left -= got;
+    }
+    fclose(f);
+    free(buf);
+
+    if (!ok) {
+        unlink(tmp);
+        return send_error(req, "500 Internal Server Error", "upload interrupted\n");
+    }
+    unlink(dst);                       /* FAT rename does not overwrite */
+    if (rename(tmp, dst) != 0) {
+        return send_error(req, "500 Internal Server Error", "rename failed\n");
+    }
+    ESP_LOGI(TAG, "uploaded %s (%u bytes)", dst, (unsigned)req->content_len);
+
+    char resp[64];
+    snprintf(resp, sizeof(resp), "{\"name\":\"%s\",\"size\":%u}\n", name, (unsigned)req->content_len);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, resp);
+}
+
+static esp_err_t h_run(httpd_req_t *req)
+{
+    if (!authorized(req)) {
+        return ESP_OK;
+    }
+    char name[PF_APP_NAME_MAX + 1];
+    if (!name_from_uri(req->uri, "/run/", name, sizeof(name))) {
+        return send_error(req, "400 Bad Request", "app name must be [A-Za-z0-9_-]{1,32}\n");
+    }
+    char path[80];
+    snprintf(path, sizeof(path), "%s/%s.elf", PF_APP_DIR, name);
+    struct stat st;
+    if (stat(path, &st) != 0) {
+        return send_error(req, "404 Not Found", "no such app on SD; upload it first\n");
+    }
+
+    char args[128] = "";
+    if (req->content_len >= sizeof(args)) {
+        return send_error(req, "413 Payload Too Large", "args longer than 127 bytes\n");
+    }
+    if (req->content_len > 0) {
+        int got = httpd_req_recv(req, args, req->content_len);
+        args[got > 0 ? got : 0] = '\0';
+    }
+
+    uint32_t run_id = 0;
+    esp_err_t err = pf_runner_submit(name, args, &run_id);
+    if (err == ESP_ERR_INVALID_STATE) {
+        return send_error(req, "409 Conflict", "another app is running\n");
+    } else if (err != ESP_OK) {
+        return send_error(req, "400 Bad Request", "cannot start app\n");
+    }
+    char resp[48];
+    snprintf(resp, sizeof(resp), "{\"run_id\":%lu}\n", (unsigned long)run_id);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, resp);
+}
+
+static esp_err_t h_log(httpd_req_t *req)
+{
+    if (!authorized(req)) {
+        return ESP_OK;
+    }
+    uint32_t since = 0;
+    char query[48], val[16];
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
+        httpd_query_key_value(query, "since", val, sizeof(val)) == ESP_OK) {
+        since = strtoul(val, NULL, 10);
+    }
+
+    char *buf = malloc(LOG_CHUNK);
+    if (!buf) {
+        return send_error(req, "500 Internal Server Error", "no memory\n");
+    }
+    uint32_t next = 0;
+    size_t n = pf_log_read(since, buf, LOG_CHUNK, &next);
+
+    pf_runner_status_t run;
+    pf_runner_get_status(&run);
+    char h_next[12], h_done[12], h_run[12], h_exit[12];
+    snprintf(h_next, sizeof(h_next), "%lu", (unsigned long)next);
+    snprintf(h_done, sizeof(h_done), "%lu", (unsigned long)run.done_id);
+    snprintf(h_run, sizeof(h_run), "%lu", (unsigned long)run.run_id);
+    snprintf(h_exit, sizeof(h_exit), "%d", run.has_last ? run.last.exit_code : 0);
+    httpd_resp_set_hdr(req, "X-Next", h_next);
+    httpd_resp_set_hdr(req, "X-State", state_str(run.state));
+    httpd_resp_set_hdr(req, "X-Run-Id", h_run);
+    httpd_resp_set_hdr(req, "X-Done-Id", h_done);
+    httpd_resp_set_hdr(req, "X-Exit", h_exit);
+    httpd_resp_set_type(req, "text/plain; charset=utf-8");
+    esp_err_t err = httpd_resp_send(req, buf, n);
+    free(buf);
+    return err;
+}
+
+static esp_err_t h_reboot(httpd_req_t *req)
+{
+    if (!authorized(req)) {
+        return ESP_OK;
+    }
+    httpd_resp_sendstr(req, "rebooting\n");
+    ESP_LOGW(TAG, "reboot requested over HTTP");
+    vTaskDelay(pdMS_TO_TICKS(300));
+    esp_restart();
+    return ESP_OK;
+}
+
+esp_err_t pf_http_start(void)
+{
+    httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
+    cfg.uri_match_fn = httpd_uri_match_wildcard;
+    cfg.stack_size = 6144;
+    cfg.max_uri_handlers = 8;
+    cfg.recv_wait_timeout = 10;
+    cfg.lru_purge_enable = true;
+
+    httpd_handle_t srv;
+    esp_err_t err = httpd_start(&srv, &cfg);
+    if (err != ESP_OK) {
+        return err;
+    }
+    const httpd_uri_t uris[] = {
+        {.uri = "/info",   .method = HTTP_GET,  .handler = h_info},
+        {.uri = "/apps",   .method = HTTP_GET,  .handler = h_apps_list},
+        {.uri = "/apps/*", .method = HTTP_PUT,  .handler = h_apps_put},
+        {.uri = "/run/*",  .method = HTTP_POST, .handler = h_run},
+        {.uri = "/log",    .method = HTTP_GET,  .handler = h_log},
+        {.uri = "/reboot", .method = HTTP_POST, .handler = h_reboot},
+    };
+    for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) {
+        httpd_register_uri_handler(srv, &uris[i]);
+    }
+    ESP_LOGI(TAG, "HTTP API on port %d", cfg.server_port);
+    return ESP_OK;
+}

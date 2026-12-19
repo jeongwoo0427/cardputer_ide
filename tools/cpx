@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""cpx — build, upload and run ELF apps on the Cardputer platform over Wi-Fi.
+
+  cpx run <app> [args...]   build + upload + run + stream output until it exits
+  cpx new <app>             create apps/<app> from apps/_template
+  cpx build <app>           idf.py build in apps/<app>
+  cpx push <app>            upload apps/<app>/build/<app>.app.elf
+  cpx ls                    apps on the SD card
+  cpx info                  platform status
+  cpx log [-f]              platform log (-f: keep following)
+  cpx reboot                restart the platform (stuck app)
+
+Environment:
+  CPX_HOST   device address (default: cardputer.local)
+  CPX_TOKEN  shared token, if token= is set in cpx/wifi.txt
+
+Needs only the Python standard library. Run `get_idf` first for build/run.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+APPS = os.path.join(ROOT, "apps")
+HOST = os.environ.get("CPX_HOST", "cardputer.local")
+TOKEN = os.environ.get("CPX_TOKEN", "")
+NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
+
+
+class CpxError(Exception):
+    pass
+
+
+# ---------- HTTP ----------
+
+def request(method, path, body=None, timeout=10):
+    url = f"http://{HOST}{path}"
+    req = urllib.request.Request(url, data=body, method=method)
+    if TOKEN:
+        req.add_header("X-CPX-Token", TOKEN)
+    if body is not None:
+        req.add_header("Content-Type", "application/octet-stream")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, dict(resp.headers), resp.read()
+    except urllib.error.HTTPError as e:
+        msg = e.read().decode(errors="replace").strip()
+        raise CpxError(f"{method} {path}: HTTP {e.code} {msg}")
+    except (urllib.error.URLError, OSError) as e:
+        reason = getattr(e, "reason", e)
+        raise CpxError(
+            f"cannot reach {HOST} ({reason}).\n"
+            f"  - Is the platform running and showing a Wi-Fi IP?\n"
+            f"  - If .local does not resolve, use the IP: CPX_HOST=<ip> cpx ..."
+        )
+
+
+def get_json(path):
+    _, _, body = request("GET", path)
+    return json.loads(body)
+
+
+# ---------- helpers ----------
+
+def check_name(name):
+    if not NAME_RE.match(name):
+        raise CpxError("app name must be 1-32 chars of A-Z a-z 0-9 _ -")
+
+
+def app_dir(name):
+    d = os.path.join(APPS, name)
+    if not os.path.isdir(d):
+        raise CpxError(f"no such app: apps/{name} (create it with: cpx new {name})")
+    return d
+
+
+def elf_path(name):
+    return os.path.join(app_dir(name), "build", f"{name}.app.elf")
+
+
+# ---------- commands ----------
+
+def cmd_new(name):
+    check_name(name)
+    dst = os.path.join(APPS, name)
+    if os.path.exists(dst):
+        raise CpxError(f"apps/{name} already exists")
+    src = os.path.join(APPS, "_template")
+    shutil.copytree(src, dst, ignore=shutil.ignore_patterns("build", "sdkconfig", "sdkconfig.old",
+                                                            "managed_components", "dependencies.lock"))
+    cm = os.path.join(dst, "CMakeLists.txt")
+    with open(cm) as f:
+        text = f.read()
+    with open(cm, "w") as f:
+        f.write(text.replace("APPNAME", name))
+    print(f"created apps/{name}  (edit apps/{name}/main/main.c, then: cpx run {name})")
+
+
+def cmd_build(name):
+    check_name(name)
+    d = app_dir(name)
+    if shutil.which("idf.py") is None:
+        raise CpxError("idf.py not found. Run get_idf first.")
+    if not os.path.exists(os.path.join(d, "sdkconfig")):
+        subprocess.run(["idf.py", "set-target", "esp32s3"], cwd=d, check=True,
+                       stdout=subprocess.DEVNULL)
+    print(f"[cpx] building apps/{name} ...")
+    r = subprocess.run(["idf.py", "build"], cwd=d, stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, text=True)
+    if r.returncode != 0:
+        # show the compiler errors, not the whole build log
+        lines = r.stdout.splitlines()
+        errs = [l for l in lines if "error" in l.lower() or "warning" in l.lower()]
+        print("\n".join(errs[-40:] or lines[-40:]))
+        raise CpxError("build failed")
+    path = elf_path(name)
+    print(f"[cpx] built {os.path.relpath(path, ROOT)} ({os.path.getsize(path)} bytes)")
+
+
+def cmd_push(name):
+    check_name(name)
+    path = elf_path(name)
+    if not os.path.exists(path):
+        raise CpxError(f"{os.path.relpath(path, ROOT)} not found; run: cpx build {name}")
+    with open(path, "rb") as f:
+        data = f.read()
+    request("PUT", f"/apps/{name}", data, timeout=30)
+    print(f"[cpx] uploaded {name}.elf ({len(data)} bytes) to {HOST}")
+
+
+def follow_log(since, until_run_id=None):
+    """Print log from `since`. With until_run_id, stop once that run is done."""
+    exit_code = None
+    while True:
+        _, hdr, body = request("GET", f"/log?since={since}")
+        if body:
+            sys.stdout.write(body.decode(errors="replace"))
+            sys.stdout.flush()
+        since = int(hdr.get("X-Next", since))
+        if until_run_id is not None and int(hdr.get("X-Done-Id", 0)) >= until_run_id and not body:
+            exit_code = int(hdr.get("X-Exit", 0))
+            return since, exit_code
+        if not body:
+            time.sleep(0.2)
+
+
+def cmd_run(name, args):
+    cmd_build(name)
+    cmd_push(name)
+    start = get_json("/info")["log_end"]
+    _, _, body = request("POST", f"/run/{name}", " ".join(args).encode())
+    run_id = json.loads(body)["run_id"]
+    try:
+        _, code = follow_log(start, until_run_id=run_id)
+    except KeyboardInterrupt:
+        print("\n[cpx] stopped following. The app may still be running; "
+              "`cpx reboot` restarts the platform.")
+        return 130
+    info = get_json("/info")
+    if info.get("last_err"):
+        print(f"[cpx] load failed ({info['last_err']}): usually a function the platform "
+              f"does not export. See the log above.")
+        return 1
+    print(f"[cpx] {name} exited with {code}")
+    return 0
+
+
+def cmd_ls():
+    apps = get_json("/apps")
+    if not apps:
+        print("(no apps on SD)")
+    for a in sorted(apps, key=lambda a: a["name"]):
+        print(f"{a['name']:<32} {a['size']:>8} B")
+
+
+def cmd_info():
+    print(json.dumps(get_json("/info"), indent=2))
+
+
+def cmd_log(args):
+    if "-f" in args:
+        try:
+            follow_log(0)
+        except KeyboardInterrupt:
+            pass
+    else:
+        _, _, body = request("GET", "/log?since=0")
+        sys.stdout.write(body.decode(errors="replace"))
+
+
+def cmd_reboot():
+    try:
+        request("POST", "/reboot", b"", timeout=3)
+    except CpxError:
+        pass  # connection may drop while rebooting
+    print("[cpx] reboot requested")
+
+
+def main(argv):
+    if len(argv) < 2 or argv[1] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    cmd, rest = argv[1], argv[2:]
+    try:
+        if cmd == "run" and rest:
+            return cmd_run(rest[0], rest[1:])
+        if cmd == "new" and rest:
+            return cmd_new(rest[0])
+        if cmd == "build" and rest:
+            return cmd_build(rest[0])
+        if cmd == "push" and rest:
+            return cmd_push(rest[0])
+        if cmd == "ls":
+            return cmd_ls()
+        if cmd == "info":
+            return cmd_info()
+        if cmd == "log":
+            return cmd_log(rest)
+        if cmd == "reboot":
+            return cmd_reboot()
+        print(__doc__)
+        return 2
+    except CpxError as e:
+        print(f"[cpx] {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv) or 0)

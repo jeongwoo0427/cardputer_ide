@@ -10,4 +10,4 @@ M5Stack Cardputer ADV에서 임베디드 기기 제어를 C로 배우기 위한 
 
 - 계획서: [docs/PLAN.md](docs/PLAN.md)
 - 환경 준비: [docs/SETUP-macos.md](docs/SETUP-macos.md)
-- 현재 단계: **P1** — [docs/P1-TEST.md](docs/P1-TEST.md) (P0 완료: [결과](docs/notes/P0-results.md))
+- 현재 단계: **P2** — [docs/P2-TEST.md](docs/P2-TEST.md) (P0·P1 완료, [P0 결과](docs/notes/P0-results.md))

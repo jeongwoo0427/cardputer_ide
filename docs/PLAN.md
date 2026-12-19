@@ -187,7 +187,7 @@ P1이 실패하면 로더를 WAMR(WebAssembly)로 바꾼다. 이 경우 앱은 w
 - **`idf.py flash` 금지.** 부트로더와 파티션 테이블을 덮어써서 Launcher가 지워진다.
 - 플랫폼 업데이트: 앱 전용 `.bin` → SD카드 → Launcher 설치.
 - 레슨 프로그램: `cpx run`으로 무선 실행. 설치가 필요 없다.
-- 자체 데이터 파티션은 만들지 않는다. 파일은 SD카드, 설정은 NVS에 둔다.
+- 자체 데이터 파티션은 만들지 않고 NVS에도 쓰지 않는다 (Launcher와 공유하는 영역). 앱과 설정(Wi‑Fi 등)은 모두 SD카드 `cpx/`에 둔다.
 - 작업 전 플래시 백업: `esptool.py read_flash 0 0x800000 backup.bin`
 
 ## 7. 리스크

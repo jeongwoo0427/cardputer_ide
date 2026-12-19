@@ -1,0 +1,49 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+#include "esp_err.h"
+#include "pf_loader.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define PF_APP_DIR       "/sdcard/cpx/apps"
+#define PF_APP_NAME_MAX  32
+
+typedef enum {
+    PF_RUN_IDLE = 0,
+    PF_RUN_RUNNING,
+} pf_run_state_t;
+
+typedef struct {
+    pf_run_state_t  state;
+    char            app[PF_APP_NAME_MAX + 1];  /* running app, or last one */
+    uint32_t        run_id;                    /* increments on every submit */
+    uint32_t        done_id;                   /* run_id of the last finished run */
+    bool            has_last;
+    pf_run_result_t last;                      /* result of run done_id */
+} pf_runner_status_t;
+
+/** Start the app runner task. Apps run there, one at a time. */
+esp_err_t pf_runner_start(void);
+
+/**
+ * Queue an app run.
+ * @param app   name without extension; file is PF_APP_DIR/<app>.elf
+ * @param args  space separated arguments (may be NULL)
+ * @param run_id  out: id of this run
+ * @return ESP_ERR_INVALID_STATE if an app is already running,
+ *         ESP_ERR_INVALID_ARG for a bad name
+ */
+esp_err_t pf_runner_submit(const char *app, const char *args, uint32_t *run_id);
+
+void pf_runner_get_status(pf_runner_status_t *out);
+
+/** true if @p name is 1..32 chars of [A-Za-z0-9_-] */
+bool pf_app_name_valid(const char *name);
+
+#ifdef __cplusplus
+}
+#endif
