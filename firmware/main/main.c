@@ -194,8 +194,12 @@ void app_main(void)
             pf_ui_rowf(test_row++, PF_GREEN, PF_BLACK, "%s: rc=%d used %uK", boot_tests[i],
                        r->exit_code, (unsigned)((r->heap_before - r->heap_loaded) / 1024));
         } else {
-            pf_ui_rowf(test_row++, i == 1 ? PF_GREEN : PF_RED, PF_BLACK, "%s: %.22s",
-                       boot_tests[i], r->error);
+            /* crash.wasm is expected to trap; anything else failing is red */
+            uint16_t c = i == 1 ? PF_GREEN : PF_RED;
+            pf_ui_rowf(test_row++, c, PF_BLACK, "%s: %s", boot_tests[i],
+                       i == 1 ? "trapped (expected)" : "FAILED");
+            pf_ui_rowf(15, c, PF_BLACK, "%.30s", r->error);
+            ESP_LOGW(TAG, "boot test %s: %s", boot_tests[i], r->error);
         }
     }
 
