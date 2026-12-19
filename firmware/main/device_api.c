@@ -7,14 +7,20 @@
  *   POST /device/preview    {"brightness": n}  show for a moment, not saved
  *   POST /device/password   {"password": "..."}  "" removes it (sessions end)
  *   POST /device/sleep      deep sleep now
+ *   GET  /coredump          last crash dump (ELF core, for esp-coredump); ?summary=1 JSON
+ *   DELETE /coredump        erase it
  * Wi-Fi itself is /wifi/status|scan|join|forget (pf_web.c).
  */
+#include <stdlib.h>
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "cJSON.h"
 #include "esp_app_desc.h"
 #include "esp_http_server.h"
+#include "esp_core_dump.h"
+#include "esp_flash.h"
+#include "esp_partition.h"
 #include "pf_board.h"
 #include "pf_net.h"
 #include "pf_usb.h"
@@ -190,6 +196,65 @@ static esp_err_t h_sleep(httpd_req_t *req)
     return send_json(req, NULL, j);
 }
 
+static esp_err_t h_coredump(httpd_req_t *req)
+{
+    if (!pf_http_authorized(req)) {
+        return ESP_OK;
+    }
+    if (req->method == HTTP_DELETE) {
+        esp_core_dump_image_erase();
+        cJSON *j = cJSON_CreateObject();
+        cJSON_AddBoolToObject(j, "ok", true);
+        return send_json(req, NULL, j);
+    }
+    size_t addr = 0, size = 0;
+    bool have = esp_core_dump_image_get(&addr, &size) == ESP_OK && size > 0;
+    char q[32] = "";
+    httpd_req_get_url_query_str(req, q, sizeof(q));
+    if (strstr(q, "summary")) {
+        cJSON *j = cJSON_CreateObject();
+        cJSON_AddBoolToObject(j, "present", have);
+        cJSON_AddNumberToObject(j, "size", have ? size : 0);
+        esp_core_dump_summary_t *s = calloc(1, sizeof(*s));
+        if (have && s && esp_core_dump_get_summary(s) == ESP_OK) {
+            char pc[12];
+            cJSON_AddStringToObject(j, "task", s->exc_task);
+            snprintf(pc, sizeof(pc), "0x%08lx", (unsigned long)s->exc_pc);
+            cJSON_AddStringToObject(j, "pc", pc);
+            cJSON *bt = cJSON_AddArrayToObject(j, "backtrace");
+            for (uint32_t i = 0; i < s->exc_bt_info.depth && i < 16; i++) {
+                snprintf(pc, sizeof(pc), "0x%08lx", (unsigned long)s->exc_bt_info.bt[i]);
+                cJSON_AddItemToArray(bt, cJSON_CreateString(pc));
+            }
+            cJSON_AddBoolToObject(j, "bt_corrupted", s->exc_bt_info.corrupted);
+            snprintf(pc, sizeof(pc), "%lu", (unsigned long)s->ex_info.exc_cause);
+            cJSON_AddStringToObject(j, "cause", pc);
+        }
+        free(s);
+        return send_json(req, NULL, j);
+    }
+    if (!have) {
+        return send_err(req, "404 Not Found", "no crash dump");
+    }
+    httpd_resp_set_type(req, "application/octet-stream");
+    httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"coredump.elf\"");
+    uint8_t *buf = malloc(2048);
+    if (!buf) {
+        return send_err(req, "500 Internal Server Error", "no memory");
+    }
+    esp_err_t err = ESP_OK;
+    for (size_t off = 0; off < size && err == ESP_OK; off += 2048) {
+        size_t n = size - off < 2048 ? size - off : 2048;
+        err = esp_flash_read(NULL, buf, addr + off, n);
+        if (err == ESP_OK) {
+            err = httpd_resp_send_chunk(req, (const char *)buf, n);
+        }
+    }
+    free(buf);
+    httpd_resp_send_chunk(req, NULL, 0);
+    return err;
+}
+
 void device_api_register(httpd_handle_t srv)
 {
     const httpd_uri_t uris[] = {
@@ -198,6 +263,8 @@ void device_api_register(httpd_handle_t srv)
         {.uri = "/device/preview",  .method = HTTP_POST, .handler = h_preview},
         {.uri = "/device/password", .method = HTTP_POST, .handler = h_password},
         {.uri = "/device/sleep",    .method = HTTP_POST, .handler = h_sleep},
+        {.uri = "/coredump",        .method = HTTP_GET,  .handler = h_coredump},
+        {.uri = "/coredump",        .method = HTTP_DELETE, .handler = h_coredump},
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) {
         httpd_register_uri_handler(srv, &uris[i]);

@@ -55,3 +55,8 @@ CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 # mDNS: STA, AP and the USB network (no predefined Ethernet slot)
 CONFIG_MDNS_PREDEF_NETIF_ETH=n
 CONFIG_MDNS_MAX_INTERFACES=3
+
+# Crash dumps go to the coredump partition; the IDE downloads them (GET /coredump)
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
+CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y
+CONFIG_ESP_COREDUMP_CHECK_BOOT=y
