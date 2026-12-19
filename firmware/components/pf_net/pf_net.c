@@ -464,9 +464,17 @@ static void start_services(void)
 void pf_net_add_interface(esp_netif_t *nif)
 {
     start_services();
-    if (mdns_register_netif(nif) == ESP_OK) {
-        mdns_netif_action(nif, MDNS_EVENT_ENABLE_IP4 | MDNS_EVENT_ANNOUNCE_IP4);
+    esp_err_t err = mdns_register_netif(nif);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "mDNS on extra interface: %s", esp_err_to_name(err));
+        return;
     }
+    pf_net_interface_up(nif);
+}
+
+void pf_net_interface_up(esp_netif_t *nif)
+{
+    mdns_netif_action(nif, MDNS_EVENT_ENABLE_IP4 | MDNS_EVENT_ANNOUNCE_IP4);
 }
 
 /* ---------- hotspot ---------- */

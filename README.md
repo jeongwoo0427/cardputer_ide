@@ -16,4 +16,4 @@ A learning platform for controlling embedded hardware in C (and Python) on the M
 The USB port defaults to **network mode** (CDC-ECM: macOS, Linux, iPadOS, Android), so esptool can't attach. To flash over USB, pick Settings → "Reboot for flashing (USB serial)" on the Cardputer (flash-usb.command asks for this automatically when it can reach the device).
 
 - Plan: [docs/PLAN.md](docs/PLAN.md) · Setup: [docs/SETUP-macos.md](docs/SETUP-macos.md)
-- Current: **0.9.6** — mDNS name `cardputer-ide.local`, backlight PWM at 256 Hz (at 5 kHz the screen stayed dark), screen brightness and automatic dim / off / sleep, IDE settings dialog (all settings and device control), dark / light theme, internet updates, app icon grid, USB network, OTA
+- Current: **0.9.7** — mDNS name `cardputer-ide.local` (also over the USB cable), backlight PWM at 256 Hz (at 5 kHz the screen stayed dark), screen brightness and automatic dim / off / sleep, IDE settings dialog (all settings and device control), dark / light theme, internet updates, app icon grid, USB network, OTA

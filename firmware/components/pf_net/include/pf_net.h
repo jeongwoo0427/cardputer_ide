@@ -87,6 +87,8 @@ bool pf_http_authorized(httpd_req_t *req);
 
 /** Serve the HTTP API and mDNS on an extra interface too (e.g. USB network). */
 void pf_net_add_interface(esp_netif_t *nif);
+/* Call when that interface comes up (e.g. a USB host attached) to announce the mDNS name there. */
+void pf_net_interface_up(esp_netif_t *nif);
 
 /** Turn the own hotspot (CardputerIDE-xxxx) on/off now. */
 esp_err_t pf_net_hotspot(bool on);

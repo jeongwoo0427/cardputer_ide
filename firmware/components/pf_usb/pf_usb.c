@@ -147,6 +147,7 @@ static void watch_task(void *arg)
             ESP_LOGI(TAG, "USB host %s", m ? "attached" : "detached");
             if (m) {
                 esp_netif_action_connected(s_netif, NULL, 0, NULL);
+                pf_net_interface_up(s_netif);   /* answer cardputer-ide.local on the cable */
             } else {
                 esp_netif_action_disconnected(s_netif, NULL, 0, NULL);
             }
