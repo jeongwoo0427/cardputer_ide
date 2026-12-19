@@ -1181,7 +1181,7 @@ function renderStatus() {
   const row = (k, ...v) => { const r = el('div', 'srow'); const vv = el('div'); vv.append(...v); r.append(el('span', 'k', k), vv); p.append(r); };
   if (i.bat_pct >= 0) {
     const t = el('div', 'batrow'); t.innerHTML = batterySvg(i.bat_pct, i.charging);
-    t.append(` ${i.bat_pct}%`, el('span', 'sub', `  ${(i.bat_mv / 1000).toFixed(2)} V · ${i.usb ? 'on USB (charges only with the power switch on)' : 'on battery'}`));
+    t.append(` ${i.bat_pct}%`, el('span', 'sub', `  ${(i.bat_mv / 1000).toFixed(2)} V · ${i.usb ? 'on USB (charges only with the power switch on)' : i.charging ? 'charging (voltage rising)' : 'on battery'}`));
     row('Battery', t, gauge(i.bat_pct / 100, i.bat_pct <= 15 ? 'bad' : i.bat_pct <= 35 ? 'warn' : 'ok'));
   } else row('Battery', el('span', 'sub', 'no battery (USB power)'));
   if (i.heap_total) {

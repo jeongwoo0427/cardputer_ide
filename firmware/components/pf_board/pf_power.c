@@ -3,6 +3,7 @@
  * power detection. Readings are averaged and cached for 2 s.
  */
 #include <stdbool.h>
+#include <stdlib.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "esp_adc/adc_oneshot.h"
@@ -25,6 +26,9 @@ static int s_ema = -1;          /* smoothed mV */
 static int s_shown = -1;        /* percent last reported */
 static bool s_was_usb;
 static int s_samples;           /* readings since the average (re)started */
+static int s_trend_mv = -1;     /* average one minute ago (charger guess) */
+static int64_t s_trend_at;
+static bool s_rising;
 static bool (*s_usb_fn)(void);
 
 void pf_board_set_usb_probe(bool (*fn)(void)) { s_usb_fn = fn; }
@@ -102,7 +106,8 @@ void pf_board_battery(pf_battery_t *out)
              * The level is only a voltage reading (the board cannot measure current or see
              * the charger), and the voltage sags with Wi-Fi bursts and the backlight and rises
              * on USB. So: a slow average (about 30 s at one reading per 2 s), and the percent
-             * only goes down on battery and only up on USB; it starts over when USB changes.
+             * only moves when it is 3 points away from what is shown. A plain charger can't
+             * be seen either (no USB data), so a steady rise of the average counts as charging.
              */
             int mv = sum / n * 2;                           /* 1:2 divider */
             if (s_ema < 0 || b.usb != s_was_usb) {
@@ -117,13 +122,18 @@ void pf_board_battery(pf_battery_t *out)
             b.mv = s_ema;
             b.present = b.mv > 2500;
             int pct = mv_to_pct(b.mv);
-            if (s_shown >= 0 && s_samples > 15) {         /* after ~30 s of settling */
-                pct = b.usb ? (pct > s_shown ? pct : s_shown) : (pct < s_shown ? pct : s_shown);
+            if (s_shown >= 0 && s_samples > 15 && abs(pct - s_shown) < 3 && pct != 100 && pct != 0) {
+                pct = s_shown;                                  /* hysteresis: ignore small wobble */
             }
             s_shown = pct;
             b.pct = pct;
-            /* a guess: on USB with the switch on the cell charges until it reads full */
-            b.charging = b.usb && b.present && pct < 100;
+            if (s_trend_mv < 0 || now - s_trend_at >= 60000000LL) {
+                s_rising = s_trend_mv > 0 && s_ema - s_trend_mv >= 15;   /* +15 mV a minute */
+                s_trend_mv = s_ema;
+                s_trend_at = now;
+            }
+            /* a guess either way: the board has no charge-status pin */
+            b.charging = b.present && pct < 100 && (b.usb || s_rising);
         }
     }
     s_last = b;
