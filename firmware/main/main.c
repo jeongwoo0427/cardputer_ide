@@ -47,10 +47,11 @@ static void log_partitions(void)
     esp_partition_iterator_release(it);
 }
 
-static void draw_orientation_test(void)
+static void draw_orientation_test(const char *label)
 {
     const int w = BOARD_LCD_WIDTH, h = BOARD_LCD_HEIGHT;
     pf_ui_clear(PF_NAVY);
+    pf_ui_text(56, 24, 2, PF_CYAN, PF_NAVY, label);
     pf_ui_fill(0, 0, w, 1, PF_RED);         /* top    */
     pf_ui_fill(0, h - 1, w, 1, PF_RED);     /* bottom */
     pf_ui_fill(0, 0, 1, h, PF_GREEN);       /* left   */
@@ -82,8 +83,16 @@ void app_main(void)
     if (lcd_err != ESP_OK) {
         ESP_LOGE(TAG, "LCD init failed: %s", esp_err_to_name(lcd_err));
     } else {
-        draw_orientation_test();
-        vTaskDelay(pdMS_TO_TICKS(3000));
+        /* Sweep the column offset around the default so the right one can be
+         * read off the screen: both green lines must touch the edges. */
+        for (int gx = CONFIG_PF_LCD_GAP_X - 2; gx <= CONFIG_PF_LCD_GAP_X + 2; gx++) {
+            char label[16];
+            snprintf(label, sizeof(label), "GAP X %d", gx);
+            pf_ui_set_gap(gx, CONFIG_PF_LCD_GAP_Y);
+            draw_orientation_test(label);
+            vTaskDelay(pdMS_TO_TICKS(3000));
+        }
+        pf_ui_set_gap(CONFIG_PF_LCD_GAP_X, CONFIG_PF_LCD_GAP_Y);
     }
 
     /* ---- where Launcher put us ---- */

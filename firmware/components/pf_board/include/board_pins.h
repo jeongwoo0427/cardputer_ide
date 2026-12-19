@@ -20,7 +20,7 @@
 #define BOARD_I2C_SCL       9
 #define BOARD_I2C_ADDR_ES8311   0x18
 #define BOARD_I2C_ADDR_TCA8418  0x34
-#define BOARD_I2C_ADDR_BMI270   0x68
+#define BOARD_I2C_ADDR_BMI270   0x69  /* SDO high on ADV (verified on device, P0) */
 
 /* Keyboard controller interrupt */
 #define BOARD_KBD_INT       11

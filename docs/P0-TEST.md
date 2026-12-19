@@ -37,7 +37,7 @@ part <이름> <크기>K         ← Launcher가 넣어준 파티션
   @0x...... flash 8MB
 heap ...K max ...K        ← 남는 메모리
 exec ...K max ...K mp:off ← ELF 앱이 올라갈 메모리
-i2c 18 34 68              ← 초록이면 정상
+i2c 18 34 69              ← 초록이면 정상
 sd  ...MB .. items        ← 초록이면 정상
 uptime ..s
 ```

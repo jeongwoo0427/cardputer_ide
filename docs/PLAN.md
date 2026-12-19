@@ -36,7 +36,7 @@ Claude는 실기가 없다. 그래서 플랫폼 릴리스마다 사용자가 설
 | 내부 I2C 버스 | — | SDA G8, SCL G9 |
 | 키보드 | TCA8418 | I2C 0x34, INT G11 |
 | 오디오 코덱 | ES8311 | I2C 0x18, I2S SCLK G41 / LRCK G43 / DSDIN G42 / ASDOUT G46 |
-| IMU | BMI270 | I2C 0x68 |
+| IMU | BMI270 | I2C 0x69 (SDO=High, P0 실측) |
 | IR 송신 | IR LED | G44 |
 | microSD | — | SPI: CLK G40, MOSI G14, MISO G39, CS G12 |
 | 배터리 전압 | 분압 + ADC | G10 |
@@ -148,7 +148,7 @@ firmware/components/
 |---|---|---|---|
 | L01 | GPIO | 핀 설정, IO MUX와 GPIO 매트릭스, `gpio` 드라이버와 레지스터(`GPIO_OUT_W1TS_REG`) 직접 쓰기 비교 | 백라이트 깜빡임, 두 방식의 토글 속도 파형 비교 |
 | L02 | 타이머·인터럽트 | `gptimer`, ISR 작성 규칙, ISR→태스크 통지, 버튼 디바운스 | ISR 지연 시간 측정 |
-| L03 | I2C 기초 | 버스 초기화, START/ACK/NACK, 반복 START, 주소 스캔, 칩 ID 레지스터 읽기 | 0x18/0x34/0x68 응답, 파형 해석 |
+| L03 | I2C 기초 | 버스 초기화, START/ACK/NACK, 반복 START, 주소 스캔, 칩 ID 레지스터 읽기 | 0x18/0x34/0x69 응답, 파형 해석 |
 | L04 | 키보드 (TCA8418) | 레지스터 맵, 키 매트릭스 설정, INT 핀, 이벤트 FIFO | 키 입력이 이벤트로 출력됨 |
 | L05 | LCD (ST7789) | SPI 설정, 초기화 명령 시퀀스, 135×240 창 오프셋, DC 핀, DMA 전송 | 화면 채우기, 비트맵 폰트 출력, 속도 측정 |
 | L06 | PWM (LEDC) | 주파수·분해능·듀티 계산 | 백라이트 밝기 조절, 파형 듀티 확인 |
@@ -212,7 +212,7 @@ P1이 실패하면 로더를 WAMR(WebAssembly)로 바꾼다. 이 경우 앱은 w
 
 - 보유한 외부 모듈의 정확한 모델명 (L12 이후 확정용)
 - RGB LED 데이터 핀
-- Launcher가 ADV에 잡는 앱 파티션 크기 (P0에서 확인)
+- ~~Launcher 앱 파티션 크기~~ → 앱 크기에 맞춰 새로 만듦 (P0 실측: 320K @0x170000)
 
 ## 참고 자료
 

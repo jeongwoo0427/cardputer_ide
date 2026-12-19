@@ -161,6 +161,16 @@ void pf_ui_clear(uint16_t color)
     pf_ui_fill(0, 0, BOARD_LCD_WIDTH, BOARD_LCD_HEIGHT, color);
 }
 
+void pf_ui_set_gap(int gap_x, int gap_y)
+{
+    /* Blank the whole 320x240 controller RAM first, so pixels left over from
+     * a previous offset can't show up at the edges and fool the eye. */
+    esp_lcd_panel_set_gap(s_panel, 0, 0);
+    pf_ui_fill(0, 0, 320, 240, PF_BLACK);
+    esp_lcd_panel_set_gap(s_panel, gap_x, gap_y);
+    ESP_LOGI(TAG, "gap set to %d,%d", gap_x, gap_y);
+}
+
 static void draw_glyph(int x, int y, int scale, uint16_t fg, uint16_t bg, char ch)
 {
     if (ch < 0x20 || ch > 0x7E) {

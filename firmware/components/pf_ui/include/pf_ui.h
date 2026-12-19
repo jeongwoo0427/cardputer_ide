@@ -27,6 +27,9 @@ esp_err_t pf_ui_init(void);
 void pf_ui_fill(int x, int y, int w, int h, uint16_t color);
 void pf_ui_clear(uint16_t color);
 
+/** Change the panel RAM offset at runtime (used by the orientation test). */
+void pf_ui_set_gap(int gap_x, int gap_y);
+
 /** Draw text at pixel position with integer scale (1 = 8x8 glyphs). */
 void pf_ui_text(int x, int y, int scale, uint16_t fg, uint16_t bg, const char *s);
 
