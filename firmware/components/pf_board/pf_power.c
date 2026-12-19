@@ -11,6 +11,8 @@
 #include "esp_adc/adc_cali_scheme.h"
 #include "esp_timer.h"
 #include "esp_log.h"
+#include "esp_attr.h"
+#include "esp_system.h"
 #include "board_pins.h"
 #include "pf_board.h"
 
@@ -26,9 +28,12 @@ static int s_ema = -1;          /* smoothed mV */
 static int s_shown = -1;        /* percent last reported */
 static bool s_was_usb;
 static int s_samples;           /* readings since the average (re)started */
-static int s_trend_mv = -1;     /* average one minute ago (charger guess) */
+static int s_trend_mv = -1;     /* average at the start of the trend window (charger guess) */
 static int64_t s_trend_at;
 static bool s_rising;
+/* the charger guess survives a soft reboot (OTA, reset) while the charger stays in */
+static RTC_NOINIT_ATTR uint32_t s_rtc_chg;
+#define RTC_CHG_ON 0x43484731u  /* "CHG1" */
 static bool (*s_usb_fn)(void);
 
 void pf_board_set_usb_probe(bool (*fn)(void)) { s_usb_fn = fn; }
@@ -78,6 +83,11 @@ void pf_board_battery(pf_battery_t *out)
 {
     if (!s_mu) {
         s_mu = xSemaphoreCreateMutex();
+        esp_reset_reason_t why = esp_reset_reason();
+        s_rising = s_rtc_chg == RTC_CHG_ON && why != ESP_RST_POWERON && why != ESP_RST_BROWNOUT;
+        if (!s_rising) {
+            s_rtc_chg = 0;
+        }
     }
     xSemaphoreTake(s_mu, portMAX_DELAY);
     int64_t now = esp_timer_get_time();
@@ -115,10 +125,12 @@ void pf_board_battery(pf_battery_t *out)
             if (s_ema > 0 && s_samples > 3) {
                 if (mv - s_ema >= 45) {
                     s_rising = true;
+                    s_rtc_chg = RTC_CHG_ON;
                     s_trend_mv = s_ema;
                     s_trend_at = now;
                 } else if (s_ema - mv >= 45) {
                     s_rising = false;
+                    s_rtc_chg = 0;
                     s_trend_mv = s_ema;
                     s_trend_at = now;
                 }
@@ -140,12 +152,14 @@ void pf_board_battery(pf_battery_t *out)
             }
             s_shown = pct;
             b.pct = pct;
-            if (s_trend_mv < 0 || now - s_trend_at >= 60000000LL) {
-                if (s_trend_mv > 0 && s_ema - s_trend_mv >= 15) {          /* +15 mV a minute */
+            if (s_trend_mv < 0 || now - s_trend_at >= 120000000LL) {
+                /* constant-current charging lifts the cell only a few mV a minute */
+                if (s_trend_mv > 0 && s_ema - s_trend_mv >= 8) {           /* +8 mV in 2 min */
                     s_rising = true;
-                } else if (s_trend_mv > 0 && s_ema - s_trend_mv <= -5) {   /* falling: on battery */
+                } else if (s_trend_mv > 0 && s_ema - s_trend_mv <= -6) {   /* falling: on battery */
                     s_rising = false;
-                }                                                         /* flat: keep (full-ish charge) */
+                }
+                s_rtc_chg = s_rising ? RTC_CHG_ON : 0;                                                         /* flat: keep (full-ish charge) */
                 s_trend_mv = s_ema;
                 s_trend_at = now;
             }
