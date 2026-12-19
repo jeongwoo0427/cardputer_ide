@@ -9,6 +9,7 @@
  *
  * Keys: up = ; (or fn+;)  down = . (or fn+.)  select = Enter
  *       back / stop = Esc (fn+`), ` , Backspace or the G0 button
+ *       text fields: type normally; Esc (fn+`) or G0 cancels, Tab shows/hides
  */
 #include <dirent.h>
 #include <stdio.h>
@@ -27,6 +28,7 @@
 #include "pf_net.h"
 #include "pf_runner.h"
 #include "pf_ui.h"
+#include "qrcode.h"
 #include "ui.h"
 
 #define ROW_TITLE  0
@@ -88,8 +90,16 @@ static void net_line(char *out, size_t n)
     pf_net_get_status(&net);
     switch (net.state) {
     case PF_NET_CONNECTED:  snprintf(out, n, "wifi %s", net.ip); break;
-    case PF_NET_CONNECTING: snprintf(out, n, "wifi joining %.17s", net.ssid); break;
-    default:                snprintf(out, n, "wifi off"); break;
+    case PF_NET_CONNECTING: snprintf(out, n, "wifi joining %.8s", net.ssid); break;
+    default:
+        if (net.ap_on) {
+            snprintf(out, n, "hotspot %s", net.ap_ssid);
+        } else if (net.state == PF_NET_IDLE) {
+            snprintf(out, n, "wifi not set up");
+        } else {
+            snprintf(out, n, "wifi searching");
+        }
+        break;
     }
 }
 
@@ -380,23 +390,307 @@ static void info_screen(const char *ttl, void (*fill)(char lines[][PF_UI_COLS + 
     }
 }
 
-static void fill_webui(char l[][PF_UI_COLS + 1], int *n)
+/* ---------- network screens ---------- */
+
+static void fill_wifi(char l[][PF_UI_COLS + 1], int *n);
+
+/* Yes/no question. Enter = yes. */
+static bool confirm(const char *ttl, const char *q1, const char *q2)
 {
-    pf_net_status_t net;
-    pf_net_get_status(&net);
-    int i = 0;
-    snprintf(l[i++], PF_UI_COLS + 1, "mode: same network (STA)");
-    if (net.state == PF_NET_CONNECTED) {
-        snprintf(l[i++], PF_UI_COLS + 1, "open in a browser:");
-        snprintf(l[i++], PF_UI_COLS + 1, " http://%s", net.ip);
-        snprintf(l[i++], PF_UI_COLS + 1, " http://%.18s.local", net.host);
-    } else {
-        snprintf(l[i++], PF_UI_COLS + 1, "not connected to Wi-Fi");
+    title(ttl);
+    clear_body();
+    pf_ui_line(ROW_FIRST, PF_YELLOW, C_BG, q1);
+    pf_ui_line(ROW_FIRST + 1, C_FG, C_BG, q2 ? q2 : "");
+    hint(" Enter: yes  Esc: no");
+    pf_kbd_flush();
+    while (1) {
+        pf_key_t k;
+        if (!pf_kbd_get(&k, portMAX_DELAY)) {
+            continue;
+        }
+        if (k_enter(&k)) {
+            return true;
+        }
+        if (k.key == PF_KEY_ESC || k.key == PF_KEY_G0 || k.key == PF_KEY_BACKSPACE) {
+            return false;
+        }
     }
-    i++;
-    snprintf(l[i++], PF_UI_COLS + 1, "hotspot + QR: coming in P5");
-    snprintf(l[i++], PF_UI_COLS + 1, "web IDE: coming in P6");
-    *n = i;
+}
+
+/*
+ * One-line text entry (wraps over 3 rows). Returns false when cancelled.
+ * Every printable key is text here, including ; . ` and Backspace edits,
+ * so only Esc (fn+`) and G0 leave the field.
+ */
+#define TI_ROW 5
+static bool text_input(const char *ttl, const char *prompt, char *buf, size_t max, bool secret)
+{
+    bool show = !secret;
+    title(ttl);
+    clear_body();
+    pf_ui_line(ROW_FIRST + 1, C_DIM, C_BG, prompt);
+    hint(secret ? " Enter:ok Tab:show Esc:cancel" : " Enter: ok  Esc: cancel");
+    pf_kbd_flush();
+    size_t len = strlen(buf);
+    const int w = PF_UI_COLS - 2;
+    while (1) {
+        char shown[3 * 28 + 2];
+        size_t i;
+        for (i = 0; i < len && i < sizeof(shown) - 2; i++) {
+            shown[i] = show ? buf[i] : '*';
+        }
+        shown[i++] = '_';
+        shown[i] = '\0';
+        for (int r = 0; r < 3; r++) {
+            char line[PF_UI_COLS + 1] = " ";
+            size_t off = (size_t)r * w;
+            if (off < i) {
+                snprintf(line, sizeof(line), " %.*s", w, shown + off);
+            }
+            pf_ui_line(TI_ROW + r, PF_WHITE, PF_DKGRAY, line);
+        }
+        char cnt[PF_UI_COLS + 1];
+        snprintf(cnt, sizeof(cnt), "%u/%u chars%s", (unsigned)len, (unsigned)(max - 1),
+                 secret ? (show ? "  (shown)" : "  (hidden)") : "");
+        status(C_DIM, cnt);
+
+        pf_key_t k;
+        if (!pf_kbd_get(&k, portMAX_DELAY)) {
+            continue;
+        }
+        if (k.key == PF_KEY_ENTER) {
+            return true;
+        } else if (k.key == PF_KEY_ESC || k.key == PF_KEY_G0) {
+            return false;
+        } else if (k.key == PF_KEY_BACKSPACE || k.key == PF_KEY_DELETE) {
+            if (len) {
+                buf[--len] = '\0';
+            }
+        } else if (k.key == PF_KEY_TAB) {
+            if (secret) {
+                show = !show;
+                hint(" Enter:ok Tab:show Esc:cancel");
+            }
+        } else if (k.key >= 0x20 && k.key <= 0x7E && len + 1 < max) {
+            buf[len++] = (char)k.key;
+            buf[len] = '\0';
+        }
+    }
+}
+
+/* Wait for a join request to finish. Returns true when connected. */
+static bool join_wait(const char *ssid, uint32_t id)
+{
+    char ttl[PF_UI_COLS];
+    snprintf(ttl, sizeof(ttl), "Wi-Fi: %.22s", ssid);
+    title(ttl);
+    clear_body();
+    hint(" please wait");
+    static const char spin[] = "|/-\\";
+    int64_t deadline = esp_timer_get_time() + 60 * 1000000LL;
+    for (int t = 0;; t++) {
+        pf_net_status_t st;
+        pf_net_get_status(&st);
+        if (st.join_done_id >= id) {
+            char l1[PF_UI_COLS + 1], l2[PF_UI_COLS + 1], l3[PF_UI_COLS + 1];
+            if (st.join_ok) {
+                snprintf(l1, sizeof(l1), "connected");
+                snprintf(l2, sizeof(l2), "ip   %s", st.ip);
+                snprintf(l3, sizeof(l3), "web  http://%.17s.local", st.host);
+                const char *l[] = {l1, "", l2, l3, "", st.nvs_ok ? "saved on this device" : "NOT saved (NVS unavailable)"};
+                message(ttl, l, 6, PF_GREEN);
+                return true;
+            }
+            snprintf(l1, sizeof(l1), "failed: %.22s", pf_net_reason_str(st.last_reason));
+            const char *l[] = {l1, "", "check the password and that", "the network is 2.4 GHz"};
+            message(ttl, l, 4, PF_RED);
+            return false;
+        }
+        char line[PF_UI_COLS + 1];
+        snprintf(line, sizeof(line), "connecting %c", spin[t % 4]);
+        pf_ui_line(ROW_FIRST + 1, PF_YELLOW, C_BG, line);
+        if (esp_timer_get_time() > deadline) {
+            const char *l[] = {"no answer from the network", "", "it keeps trying in the", "background"};
+            message(ttl, l, 4, PF_RED);
+            return false;
+        }
+        pf_key_t k;
+        if (pf_kbd_get(&k, pdMS_TO_TICKS(250)) && (k.key == PF_KEY_ESC || k.key == PF_KEY_G0)) {
+            return false;   /* stop watching; the attempt finishes by itself */
+        }
+    }
+}
+
+/* Ask for a password (unless open/saved) and join. */
+static void join_network(const char *ssid, bool open, bool use_saved)
+{
+    static char pass[65];
+    uint32_t id;
+    char ttl[PF_UI_COLS];
+    snprintf(ttl, sizeof(ttl), "Wi-Fi: %.22s", ssid);
+    pass[0] = '\0';
+    while (1) {
+        const char *p = pass;
+        if (use_saved) {
+            p = NULL;
+        } else if (!open) {
+            char prompt[PF_UI_COLS + 1];
+            snprintf(prompt, sizeof(prompt), "password for %.17s", ssid);
+            if (!text_input(ttl, prompt, pass, sizeof(pass), true)) {
+                return;
+            }
+        }
+        if (pf_net_join(ssid, p, &id) != ESP_OK) {
+            const char *l[] = {"cannot join", "", "password must be 8-63 chars"};
+            message(ttl, l, 3, PF_RED);
+            return;
+        }
+        if (join_wait(ssid, id) || open) {
+            return;
+        }
+        use_saved = false;   /* wrong saved password: ask */
+        if (!confirm(ttl, "try another password?", NULL)) {
+            return;
+        }
+    }
+}
+
+static void bars(char out[5], int rssi)
+{
+    int n = rssi > -55 ? 4 : rssi > -67 ? 3 : rssi > -78 ? 2 : 1;
+    for (int i = 0; i < 4; i++) {
+        out[i] = i < n ? '#' : '.';
+    }
+    out[4] = '\0';
+}
+
+#define MAX_APS 20
+
+static int s_scan_found;
+static void scan_refresh(void)
+{
+    char st[PF_UI_COLS + 1];
+    snprintf(st, sizeof(st), "%d found  * saved  o open", s_scan_found);
+    status(C_DIM, st);
+}
+
+static void scan_screen(void)
+{
+    static pf_net_ap_t aps[MAX_APS];
+    static char labels[MAX_APS + 2][PF_UI_COLS + 1];
+    const char *items[MAX_APS + 2];
+    int sel = 0;
+
+    while (1) {
+        title("Wi-Fi: scan");
+        clear_body();
+        hint(" scanning...");
+        pf_ui_line(ROW_FIRST + 1, PF_YELLOW, C_BG, "looking for networks...");
+        int n = pf_net_scan(aps, MAX_APS);
+        if (n < 0) {
+            const char *l[] = {"scan failed", "", "try again in a moment"};
+            message("Wi-Fi: scan", l, 3, PF_RED);
+            return;
+        }
+        for (int i = 0; i < n; i++) {
+            char b[5];
+            bars(b, aps[i].rssi);
+            snprintf(labels[i], sizeof(labels[i]), "%-20.20s%c%c %s", aps[i].ssid,
+                     aps[i].saved ? '*' : ' ', aps[i].open ? 'o' : ' ', b);
+            items[i] = labels[i];
+        }
+        snprintf(labels[n], sizeof(labels[n]), "[ scan again ]");
+        snprintf(labels[n + 1], sizeof(labels[n + 1]), "[ hidden network ]");
+        items[n] = labels[n];
+        items[n + 1] = labels[n + 1];
+
+        s_scan_found = n;
+        int pick = list_menu("Wi-Fi: pick a network", items, n + 2, &sel, " Enter: join  Esc: back", scan_refresh);
+        if (pick < 0) {
+            return;
+        }
+        if (pick == n) {
+            continue;
+        }
+        if (pick == n + 1) {
+            static char ssid[33];
+            ssid[0] = '\0';
+            if (text_input("Wi-Fi: hidden network", "network name (SSID)", ssid, sizeof(ssid), false) && ssid[0]) {
+                join_network(ssid, false, false);
+                return;
+            }
+            continue;
+        }
+        join_network(aps[pick].ssid, aps[pick].open, aps[pick].saved);
+        return;
+    }
+}
+
+static void saved_screen(void)
+{
+    static char ssids[PF_NET_MAX_SAVED][33];
+    static char labels[PF_NET_MAX_SAVED][PF_UI_COLS + 1];
+    const char *items[PF_NET_MAX_SAVED];
+    int sel = 0;
+    while (1) {
+        int n = pf_net_saved(ssids, PF_NET_MAX_SAVED);
+        if (n == 0) {
+            const char *l[] = {"no saved networks", "", "use Scan & join first"};
+            message("Wi-Fi: saved", l, 3, PF_YELLOW);
+            return;
+        }
+        pf_net_status_t st;
+        pf_net_get_status(&st);
+        for (int i = 0; i < n; i++) {
+            bool cur = st.state == PF_NET_CONNECTED && strcmp(st.ssid, ssids[i]) == 0;
+            snprintf(labels[i], sizeof(labels[i]), "%-22.22s %s", ssids[i], cur ? "<-" : "");
+            items[i] = labels[i];
+        }
+        int pick = list_menu("Wi-Fi: saved", items, n, &sel, " Enter: options  Esc: back", NULL);
+        if (pick < 0) {
+            return;
+        }
+        static const char *const ops[] = {"Connect now", "Forget"};
+        int op_sel = 0;
+        char ttl[PF_UI_COLS];
+        snprintf(ttl, sizeof(ttl), "Wi-Fi: %.22s", ssids[pick]);
+        int op = list_menu(ttl, ops, 2, &op_sel, " Enter: select  Esc: back", NULL);
+        if (op == 0) {
+            join_network(ssids[pick], false, true);
+        } else if (op == 1 && confirm(ttl, "forget this network?", "(password is deleted)")) {
+            pf_net_forget(ssids[pick]);
+        }
+    }
+}
+
+static void wifi_status_refresh(void)
+{
+    pf_net_status_t st;
+    pf_net_get_status(&st);
+    char line[PF_UI_COLS + 1];
+    switch (st.state) {
+    case PF_NET_CONNECTED:  snprintf(line, sizeof(line), "on %.16s %ddBm", st.ssid, st.rssi); break;
+    case PF_NET_CONNECTING: snprintf(line, sizeof(line), "joining %.21s", st.ssid); break;
+    case PF_NET_FAILED:     snprintf(line, sizeof(line), "failed: %.21s", pf_net_reason_str(st.last_reason)); break;
+    case PF_NET_SEARCHING:  snprintf(line, sizeof(line), "searching saved networks"); break;
+    default:                snprintf(line, sizeof(line), "not set up: Scan & join"); break;
+    }
+    status(st.state == PF_NET_CONNECTED ? PF_GREEN : C_DIM, line);
+}
+
+static void wifi_screen(void)
+{
+    static const char *const items[] = {"Scan & join", "Saved networks", "Status"};
+    int sel = 0;
+    while (1) {
+        int pick = list_menu("Wi-Fi", items, 3, &sel, " Enter: open  Esc: back", wifi_status_refresh);
+        switch (pick) {
+        case 0: scan_screen(); break;
+        case 1: saved_screen(); break;
+        case 2: info_screen("Wi-Fi: status", fill_wifi); break;
+        default: return;
+        }
+    }
 }
 
 static void fill_wifi(char l[][PF_UI_COLS + 1], int *n)
@@ -407,20 +701,191 @@ static void fill_wifi(char l[][PF_UI_COLS + 1], int *n)
     switch (net.state) {
     case PF_NET_CONNECTED:
         snprintf(l[i++], PF_UI_COLS + 1, "connected: %.19s", net.ssid);
-        snprintf(l[i++], PF_UI_COLS + 1, "ip: %s", net.ip);
+        snprintf(l[i++], PF_UI_COLS + 1, "ip:     %s", net.ip);
+        snprintf(l[i++], PF_UI_COLS + 1, "signal: %d dBm", net.rssi);
         break;
     case PF_NET_CONNECTING:
         snprintf(l[i++], PF_UI_COLS + 1, "joining: %.21s", net.ssid);
-        snprintf(l[i++], PF_UI_COLS + 1, "retries: %d", net.retries);
+        break;
+    case PF_NET_SEARCHING:
+        snprintf(l[i++], PF_UI_COLS + 1, "searching for saved networks");
+        break;
+    case PF_NET_FAILED:
+        snprintf(l[i++], PF_UI_COLS + 1, "failed: %.22s", net.ssid);
         break;
     default:
-        snprintf(l[i++], PF_UI_COLS + 1, "not configured");
+        snprintf(l[i++], PF_UI_COLS + 1, "no saved network");
         break;
     }
-    i++;
-    snprintf(l[i++], PF_UI_COLS + 1, "scan + password entry");
-    snprintf(l[i++], PF_UI_COLS + 1, "with this keyboard: P5");
+    if (net.last_reason && net.state != PF_NET_CONNECTED) {
+        snprintf(l[i++], PF_UI_COLS + 1, "last: %.24s", pf_net_reason_str(net.last_reason));
+    }
+    snprintf(l[i++], PF_UI_COLS + 1, "saved networks: %d", net.saved_count);
+    snprintf(l[i++], PF_UI_COLS + 1, "name:   %.18s.local", net.host);
+    snprintf(l[i++], PF_UI_COLS + 1, "hotspot: %s", net.ap_on ? net.ap_ssid : "off");
+    snprintf(l[i++], PF_UI_COLS + 1, "storage: %s", net.nvs_ok ? "NVS (cpx)" : "NOT SAVED");
     *n = i;
+}
+
+static void fill_webui(char l[][PF_UI_COLS + 1], int *n)
+{
+    pf_net_status_t net;
+    pf_net_get_status(&net);
+    int i = 0;
+    if (net.state == PF_NET_CONNECTED) {
+        snprintf(l[i++], PF_UI_COLS + 1, "on %.27s:", net.ssid);
+        snprintf(l[i++], PF_UI_COLS + 1, " http://%s", net.ip);
+        snprintf(l[i++], PF_UI_COLS + 1, " http://%.18s.local", net.host);
+    } else {
+        snprintf(l[i++], PF_UI_COLS + 1, "router: not connected");
+    }
+    i++;
+    if (net.ap_on) {
+        snprintf(l[i++], PF_UI_COLS + 1, "hotspot %s", net.ap_ssid);
+        snprintf(l[i++], PF_UI_COLS + 1, " password %s", net.ap_pass);
+        snprintf(l[i++], PF_UI_COLS + 1, " http://" PF_NET_AP_IP);
+        snprintf(l[i++], PF_UI_COLS + 1, " clients: %d", net.ap_clients);
+    } else {
+        snprintf(l[i++], PF_UI_COLS + 1, "hotspot: off");
+    }
+    *n = i;
+}
+
+/* ---- QR codes ---- */
+
+typedef struct {
+    int x, y, box;    /* top-left and side of the white box, in pixels */
+    int scale;
+} qr_place_t;
+
+static void qr_draw_cb(esp_qrcode_handle_t q, void *user)
+{
+    qr_place_t *p = user;
+    int size = esp_qrcode_get_size(q);
+    int scale = p->box / (size + 4);      /* 2-module quiet zone each side */
+    if (scale > 3) {
+        scale = 3;
+    }
+    if (scale < 1) {
+        scale = 1;
+    }
+    p->scale = scale;
+    int off = (p->box - size * scale) / 2;
+    pf_ui_fill(p->x, p->y, p->box, p->box, PF_WHITE);
+    for (int y = 0; y < size; y++) {
+        int x = 0;
+        while (x < size) {
+            if (!esp_qrcode_get_module(q, x, y)) {
+                x++;
+                continue;
+            }
+            int run = 1;
+            while (x + run < size && esp_qrcode_get_module(q, x + run, y)) {
+                run++;
+            }
+            pf_ui_fill(p->x + off + x * scale, p->y + off + y * scale, run * scale, scale, PF_BLACK);
+            x += run;
+        }
+    }
+}
+
+static bool qr_draw(int x, int y, int box, const char *text)
+{
+    qr_place_t place = {.x = x, .y = y, .box = box};
+    esp_qrcode_config_t cfg = ESP_QRCODE_CONFIG_DEFAULT();
+    cfg.display_func_with_cb = qr_draw_cb;
+    cfg.user_data = &place;
+    cfg.max_qrcode_version = 6;
+    cfg.qrcode_ecc_level = ESP_QRCODE_ECC_LOW;
+    return esp_qrcode_generate(&cfg, text) == ESP_OK;
+}
+
+/* Escape ; , : \ " for the WIFI: QR format. */
+static void wifi_qr_escape(char *out, size_t max, const char *s)
+{
+    size_t n = 0;
+    for (; *s && n + 2 < max; s++) {
+        if (strchr("\\;,:\"", *s)) {
+            out[n++] = '\\';
+        }
+        out[n++] = *s;
+    }
+    out[n] = '\0';
+}
+
+static void qr_screen(void)
+{
+    pf_net_status_t st;
+    pf_net_get_status(&st);
+    title("WebUI: QR codes");
+    clear_body();
+    hint(" any key: back");
+    const int box = 96, top = 10;
+    char text[160];
+    if (st.ap_on) {
+        char es[70], ep[140];
+        wifi_qr_escape(es, sizeof(es), st.ap_ssid);
+        wifi_qr_escape(ep, sizeof(ep), st.ap_pass);
+        snprintf(text, sizeof(text), "WIFI:T:WPA;S:%s;P:%s;;", es, ep);
+        qr_draw(14, top, box, text);
+        qr_draw(130, top, box, "http://" PF_NET_AP_IP "/");
+        pf_ui_text(14, top + box + 3, 1, C_FG, C_BG, "1 join wifi");
+        pf_ui_text(130, top + box + 3, 1, C_FG, C_BG, "2 open page");
+        char line[PF_UI_COLS + 1];
+        snprintf(line, sizeof(line), "%s / %s", st.ap_ssid, st.ap_pass);
+        pf_ui_line(ROW_HINT, PF_YELLOW, C_BG, line);
+    } else if (st.state == PF_NET_CONNECTED) {
+        snprintf(text, sizeof(text), "http://%s/", st.ip);
+        qr_draw(72, top, box, text);
+        char line[PF_UI_COLS + 1];
+        snprintf(line, sizeof(line), "open page: %s", text);
+        pf_ui_line(ROW_HINT, C_FG, C_BG, line);
+    } else {
+        const char *l[] = {"nothing to show", "", "join a network (Wi-Fi) or", "turn the hotspot on"};
+        message("WebUI: QR codes", l, 4, PF_YELLOW);
+        return;
+    }
+    pf_kbd_flush();
+    pf_key_t k;
+    while (!pf_kbd_get(&k, portMAX_DELAY)) {
+    }
+}
+
+static void webui_status_refresh(void)
+{
+    pf_net_status_t st;
+    pf_net_get_status(&st);
+    char line[PF_UI_COLS + 1];
+    if (st.state == PF_NET_CONNECTED) {
+        snprintf(line, sizeof(line), "http://%s", st.ip);
+    } else if (st.ap_on) {
+        snprintf(line, sizeof(line), "hotspot %s  %d on", st.ap_ssid, st.ap_clients);
+    } else {
+        snprintf(line, sizeof(line), "offline");
+    }
+    status(C_DIM, line);
+}
+
+static void webui_screen(void)
+{
+    int sel = 0;
+    while (1) {
+        pf_net_status_t st;
+        pf_net_get_status(&st);
+        const char *items[] = {"Addresses", "QR codes", st.ap_on ? "Hotspot: ON  (turn off)" : "Hotspot: OFF (turn on)"};
+        int pick = list_menu("WebUI", items, 3, &sel, " Enter: select  Esc: back", webui_status_refresh);
+        switch (pick) {
+        case 0: info_screen("WebUI: addresses", fill_webui); break;
+        case 1: qr_screen(); break;
+        case 2:
+            status(PF_YELLOW, st.ap_on ? "stopping hotspot..." : "starting hotspot...");
+            if (pf_net_hotspot(!st.ap_on) == ESP_OK && !st.ap_on) {
+                qr_screen();
+            }
+            break;
+        default: return;
+        }
+    }
 }
 
 static void fill_about(char l[][PF_UI_COLS + 1], int *n)
@@ -449,14 +914,22 @@ static void fill_about(char l[][PF_UI_COLS + 1], int *n)
 
 static void settings_screen(void)
 {
-    static const char *const items[] = {"Run self-test", "Reboot"};
     int sel = 0;
     while (1) {
-        int pick = list_menu("Settings", items, 2, &sel, " Enter: select  Esc: back", NULL);
+        pf_net_status_t st;
+        pf_net_get_status(&st);
+        const char *items[] = {
+            st.ap_auto ? "Auto hotspot: ON" : "Auto hotspot: OFF",
+            "Run self-test",
+            "Reboot",
+        };
+        int pick = list_menu("Settings", items, 3, &sel, " Enter: select  Esc: back", NULL);
         if (pick < 0) {
             return;
         }
         if (pick == 0) {
+            pf_net_set_ap_auto(!st.ap_auto);
+        } else if (pick == 1) {
             char path[64];
             if (pf_app_find("selftest", path, sizeof(path)) == PF_APP_NONE) {
                 const char *l[] = {"selftest app not found", "", "expected cpx/apps/selftest.wasm"};
@@ -491,8 +964,8 @@ void ui_run(const ui_ctx_t *ctx)
         int pick = list_menu(ttl, items, 5, &sel, " ;. move  Enter: open", home_status);
         switch (pick) {
         case 0: apps_screen(); break;
-        case 1: info_screen("WebUI", fill_webui); break;
-        case 2: info_screen("Wi-Fi", fill_wifi); break;
+        case 1: webui_screen(); break;
+        case 2: wifi_screen(); break;
         case 3: settings_screen(); break;
         case 4: info_screen("About", fill_about); break;
         default: break;   /* back on home: stay */

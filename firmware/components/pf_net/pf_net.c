@@ -1,65 +1,329 @@
 /*
- * Wi-Fi station + mDNS + HTTP API.
+ * Wi-Fi: saved networks + auto-connect, on-demand hotspot, mDNS, HTTP API.
  *
- * Settings come from a text file on the SD card instead of NVS, so the
- * platform never writes into the NVS partition it shares with M5Launcher.
+ * Settings live in NVS, namespace "cpx" only. The NVS partition belongs to
+ * M5Launcher and other firmwares as well, so it is never erased here: if it
+ * cannot be opened, settings work for this boot only (status.nvs_ok=false).
+ * The Wi-Fi driver itself keeps nothing in NVS (CONFIG_ESP_WIFI_NVS_ENABLED=n).
+ *
+ * NVS keys ("cpx"):
+ *   wn        u8   number of saved networks (0..PF_NET_MAX_SAVED)
+ *   ws<i>     str  ssid, most recently used first
+ *   wp<i>     str  password
+ *   host      str  mDNS name
+ *   token     str  API token ("" = none)
+ *   ap_pass   str  hotspot password (random, kept so the QR code stays valid)
+ *   ap_auto   u8   start hotspot when no saved network connects (default 1)
+ *
+ * One task (net_task) owns connecting. The UI and HTTP side only post
+ * requests (join, rescan) and read the status snapshot.
  */
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #include "freertos/FreeRTOS.h"
+#include "freertos/event_groups.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "esp_event.h"
 #include "esp_log.h"
+#include "esp_mac.h"
 #include "esp_netif.h"
+#include "esp_random.h"
 #include "esp_wifi.h"
 #include "mdns.h"
+#include "nvs.h"
+#include "nvs_flash.h"
 #include "pf_net.h"
 #include "pf_net_priv.h"
 
 static const char *TAG = "pf_net";
+static const char *NS = "cpx";
 
-static pf_net_status_t s_status;
+#define BIT_GOT_IP  BIT0
+#define BIT_DISC    BIT1
+#define BIT_CMD     BIT2
+
+#define CONNECT_TIMEOUT_MS 15000
+
+typedef struct {
+    char ssid[33];
+    char pass[65];
+} cred_t;
+
+static pf_net_status_t s_st;
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
-static char s_pass[65];
-static bool s_services_started;
+static EventGroupHandle_t s_ev;
+static SemaphoreHandle_t s_radio;     /* scan and connect attempts exclude each other */
+static esp_netif_t *s_sta, *s_ap;
+static bool s_started, s_services;
+static bool s_ap_by_auto;             /* hotspot was started by the fallback, not the user */
+
+static cred_t s_saved[PF_NET_MAX_SAVED];
+static int s_nsaved;
+
+/* pending join request (guarded by s_mux) */
+static cred_t s_join;
+static uint32_t s_join_req, s_join_taken;
 
 char g_pf_net_token[65];
 
-static void set_state(pf_net_state_t st, const char *ip)
-{
-    portENTER_CRITICAL(&s_mux);
-    s_status.state = st;
-    if (ip) {
-        strlcpy(s_status.ip, ip, sizeof(s_status.ip));
-    }
-    portEXIT_CRITICAL(&s_mux);
-}
+/* ---------- status ---------- */
+
+#define LOCK()   portENTER_CRITICAL(&s_mux)
+#define UNLOCK() portEXIT_CRITICAL(&s_mux)
 
 void pf_net_get_status(pf_net_status_t *out)
 {
-    portENTER_CRITICAL(&s_mux);
-    *out = s_status;
-    portEXIT_CRITICAL(&s_mux);
+    LOCK();
+    *out = s_st;
+    out->saved_count = s_nsaved;
+    UNLOCK();
 }
 
-static void trim(char *s)
+static void set_state(pf_net_state_t st, const char *ssid)
 {
-    size_t n = strlen(s);
-    while (n && (s[n - 1] == '\n' || s[n - 1] == '\r' || s[n - 1] == ' ' || s[n - 1] == '\t')) {
-        s[--n] = '\0';
+    LOCK();
+    s_st.state = st;
+    if (ssid) {
+        strlcpy(s_st.ssid, ssid, sizeof(s_st.ssid));
+    }
+    if (st != PF_NET_CONNECTED) {
+        s_st.ip[0] = '\0';
+        s_st.rssi = 0;
+    }
+    UNLOCK();
+}
+
+const char *pf_net_reason_str(int r)
+{
+    switch (r) {
+    case 0:                                         return "";
+    case WIFI_REASON_AUTH_EXPIRE:                   return "auth expired";
+    case WIFI_REASON_ASSOC_LEAVE:                   return "left network";
+    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_HANDSHAKE_TIMEOUT:             return "wrong password?";
+    case WIFI_REASON_MIC_FAILURE:
+    case WIFI_REASON_AUTH_FAIL:                     return "wrong password";
+    case WIFI_REASON_NO_AP_FOUND:                   return "network not found";
+    case WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY:
+    case WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD: return "security not supported";
+    case WIFI_REASON_NO_AP_FOUND_IN_RSSI_THRESHOLD: return "signal too weak";
+    case WIFI_REASON_ASSOC_FAIL:                    return "association failed";
+    case WIFI_REASON_CONNECTION_FAIL:               return "connection failed";
+    case WIFI_REASON_BEACON_TIMEOUT:                return "signal lost";
+    case 1:                                         return "timeout (no IP)";
+    default:                                        return "disconnected";
     }
 }
 
-static bool load_config(void)
+static bool reason_is_password(int r)
+{
+    return r == WIFI_REASON_AUTH_FAIL || r == WIFI_REASON_MIC_FAILURE ||
+           r == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT || r == WIFI_REASON_HANDSHAKE_TIMEOUT;
+}
+
+/* ---------- settings (NVS "cpx") ---------- */
+
+static void nvs_load(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(NS, NVS_READONLY, &h) != ESP_OK) {
+        return;   /* namespace not created yet: defaults */
+    }
+    uint8_t n = 0, ap_auto = 1;
+    nvs_get_u8(h, "wn", &n);
+    for (int i = 0; i < n && i < PF_NET_MAX_SAVED; i++) {
+        char key[8];
+        size_t len = sizeof(s_saved[0].ssid);
+        snprintf(key, sizeof(key), "ws%d", i);
+        if (nvs_get_str(h, key, s_saved[s_nsaved].ssid, &len) != ESP_OK) {
+            continue;
+        }
+        len = sizeof(s_saved[0].pass);
+        snprintf(key, sizeof(key), "wp%d", i);
+        if (nvs_get_str(h, key, s_saved[s_nsaved].pass, &len) != ESP_OK) {
+            s_saved[s_nsaved].pass[0] = '\0';
+        }
+        s_nsaved++;
+    }
+    size_t len = sizeof(s_st.host);
+    nvs_get_str(h, "host", s_st.host, &len);
+    len = sizeof(g_pf_net_token);
+    nvs_get_str(h, "token", g_pf_net_token, &len);
+    len = sizeof(s_st.ap_pass);
+    nvs_get_str(h, "ap_pass", s_st.ap_pass, &len);
+    nvs_get_u8(h, "ap_auto", &ap_auto);
+    s_st.ap_auto = ap_auto != 0;
+    nvs_close(h);
+}
+
+static esp_err_t nvs_put_str(const char *key, const char *val)
+{
+    if (!s_st.nvs_ok) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NS, NVS_READWRITE, &h);
+    if (err == ESP_OK) {
+        err = nvs_set_str(h, key, val);
+        if (err == ESP_OK) {
+            err = nvs_commit(h);
+        }
+        nvs_close(h);
+    }
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "nvs write %s: %s", key, esp_err_to_name(err));
+    }
+    return err;
+}
+
+static esp_err_t nvs_put_u8(const char *key, uint8_t val)
+{
+    if (!s_st.nvs_ok) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NS, NVS_READWRITE, &h);
+    if (err == ESP_OK) {
+        err = nvs_set_u8(h, key, val);
+        if (err == ESP_OK) {
+            err = nvs_commit(h);
+        }
+        nvs_close(h);
+    }
+    return err;
+}
+
+/* Write the whole saved list. Caller holds no lock (s_saved is only changed
+ * from net_task and pf_net_forget, which are serialized by s_radio). */
+static esp_err_t nvs_save_list(void)
+{
+    if (!s_st.nvs_ok) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "nvs open: %s", esp_err_to_name(err));
+        return err;
+    }
+    for (int i = 0; i < PF_NET_MAX_SAVED && err == ESP_OK; i++) {
+        char ks[8], kp[8];
+        snprintf(ks, sizeof(ks), "ws%d", i);
+        snprintf(kp, sizeof(kp), "wp%d", i);
+        if (i < s_nsaved) {
+            err = nvs_set_str(h, ks, s_saved[i].ssid);
+            if (err == ESP_OK) {
+                err = nvs_set_str(h, kp, s_saved[i].pass);
+            }
+        } else {
+            nvs_erase_key(h, ks);   /* ESP_ERR_NVS_NOT_FOUND is fine */
+            nvs_erase_key(h, kp);
+        }
+    }
+    if (err == ESP_OK) {
+        err = nvs_set_u8(h, "wn", (uint8_t)s_nsaved);
+    }
+    if (err == ESP_OK) {
+        err = nvs_commit(h);
+    }
+    nvs_close(h);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "nvs save: %s", esp_err_to_name(err));
+    }
+    return err;
+}
+
+static int saved_index(const char *ssid)
+{
+    for (int i = 0; i < s_nsaved; i++) {
+        if (strcmp(s_saved[i].ssid, ssid) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* Move/insert at the front (most recently used). */
+static void remember(const char *ssid, const char *pass)
+{
+    int i = saved_index(ssid);
+    if (i == 0 && strcmp(s_saved[0].pass, pass) == 0) {
+        return;   /* already first, unchanged: no flash write */
+    }
+    cred_t c;
+    strlcpy(c.ssid, ssid, sizeof(c.ssid));
+    strlcpy(c.pass, pass, sizeof(c.pass));
+    LOCK();
+    if (i < 0) {
+        i = s_nsaved < PF_NET_MAX_SAVED ? s_nsaved++ : PF_NET_MAX_SAVED - 1;  /* drop the oldest */
+    }
+    memmove(&s_saved[1], &s_saved[0], i * sizeof(cred_t));
+    s_saved[0] = c;
+    UNLOCK();
+    nvs_save_list();
+    ESP_LOGI(TAG, "saved network '%s' (%d saved)", ssid, s_nsaved);
+}
+
+int pf_net_saved(char ssids[][33], int max)
+{
+    int n = 0;
+    LOCK();
+    for (; n < s_nsaved && n < max; n++) {
+        strlcpy(ssids[n], s_saved[n].ssid, 33);
+    }
+    UNLOCK();
+    return n;
+}
+
+bool pf_net_is_saved(const char *ssid)
+{
+    LOCK();
+    bool yes = saved_index(ssid) >= 0;
+    UNLOCK();
+    return yes;
+}
+
+esp_err_t pf_net_forget(const char *ssid)
+{
+    if (!s_started) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    xSemaphoreTake(s_radio, portMAX_DELAY);
+    int i = saved_index(ssid);
+    if (i >= 0) {
+        LOCK();
+        memmove(&s_saved[i], &s_saved[i + 1], (s_nsaved - i - 1) * sizeof(cred_t));
+        s_nsaved--;
+        memset(&s_saved[s_nsaved], 0, sizeof(cred_t));
+        UNLOCK();
+        nvs_save_list();
+        ESP_LOGI(TAG, "forgot '%s'", ssid);
+    }
+    bool current = s_st.state == PF_NET_CONNECTED && strcmp(s_st.ssid, ssid) == 0;
+    xSemaphoreGive(s_radio);
+    if (current) {
+        esp_wifi_disconnect();   /* net_task picks another saved network */
+    }
+    return i >= 0 ? ESP_OK : ESP_ERR_NOT_FOUND;
+}
+
+/* Old SD file -> NVS, once. The file is renamed afterwards so a network
+ * forgotten on the device does not come back at the next boot. */
+static void import_sd_file(void)
 {
     FILE *f = fopen(PF_NET_CONFIG_PATH, "r");
     if (!f) {
-        ESP_LOGW(TAG, "%s not found", PF_NET_CONFIG_PATH);
-        return false;
+        return;
     }
-    strlcpy(s_status.host, "cardputer", sizeof(s_status.host));
-    char line[128];
+    char line[128], ssid[33] = "", pass[65] = "", host[32] = "", token[65] = "";
+    bool has_token = false;
     while (fgets(line, sizeof(line), f)) {
-        trim(line);
+        size_t n = strlen(line);
+        while (n && (line[n - 1] == '\n' || line[n - 1] == '\r' || line[n - 1] == ' ' || line[n - 1] == '\t')) {
+            line[--n] = '\0';
+        }
         char *eq = strchr(line, '=');
         if (line[0] == '#' || !eq) {
             continue;
@@ -67,37 +331,50 @@ static bool load_config(void)
         *eq = '\0';
         const char *key = line, *val = eq + 1;
         if (strcmp(key, "ssid") == 0) {
-            strlcpy(s_status.ssid, val, sizeof(s_status.ssid));
+            strlcpy(ssid, val, sizeof(ssid));
         } else if (strcmp(key, "password") == 0) {
-            strlcpy(s_pass, val, sizeof(s_pass));
-        } else if (strcmp(key, "host") == 0 && val[0]) {
-            strlcpy(s_status.host, val, sizeof(s_status.host));
+            strlcpy(pass, val, sizeof(pass));
+        } else if (strcmp(key, "host") == 0) {
+            strlcpy(host, val, sizeof(host));
         } else if (strcmp(key, "token") == 0) {
-            strlcpy(g_pf_net_token, val, sizeof(g_pf_net_token));
+            strlcpy(token, val, sizeof(token));
+            has_token = true;
         }
     }
     fclose(f);
-    if (!s_status.ssid[0]) {
-        ESP_LOGW(TAG, "%s has no ssid= line", PF_NET_CONFIG_PATH);
-        return false;
+    ESP_LOGI(TAG, "importing %s (ssid '%s')", PF_NET_CONFIG_PATH, ssid);
+    if (ssid[0]) {
+        remember(ssid, pass);
     }
-    ESP_LOGI(TAG, "config: ssid='%s' host='%s.local' token=%s", s_status.ssid,
-             s_status.host, g_pf_net_token[0] ? "set" : "none");
-    return true;
+    if (host[0]) {
+        strlcpy(s_st.host, host, sizeof(s_st.host));
+        nvs_put_str("host", host);
+    }
+    if (has_token) {
+        strlcpy(g_pf_net_token, token, sizeof(g_pf_net_token));
+        nvs_put_str("token", token);
+    }
+    if (s_st.nvs_ok) {
+        remove(PF_NET_CONFIG_PATH ".imported");
+        if (rename(PF_NET_CONFIG_PATH, PF_NET_CONFIG_PATH ".imported") == 0) {
+            ESP_LOGI(TAG, "renamed to wifi.txt.imported (settings are in NVS now)");
+        }
+    }
 }
+
+/* ---------- services: mDNS + HTTP (+ DNS while the hotspot is on) ---------- */
 
 static void start_services(void)
 {
-    if (s_services_started) {
+    if (s_services) {
         return;
     }
-    s_services_started = true;
-
+    s_services = true;
     if (mdns_init() == ESP_OK) {
-        mdns_hostname_set(s_status.host);
+        mdns_hostname_set(s_st.host);
         mdns_instance_name_set("cpx platform");
         mdns_service_add(NULL, "_http", "_tcp", 80, NULL, 0);
-        ESP_LOGI(TAG, "mDNS: http://%s.local", s_status.host);
+        ESP_LOGI(TAG, "mDNS: http://%s.local", s_st.host);
     } else {
         ESP_LOGE(TAG, "mDNS init failed");
     }
@@ -106,57 +383,504 @@ static void start_services(void)
     }
 }
 
+/* ---------- hotspot ---------- */
+
+static void ap_prepare(void)
+{
+    uint8_t mac[6];
+    esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
+    snprintf(s_st.ap_ssid, sizeof(s_st.ap_ssid), "CPX-%02X%02X", mac[4], mac[5]);
+    if (strlen(s_st.ap_pass) < 8) {
+        static const char cs[] = "abcdefghjkmnpqrstuvwxyz23456789";
+        for (int i = 0; i < 8; i++) {
+            s_st.ap_pass[i] = cs[esp_random() % (sizeof(cs) - 1)];
+        }
+        s_st.ap_pass[8] = '\0';
+        nvs_put_str("ap_pass", s_st.ap_pass);
+    }
+
+    /* Hand out our own address as the DNS server, so every name resolves to
+     * us (captive portal) while a phone is on the hotspot. */
+    esp_netif_ip_info_t ip;
+    esp_netif_get_ip_info(s_ap, &ip);
+    esp_netif_dhcps_stop(s_ap);
+    esp_netif_dns_info_t dns = {0};
+    dns.ip.type = ESP_IPADDR_TYPE_V4;
+    dns.ip.u_addr.ip4.addr = ip.ip.addr;
+    uint8_t offer = 0x02;   /* OFFER_DNS */
+    esp_netif_dhcps_option(s_ap, ESP_NETIF_OP_SET, ESP_NETIF_DOMAIN_NAME_SERVER, &offer, sizeof(offer));
+    esp_netif_set_dns_info(s_ap, ESP_NETIF_DNS_MAIN, &dns);
+    esp_netif_dhcps_start(s_ap);
+}
+
+/* Never called with s_radio held: it takes it, so a mode change cannot
+ * land in the middle of a scan or a join. */
+static esp_err_t ap_set(bool on, bool by_auto)
+{
+    LOCK();
+    bool was = s_st.ap_on;
+    UNLOCK();
+    if (on == was) {
+        if (on && !by_auto) {
+            s_ap_by_auto = false;   /* the user now owns it */
+        }
+        return ESP_OK;
+    }
+    if (xSemaphoreTake(s_radio, pdMS_TO_TICKS(40000)) != pdTRUE) {
+        return ESP_ERR_TIMEOUT;
+    }
+    esp_err_t err;
+    if (on) {
+        wifi_config_t ac = {0};
+        strlcpy((char *)ac.ap.ssid, s_st.ap_ssid, sizeof(ac.ap.ssid));
+        ac.ap.ssid_len = strlen(s_st.ap_ssid);
+        strlcpy((char *)ac.ap.password, s_st.ap_pass, sizeof(ac.ap.password));
+        ac.ap.authmode = WIFI_AUTH_WPA2_PSK;
+        ac.ap.channel = 1;            /* follows the router's channel when joined */
+        ac.ap.max_connection = 4;
+        err = esp_wifi_set_mode(WIFI_MODE_APSTA);
+        if (err == ESP_OK) {
+            err = esp_wifi_set_config(WIFI_IF_AP, &ac);
+        }
+        if (err == ESP_OK) {
+            pf_dns_start();
+            start_services();
+        }
+    } else {
+        err = esp_wifi_set_mode(WIFI_MODE_STA);
+    }
+    xSemaphoreGive(s_radio);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "hotspot %s: %s", on ? "on" : "off", esp_err_to_name(err));
+        return err;
+    }
+    LOCK();
+    s_st.ap_on = on;
+    if (!on) {
+        s_st.ap_clients = 0;
+    }
+    UNLOCK();
+    s_ap_by_auto = on && by_auto;
+    ESP_LOGI(TAG, "hotspot %s%s: %s", on ? "on" : "off", by_auto ? " (auto)" : "", s_st.ap_ssid);
+    return ESP_OK;
+}
+
+esp_err_t pf_net_hotspot(bool on)
+{
+    if (!s_started) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    return ap_set(on, false);
+}
+
+esp_err_t pf_net_set_ap_auto(bool on)
+{
+    LOCK();
+    s_st.ap_auto = on;
+    UNLOCK();
+    if (s_ev) {
+        xEventGroupSetBits(s_ev, BIT_CMD);   /* re-evaluate now */
+    }
+    return nvs_put_u8("ap_auto", on ? 1 : 0);
+}
+
+/* ---------- events ---------- */
+
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
-    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
-        esp_wifi_connect();
-    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         wifi_event_sta_disconnected_t *d = data;
-        portENTER_CRITICAL(&s_mux);
-        s_status.retries++;
-        portEXIT_CRITICAL(&s_mux);
-        ESP_LOGW(TAG, "disconnected (reason %d), retrying", d->reason);
-        set_state(PF_NET_CONNECTING, "");
-        vTaskDelay(pdMS_TO_TICKS(1000));
-        esp_wifi_connect();
+        LOCK();
+        s_st.last_reason = d->reason;
+        s_st.retries++;
+        if (s_st.state == PF_NET_CONNECTED) {
+            s_st.state = PF_NET_SEARCHING;
+            s_st.ip[0] = '\0';
+        }
+        UNLOCK();
+        ESP_LOGW(TAG, "disconnected: %d (%s)", d->reason, pf_net_reason_str(d->reason));
+        xEventGroupSetBits(s_ev, BIT_DISC);
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *e = data;
-        char ip[16];
-        snprintf(ip, sizeof(ip), IPSTR, IP2STR(&e->ip_info.ip));
-        ESP_LOGI(TAG, "connected, ip %s", ip);
-        set_state(PF_NET_CONNECTED, ip);
-        start_services();
+        LOCK();
+        snprintf(s_st.ip, sizeof(s_st.ip), IPSTR, IP2STR(&e->ip_info.ip));
+        UNLOCK();
+        xEventGroupSetBits(s_ev, BIT_GOT_IP);
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_AP_STACONNECTED) {
+        LOCK();
+        s_st.ap_clients++;
+        UNLOCK();
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_AP_STADISCONNECTED) {
+        LOCK();
+        if (s_st.ap_clients > 0) {
+            s_st.ap_clients--;
+        }
+        UNLOCK();
     }
 }
 
+/* ---------- scan ---------- */
+
+static int cmp_rssi(const void *a, const void *b)
+{
+    return ((const pf_net_ap_t *)b)->rssi - ((const pf_net_ap_t *)a)->rssi;
+}
+
+/* caller holds s_radio */
+static int scan_locked(pf_net_ap_t *out, int max)
+{
+    wifi_scan_config_t sc = {.show_hidden = false};
+    esp_err_t err = esp_wifi_scan_start(&sc, true);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "scan: %s", esp_err_to_name(err));
+        return -1;
+    }
+    uint16_t num = 32;
+    wifi_ap_record_t *rec = calloc(num, sizeof(*rec));
+    if (!rec) {
+        esp_wifi_clear_ap_list();
+        return -1;
+    }
+    esp_wifi_scan_get_ap_records(&num, rec);   /* also frees the driver's list */
+    int n = 0;
+    for (int i = 0; i < num; i++) {
+        const char *ssid = (const char *)rec[i].ssid;
+        if (!ssid[0]) {
+            continue;
+        }
+        int j;
+        for (j = 0; j < n; j++) {
+            if (strcmp(out[j].ssid, ssid) == 0) {
+                break;
+            }
+        }
+        if (j < n) {                       /* same name, another AP: keep the stronger */
+            if (rec[i].rssi > out[j].rssi) {
+                out[j].rssi = rec[i].rssi;
+            }
+            continue;
+        }
+        if (n >= max) {
+            continue;
+        }
+        strlcpy(out[n].ssid, ssid, sizeof(out[n].ssid));
+        out[n].rssi = rec[i].rssi;
+        out[n].open = rec[i].authmode == WIFI_AUTH_OPEN;
+        out[n].saved = saved_index(ssid) >= 0;
+        n++;
+    }
+    free(rec);
+    qsort(out, n, sizeof(*out), cmp_rssi);
+    return n;
+}
+
+int pf_net_scan(pf_net_ap_t *out, int max)
+{
+    if (!s_started) {
+        return -1;
+    }
+    if (xSemaphoreTake(s_radio, pdMS_TO_TICKS(40000)) != pdTRUE) {
+        return -1;
+    }
+    int n = scan_locked(out, max);
+    xSemaphoreGive(s_radio);
+    return n;
+}
+
+/* ---------- connect ---------- */
+
+/* caller holds s_radio. Returns true once an IP is assigned. */
+static bool try_connect(const char *ssid, const char *pass)
+{
+    ESP_LOGI(TAG, "joining '%s'", ssid);
+    set_state(PF_NET_CONNECTING, ssid);
+
+    /* leave whatever we were on, and swallow that disconnect event */
+    if (esp_wifi_disconnect() == ESP_OK) {
+        xEventGroupWaitBits(s_ev, BIT_DISC, pdTRUE, pdFALSE, pdMS_TO_TICKS(1000));
+    }
+
+    wifi_config_t wc = {0};
+    strlcpy((char *)wc.sta.ssid, ssid, sizeof(wc.sta.ssid));
+    strlcpy((char *)wc.sta.password, pass, sizeof(wc.sta.password));
+    wc.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    wc.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
+    wc.sta.pmf_cfg.capable = true;
+    esp_wifi_set_config(WIFI_IF_STA, &wc);
+
+    for (int attempt = 0; attempt < 2; attempt++) {
+        xEventGroupClearBits(s_ev, BIT_GOT_IP | BIT_DISC);
+        LOCK();
+        s_st.last_reason = 0;
+        UNLOCK();
+        if (esp_wifi_connect() != ESP_OK) {
+            break;
+        }
+        EventBits_t b = xEventGroupWaitBits(s_ev, BIT_GOT_IP | BIT_DISC, pdTRUE, pdFALSE,
+                                            pdMS_TO_TICKS(CONNECT_TIMEOUT_MS));
+        if (b & BIT_GOT_IP) {
+            wifi_ap_record_t info;
+            LOCK();
+            s_st.state = PF_NET_CONNECTED;
+            strlcpy(s_st.ssid, ssid, sizeof(s_st.ssid));
+            if (esp_wifi_sta_get_ap_info(&info) == ESP_OK) {
+                s_st.rssi = info.rssi;
+            }
+            UNLOCK();
+            ESP_LOGI(TAG, "connected to '%s', ip %s", ssid, s_st.ip);
+            return true;
+        }
+        if (!(b & BIT_DISC)) {             /* associated but no IP in time */
+            LOCK();
+            s_st.last_reason = 1;
+            UNLOCK();
+            esp_wifi_disconnect();
+            xEventGroupWaitBits(s_ev, BIT_DISC, pdTRUE, pdFALSE, pdMS_TO_TICKS(1000));
+            LOCK();
+            s_st.last_reason = 1;
+            UNLOCK();
+        }
+        int r = s_st.last_reason;
+        if (reason_is_password(r) || r == WIFI_REASON_NO_AP_FOUND ||
+            r == WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY) {
+            break;                         /* retrying will not help */
+        }
+    }
+    set_state(PF_NET_SEARCHING, NULL);
+    return false;
+}
+
+static void after_connected(void)
+{
+    start_services();
+    /* An auto-started hotspot goes away once the router works again, unless
+     * someone is using it right now (e.g. the setup page). */
+    if (s_ap_by_auto && s_st.ap_clients == 0) {
+        ap_set(false, true);
+    }
+}
+
+static bool take_join(cred_t *out, uint32_t *id)
+{
+    bool have = false;
+    LOCK();
+    if (s_join_req != s_join_taken) {
+        *out = s_join;
+        *id = s_join_req;
+        s_join_taken = s_join_req;
+        have = true;
+    }
+    UNLOCK();
+    return have;
+}
+
+esp_err_t pf_net_join(const char *ssid, const char *pass, uint32_t *id)
+{
+    if (!s_started) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (!ssid || !ssid[0] || strlen(ssid) > 32 || (pass && strlen(pass) > 64)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    LOCK();
+    strlcpy(s_join.ssid, ssid, sizeof(s_join.ssid));
+    if (pass) {
+        strlcpy(s_join.pass, pass, sizeof(s_join.pass));
+    } else {                                  /* NULL: use the saved password */
+        int i = saved_index(ssid);
+        strlcpy(s_join.pass, i >= 0 ? s_saved[i].pass : "", sizeof(s_join.pass));
+    }
+    uint32_t n = ++s_join_req;
+    UNLOCK();
+    if (id) {
+        *id = n;
+    }
+    xEventGroupSetBits(s_ev, BIT_CMD);
+    return ESP_OK;
+}
+
+/* Wait for a command (join, setting change) for up to @p ticks. */
+static void wait_cmd(TickType_t ticks)
+{
+    xEventGroupWaitBits(s_ev, BIT_CMD, pdTRUE, pdFALSE, ticks);
+}
+
+static void net_task(void *arg)
+{
+    pf_net_ap_t *seen = calloc(20, sizeof(pf_net_ap_t));
+    int idle_cycles = 0;
+
+    while (1) {
+        /* 1. an explicit join from the UI or the web page */
+        cred_t j;
+        uint32_t jid;
+        if (take_join(&j, &jid)) {
+            xSemaphoreTake(s_radio, portMAX_DELAY);
+            bool ok = try_connect(j.ssid, j.pass);
+            if (ok) {
+                remember(j.ssid, j.pass);
+            }
+            xSemaphoreGive(s_radio);
+            LOCK();
+            s_st.join_ok = ok;
+            s_st.join_done_id = jid;
+            if (!ok) {
+                s_st.state = PF_NET_FAILED;
+                strlcpy(s_st.ssid, j.ssid, sizeof(s_st.ssid));
+            }
+            UNLOCK();
+            if (ok) {
+                idle_cycles = 0;
+                after_connected();
+            } else {
+                wait_cmd(pdMS_TO_TICKS(3000));   /* let the UI show FAILED before falling back */
+            }
+            continue;
+        }
+
+        /* 2. connected: sit until something happens */
+        if (s_st.state == PF_NET_CONNECTED) {
+            EventBits_t b = xEventGroupWaitBits(s_ev, BIT_CMD | BIT_DISC, pdFALSE, pdFALSE, portMAX_DELAY);
+            if (b & BIT_DISC) {
+                xEventGroupClearBits(s_ev, BIT_DISC);
+                if (s_st.state == PF_NET_CONNECTED) {
+                    continue;      /* stale bit, still connected */
+                }
+                /* dropped: quick retry on the same network first */
+                cred_t c = {0};
+                LOCK();
+                int i = saved_index(s_st.ssid);
+                if (i >= 0) {
+                    c = s_saved[i];
+                }
+                UNLOCK();
+                if (c.ssid[0]) {
+                    vTaskDelay(pdMS_TO_TICKS(500));
+                    xSemaphoreTake(s_radio, portMAX_DELAY);
+                    bool ok = try_connect(c.ssid, c.pass);
+                    xSemaphoreGive(s_radio);
+                    if (ok) {
+                        after_connected();
+                    }
+                }
+            } else {
+                xEventGroupClearBits(s_ev, BIT_CMD);
+                /* a join request: handled at the top */
+                LOCK();
+                bool join = s_join_req != s_join_taken;
+                UNLOCK();
+                if (!join && s_st.ap_auto == false && s_ap_by_auto) {
+                    ap_set(false, true);
+                }
+            }
+            continue;
+        }
+
+        /* 3. not connected */
+        if (!s_st.ap_auto && s_ap_by_auto) {
+            ap_set(false, true);           /* setting was just turned off */
+        }
+        if (s_nsaved == 0) {
+            set_state(PF_NET_IDLE, "");
+            if (s_st.ap_auto && !s_st.ap_on) {
+                ap_set(true, true);
+            }
+            wait_cmd(portMAX_DELAY);
+            continue;
+        }
+
+        xSemaphoreTake(s_radio, portMAX_DELAY);
+        set_state(PF_NET_SEARCHING, NULL);
+        int n = seen ? scan_locked(seen, 20) : -1;
+        bool ok = false;
+        /* strongest saved network in range first */
+        for (int i = 0; i < n && !ok; i++) {
+            if (!seen[i].saved) {
+                continue;
+            }
+            cred_t c = {0};
+            LOCK();
+            int k = saved_index(seen[i].ssid);
+            if (k >= 0) {
+                c = s_saved[k];
+            }
+            UNLOCK();
+            if (k >= 0) {
+                ok = try_connect(c.ssid, c.pass);
+                if (ok) {
+                    remember(c.ssid, c.pass);   /* most recently used first */
+                }
+            }
+            LOCK();
+            bool join = s_join_req != s_join_taken;
+            UNLOCK();
+            if (join) {
+                break;
+            }
+        }
+        xSemaphoreGive(s_radio);
+
+        if (ok) {
+            idle_cycles = 0;
+            after_connected();
+            continue;
+        }
+        set_state(PF_NET_SEARCHING, "");
+        idle_cycles++;
+        if (s_st.ap_auto && !s_st.ap_on) {
+            ap_set(true, true);
+        }
+        /* rescan: soon at first, then every 30 s */
+        wait_cmd(pdMS_TO_TICKS(idle_cycles < 3 ? 8000 : 30000));
+    }
+}
+
+/* ---------- start ---------- */
+
 esp_err_t pf_net_start(void)
 {
-    memset(&s_status, 0, sizeof(s_status));
-    if (!load_config()) {
-        set_state(PF_NET_NO_CONFIG, NULL);
-        return ESP_ERR_NOT_FOUND;
+    memset(&s_st, 0, sizeof(s_st));
+    strlcpy(s_st.host, "cardputer", sizeof(s_st.host));
+    s_st.ap_auto = true;
+
+    /* Shared NVS partition: initialise, never erase. */
+    esp_err_t err = nvs_flash_init();
+    if (err == ESP_OK) {
+        s_st.nvs_ok = true;
+        nvs_load();
+    } else {
+        ESP_LOGE(TAG, "NVS unavailable (%s): Wi-Fi settings will not be saved", esp_err_to_name(err));
+    }
+    import_sd_file();
+    ESP_LOGI(TAG, "%d saved network(s), host %s.local, token %s, auto hotspot %s", s_nsaved,
+             s_st.host, g_pf_net_token[0] ? "set" : "none", s_st.ap_auto ? "on" : "off");
+
+    s_ev = xEventGroupCreate();
+    s_radio = xSemaphoreCreateMutex();
+    if (!s_ev || !s_radio) {
+        return ESP_ERR_NO_MEM;
     }
 
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
-    esp_netif_t *netif = esp_netif_create_default_wifi_sta();
-    esp_netif_set_hostname(netif, s_status.host);
+    s_sta = esp_netif_create_default_wifi_sta();
+    s_ap = esp_netif_create_default_wifi_ap();
+    esp_netif_set_hostname(s_sta, s_st.host);
 
     wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&init));
     ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
     ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL));
-
-    wifi_config_t wc = {0};
-    strlcpy((char *)wc.sta.ssid, s_status.ssid, sizeof(wc.sta.ssid));
-    strlcpy((char *)wc.sta.password, s_pass, sizeof(wc.sta.password));
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wc));
+    ESP_ERROR_CHECK(esp_wifi_start());
     /* Modem power save adds latency to every HTTP request; dev tool, so off. */
     esp_wifi_set_ps(WIFI_PS_NONE);
+    ap_prepare();
 
-    set_state(PF_NET_CONNECTING, "");
-    ESP_ERROR_CHECK(esp_wifi_start());
+    s_started = true;
+    if (xTaskCreate(net_task, "pf_net", 4096, NULL, 4, NULL) != pdPASS) {
+        return ESP_ERR_NO_MEM;
+    }
     return ESP_OK;
 }

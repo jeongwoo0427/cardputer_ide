@@ -7,6 +7,8 @@
  *   POST /run/<name>      run it; body = argument string; -> {"run_id":N}
  *   GET  /log?since=N     log bytes after offset N; X-Next / X-State / X-Done-Id headers
  *   POST /reboot          restart the platform (escape hatch for a stuck app)
+ *
+ * Wi-Fi setup page and endpoints: see pf_web.c.
  */
 #include <dirent.h>
 #include <errno.h>
@@ -35,13 +37,20 @@ static const char *TAG = "pf_http";
 
 /* ---- helpers ---- */
 
-static bool authorized(httpd_req_t *req)
+/* Token in the X-CPX-Token header (cpx tool) or ?token= (browser pages). */
+bool pf_http_authorized(httpd_req_t *req)
 {
     if (!g_pf_net_token[0]) {
         return true;
     }
     char got[sizeof(g_pf_net_token)] = "";
     if (httpd_req_get_hdr_value_str(req, "X-CPX-Token", got, sizeof(got)) == ESP_OK &&
+        strcmp(got, g_pf_net_token) == 0) {
+        return true;
+    }
+    char query[96];
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
+        httpd_query_key_value(query, "token", got, sizeof(got)) == ESP_OK &&
         strcmp(got, g_pf_net_token) == 0) {
         return true;
     }
@@ -89,7 +98,7 @@ static void ensure_app_dir(void)
 
 static esp_err_t h_info(httpd_req_t *req)
 {
-    if (!authorized(req)) {
+    if (!pf_http_authorized(req)) {
         return ESP_OK;
     }
     pf_net_status_t net;
@@ -117,7 +126,7 @@ static esp_err_t h_info(httpd_req_t *req)
 
 static esp_err_t h_apps_list(httpd_req_t *req)
 {
-    if (!authorized(req)) {
+    if (!pf_http_authorized(req)) {
         return ESP_OK;
     }
     httpd_resp_set_type(req, "application/json");
@@ -155,7 +164,7 @@ static esp_err_t h_apps_list(httpd_req_t *req)
 
 static esp_err_t h_apps_put(httpd_req_t *req)
 {
-    if (!authorized(req)) {
+    if (!pf_http_authorized(req)) {
         return ESP_OK;
     }
     char name[PF_APP_NAME_MAX + 1];
@@ -232,7 +241,7 @@ static esp_err_t h_apps_put(httpd_req_t *req)
 
 static esp_err_t h_run(httpd_req_t *req)
 {
-    if (!authorized(req)) {
+    if (!pf_http_authorized(req)) {
         return ESP_OK;
     }
     char name[PF_APP_NAME_MAX + 1];
@@ -268,7 +277,7 @@ static esp_err_t h_run(httpd_req_t *req)
 
 static esp_err_t h_log(httpd_req_t *req)
 {
-    if (!authorized(req)) {
+    if (!pf_http_authorized(req)) {
         return ESP_OK;
     }
     uint32_t since = 0;
@@ -305,7 +314,7 @@ static esp_err_t h_log(httpd_req_t *req)
 
 static esp_err_t h_reboot(httpd_req_t *req)
 {
-    if (!authorized(req)) {
+    if (!pf_http_authorized(req)) {
         return ESP_OK;
     }
     httpd_resp_sendstr(req, "rebooting\n");
@@ -320,7 +329,7 @@ esp_err_t pf_http_start(void)
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.uri_match_fn = httpd_uri_match_wildcard;
     cfg.stack_size = 6144;
-    cfg.max_uri_handlers = 8;
+    cfg.max_uri_handlers = 14;
     cfg.recv_wait_timeout = 10;
     cfg.lru_purge_enable = true;
 
@@ -340,6 +349,7 @@ esp_err_t pf_http_start(void)
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) {
         httpd_register_uri_handler(srv, &uris[i]);
     }
+    pf_web_register(srv);
     ESP_LOGI(TAG, "HTTP API on port %d", cfg.server_port);
     return ESP_OK;
 }

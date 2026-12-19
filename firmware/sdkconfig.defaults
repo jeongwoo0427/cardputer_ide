@@ -21,8 +21,9 @@ CONFIG_FATFS_LFN_HEAP=y
 # ELF apps run inside the main task (P1); give them room
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 
-# P2: Wi-Fi settings come from the SD card. Never touch the NVS partition
-# that M5Launcher and other firmwares share.
+# The Wi-Fi driver keeps nothing in NVS. The platform's own settings (P5)
+# live only in the NVS namespace "cpx"; the partition is shared with
+# M5Launcher and other firmwares, so it is never erased.
 CONFIG_ESP_WIFI_NVS_ENABLED=n
 CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE=n
 CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024

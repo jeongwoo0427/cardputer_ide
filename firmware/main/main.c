@@ -2,7 +2,8 @@
  * cpx platform
  *
  * Boot: crash report -> log capture -> LCD -> I2C + keyboard -> SD ->
- * app runtimes (ELF, WebAssembly) -> Wi-Fi/HTTP -> on-device menu.
+ * app runtimes (ELF, WebAssembly) -> Wi-Fi (auto-connect / hotspot) + HTTP ->
+ * on-device menu.
  */
 #include <stdio.h>
 #include "freertos/FreeRTOS.h"
@@ -98,11 +99,10 @@ void app_main(void)
     pf_loader_init();
     pf_wasm_init();
     ESP_ERROR_CHECK(pf_runner_start());
-    if (ctx.sd_ok) {
-        pf_net_start();
-    } else {
-        ESP_LOGE(TAG, "no SD card: Wi-Fi settings and apps live on the SD card");
+    if (!ctx.sd_ok) {
+        ESP_LOGE(TAG, "no SD card: apps live on the SD card (Wi-Fi still works)");
     }
+    pf_net_start();   /* settings in NVS "cpx"; imports an old SD wifi.txt once */
 
     ESP_LOGI(TAG, "boot done, entering menu");
     ui_run(&ctx);

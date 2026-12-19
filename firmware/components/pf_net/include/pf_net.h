@@ -1,42 +1,89 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 #include "esp_err.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
+/* Old SD-card settings file. Read once at boot and imported into NVS. */
 #define PF_NET_CONFIG_PATH "/sdcard/cpx/wifi.txt"
 
+#define PF_NET_MAX_SAVED   5
+#define PF_NET_AP_IP       "192.168.4.1"
+
 typedef enum {
-    PF_NET_NO_CONFIG = 0,  /* wifi.txt missing or has no ssid */
+    PF_NET_IDLE = 0,       /* no saved network */
+    PF_NET_SEARCHING,      /* saved networks exist, none in range / all failed */
     PF_NET_CONNECTING,
     PF_NET_CONNECTED,
+    PF_NET_FAILED,         /* last explicit join failed (see last_reason) */
 } pf_net_state_t;
 
 typedef struct {
     pf_net_state_t state;
-    char ssid[33];
+    char ssid[33];         /* network being joined / joined */
     char ip[16];
     char host[32];         /* mDNS name without ".local" */
     int  retries;
+    int  last_reason;      /* wifi_err_reason_t of the last disconnect, 0 = none */
+    int8_t rssi;
+
+    bool ap_on;            /* own hotspot running */
+    bool ap_auto;          /* setting: start hotspot when no saved network connects */
+    char ap_ssid[33];
+    char ap_pass[17];
+    int  ap_clients;
+
+    bool nvs_ok;           /* settings are persisted (NVS "cpx" namespace) */
+    int  saved_count;
+
+    uint32_t join_done_id; /* last finished pf_net_join() request */
+    bool     join_ok;      /* its result; on failure see last_reason */
 } pf_net_status_t;
 
+typedef struct {
+    char    ssid[33];
+    int8_t  rssi;
+    bool    open;          /* no password */
+    bool    saved;
+} pf_net_ap_t;
+
 /**
- * Read PF_NET_CONFIG_PATH, connect to Wi-Fi and start mDNS + the HTTP API
- * once an IP is obtained. Returns immediately; connection happens in the
- * background.
- *
- * wifi.txt (one key=value per line):
- *   ssid=MyWifi
- *   password=secret
- *   host=cardputer      (optional, mDNS name)
- *   token=xyz           (optional, required in X-CPX-Token header)
+ * Bring up Wi-Fi: load settings from NVS (namespace "cpx" only; the NVS
+ * partition is shared with M5Launcher and is never erased), import the old
+ * SD wifi.txt once, then auto-connect to the strongest saved network in a
+ * background task. HTTP API + mDNS start as soon as there is an interface.
  */
 esp_err_t pf_net_start(void);
 
 void pf_net_get_status(pf_net_status_t *out);
+
+/** Scan for networks (blocking, ~2-4 s). Sorted by signal, de-duplicated. Returns count, -1 on error. */
+int pf_net_scan(pf_net_ap_t *out, int max);
+
+/**
+ * Join @p ssid now (saved to NVS when it works). @p pass NULL = use the
+ * saved password for that network. Returns immediately with a
+ * request id; the request is finished when status.join_done_id >= *id, and
+ * status.join_ok / last_reason tell the result.
+ */
+esp_err_t pf_net_join(const char *ssid, const char *pass, uint32_t *id);
+
+/** Saved networks, most recently used first. Returns count. */
+int pf_net_saved(char ssids[][33], int max);
+esp_err_t pf_net_forget(const char *ssid);
+bool pf_net_is_saved(const char *ssid);
+
+/** Turn the own hotspot (CPX-xxxx) on/off now. */
+esp_err_t pf_net_hotspot(bool on);
+/** Setting: start the hotspot automatically when no saved network connects. */
+esp_err_t pf_net_set_ap_auto(bool on);
+
+/** Short human text for a wifi_err_reason_t. */
+const char *pf_net_reason_str(int reason);
 
 #ifdef __cplusplus
 }

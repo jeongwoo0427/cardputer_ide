@@ -12,7 +12,7 @@
 
 Environment:
   CPX_HOST   device address (default: cardputer.local)
-  CPX_TOKEN  shared token, if token= is set in cpx/wifi.txt
+  CPX_TOKEN  shared token, if one is set on the device (NVS "cpx"/token)
 
 Needs only the Python standard library. Run `get_idf` first for build/run.
 """
