@@ -8,7 +8,9 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "esp_log.h"
+#include <pthread.h>
 #include <sys/stat.h>
+#include "esp_pthread.h"
 #include "pf_log.h"
 #include "pf_runner.h"
 #include "pf_wasm.h"
@@ -112,7 +114,9 @@ static int split_args(char *app, char *args, char *argv[], int max)
     return argc;
 }
 
-static void runner_task(void *arg)
+/* Runs as a pthread: WAMR calls pthread_self(), which ESP-IDF only
+ * supports in threads made by pthread_create (found on device, P3). */
+static void *runner_thread(void *arg)
 {
     /* Capture printf from apps running in this task. */
     FILE *console = stdout;
@@ -165,6 +169,7 @@ static void runner_task(void *arg)
         s_status.state = PF_RUN_IDLE;
         portEXIT_CRITICAL(&s_mux);
     }
+    return NULL;
 }
 
 esp_err_t pf_runner_start(void)
@@ -173,6 +178,16 @@ esp_err_t pf_runner_start(void)
     if (!s_queue) {
         return ESP_ERR_NO_MEM;
     }
-    BaseType_t ok = xTaskCreate(runner_task, "pf_runner", RUNNER_STACK, NULL, RUNNER_PRIO, NULL);
-    return ok == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
+    esp_pthread_cfg_t cfg = esp_pthread_get_default_config();
+    cfg.stack_size = RUNNER_STACK;
+    cfg.prio = RUNNER_PRIO;
+    cfg.thread_name = "pf_runner";
+    esp_pthread_set_cfg(&cfg);
+
+    pthread_t th;
+    if (pthread_create(&th, NULL, runner_thread, NULL) != 0) {
+        return ESP_ERR_NO_MEM;
+    }
+    pthread_detach(th);
+    return ESP_OK;
 }

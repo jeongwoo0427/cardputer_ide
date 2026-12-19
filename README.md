@@ -10,4 +10,4 @@ M5Stack Cardputer ADV에서 임베디드 기기 제어를 C로 배우기 위한 
 
 - 계획서: [docs/PLAN.md](docs/PLAN.md)
 - 환경 준비: [docs/SETUP-macos.md](docs/SETUP-macos.md)
-- 현재 단계: **P3** — [docs/P3-TEST.md](docs/P3-TEST.md) · 계획서 v0.4 (WebUI + 웹 IDE + C/Python 앱)
+- 현재 단계: **P3 완료** ([결과](docs/notes/P3-results.md)) → 다음 P4 기기 GUI · 계획서 v0.4 (WebUI + 웹 IDE + C/Python 앱)

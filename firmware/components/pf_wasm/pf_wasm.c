@@ -28,7 +28,7 @@
 
 static const char *TAG = "pf_wasm";
 
-#define APP_STACK_SIZE   (16 * 1024)   /* wasm operand/call stack */
+#define APP_STACK_SIZE   (8 * 1024)    /* wasm operand/call stack */
 #define EXIT_MARKER      "cpx:exit"
 
 /* One app runs at a time; this is its context. */
@@ -370,10 +370,61 @@ static NativeSymbol s_wasi_symbols[] = {
 
 /* ================= runtime ================= */
 
+/*
+ * Allocator handed to WAMR.
+ *
+ * WAMR's own ESP-IDF port (core/shared/platform/esp-idf/espidf_malloc.c)
+ * hides a header in front of each block and re-aligns to 8 bytes. Its
+ * os_realloc() recomputes that alignment when realloc() moves the block, but
+ * the data was copied at the OLD offset, so the returned pointer can be off
+ * by 4 bytes. ESP32 heap blocks are only 4-byte aligned, so this happens on
+ * the device (never on a PC, where malloc is 16-byte aligned) and the loader
+ * later frees garbage -> LoadProhibited. Found on device in P3.
+ *
+ * This allocator keeps the size in an 8-byte header and copies on realloc
+ * itself, so the data is always where the returned pointer says.
+ */
+#define WA_HDR 8
+
+static void *wa_malloc(unsigned int size)
+{
+    uint8_t *blk = heap_caps_aligned_alloc(8, size + WA_HDR, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (!blk) {
+        return NULL;
+    }
+    *(uint32_t *)blk = size;
+    return blk + WA_HDR;
+}
+
+static void wa_free(void *ptr)
+{
+    if (ptr) {
+        heap_caps_free((uint8_t *)ptr - WA_HDR);
+    }
+}
+
+static void *wa_realloc(void *ptr, unsigned int size)
+{
+    if (!ptr) {
+        return wa_malloc(size);
+    }
+    uint32_t old = *(uint32_t *)((uint8_t *)ptr - WA_HDR);
+    void *mem = wa_malloc(size);
+    if (!mem) {
+        return NULL;   /* like realloc: the old block stays valid */
+    }
+    memcpy(mem, ptr, old < size ? old : size);
+    wa_free(ptr);
+    return mem;
+}
+
 void pf_wasm_init(void)
 {
     RuntimeInitArgs args = {0};
-    args.mem_alloc_type = Alloc_With_System_Allocator;
+    args.mem_alloc_type = Alloc_With_Allocator;
+    args.mem_alloc_option.allocator.malloc_func = (void *)wa_malloc;
+    args.mem_alloc_option.allocator.realloc_func = (void *)wa_realloc;
+    args.mem_alloc_option.allocator.free_func = (void *)wa_free;
     if (!wasm_runtime_full_init(&args)) {
         ESP_LOGE(TAG, "WAMR init failed");
         return;
