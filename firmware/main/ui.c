@@ -254,6 +254,10 @@ static void list_row(int row, const char *text, bool on)
     }
 }
 
+/* An item that starts with LIST_HEAD is a section heading: drawn dim, never selected. */
+#define LIST_HEAD '\x01'
+static bool is_head(const char *const items[], int i) { return items[i][0] == LIST_HEAD; }
+
 /* Returns the chosen index, or -1 for back. *sel keeps the cursor. */
 static int list_menu(const char *ttl, const char *const items[], int n, int *sel,
                      const char *hint_text, status_fn refresh)
@@ -263,12 +267,18 @@ static int list_menu(const char *ttl, const char *const items[], int n, int *sel
     clear_body();
     hint(hint_text);
     int64_t next_refresh = 0;
+    while (*sel < n - 1 && is_head(items, *sel)) {
+        (*sel)++;
+    }
     while (1) {
         if (*sel >= n) {
             *sel = n ? n - 1 : 0;
         }
         if (*sel < top) {
             top = *sel;
+            while (top > 0 && is_head(items, top - 1)) {   /* keep the heading in view */
+                top--;
+            }
         } else if (*sel >= top + LIST_ROWS) {
             top = *sel - LIST_ROWS + 1;
         }
@@ -276,6 +286,11 @@ static int list_menu(const char *ttl, const char *const items[], int n, int *sel
             for (int i = 0; i < LIST_ROWS; i++) {
                 int idx = top + i;
                 char line[PF_UI_COLS + 1] = "";
+                if (idx < n && is_head(items, idx)) {
+                    snprintf(line, sizeof(line), " %s", items[idx] + 1);
+                    pf_ui_line(ROW_FIRST + i, C_DIM, C_BG, line);
+                    continue;
+                }
                 if (idx < n) {
                     snprintf(line, sizeof(line), " %s", items[idx]);
                 }
@@ -294,9 +309,24 @@ static int list_menu(const char *ttl, const char *const items[], int n, int *sel
             continue;
         }
         if (k_up(&k) && *sel > 0) {
-            (*sel)--;
+            int p = *sel - 1;
+            while (p > 0 && is_head(items, p)) {
+                p--;
+            }
+            if (!is_head(items, p)) {
+                *sel = p;
+            }
+            if (*sel == p && p <= top) {
+                drawn_top = -1;                            /* redraw so the heading shows */
+            }
         } else if (k_down(&k) && *sel < n - 1) {
-            (*sel)++;
+            int p = *sel + 1;
+            while (p < n - 1 && is_head(items, p)) {
+                p++;
+            }
+            if (!is_head(items, p)) {
+                *sel = p;
+            }
         } else if (k_enter(&k) && n > 0) {
             return *sel;
         } else if (k_back(&k)) {
@@ -1517,95 +1547,97 @@ static void webui_setup(int way)
     }
 }
 
-/* 0 USB, 1 Wi-Fi, 2 hotspot, 3 change the address, -1 back */
+/* 0 USB, 1 Wi-Fi, 2 hotspot, -1 back */
 static int webui_choose(void)
 {
-    pf_net_status_t st;
-    pf_net_get_status(&st);
-    char addr[PF_UI_COLS + 1];
-    snprintf(addr, sizeof(addr), "Address     %.14s.local", st.host);
-    const char *items[] = {"USB cable   computer", "Wi-Fi       same network", "Hotspot     Cardputer's own", addr};
+    static const char *const items[] = {"USB cable   computer", "Wi-Fi       same network", "Hotspot     Cardputer's own"};
     int sel = 0;
-    return list_menu("WebIDE: connect by", items, 4, &sel, " Enter: select  Esc: back", NULL);
+    return list_menu("WebIDE: connect by", items, 3, &sel, " Enter: set up  Esc: back", NULL);
 }
 
 static void webui_refresh(void)
 {
-    status(C_DIM, "Enter: show the address");
+    status(C_DIM, "Open the address in a browser");
 }
 
-static void webui_screen(void)
+/* "Wi-Fi     192.168.0.85     >" : name, value, arrow in one row */
+static void webui_row(char *out, size_t sz, const char *name, const char *val)
+{
+    snprintf(out, sz, "%-9.9s %-17.17s>", name, val);
+}
+
+static void webui_password_menu(void)
 {
     int sel = 0;
+    while (1) {
+        bool locked = pf_auth_required();
+        if (!locked) {
+            web_password_set();
+            return;
+        }
+        static const char *const items[] = {"Change password", "Remove password"};
+        int pick = list_menu("WebIDE: password", items, 2, &sel, " Enter: select  Esc: back", NULL);
+        if (pick < 0) {
+            return;
+        }
+        if (pick == 0) {
+            web_password_set();
+            return;
+        }
+        if (confirm("WebIDE: password", "remove the web password?", "(anyone on the network can edit)")) {
+            pf_auth_set_password(NULL);
+            return;
+        }
+    }
+}
+
+/*
+ * Two groups: OPEN WITH (the ways to reach the IDE, each with its state; Enter shows
+ * the address or sets that way up) and SETTINGS (address, password).
+ * With nothing connected the first visit offers the connect chooser.
+ */
+static void webui_screen(void)
+{
+    int sel = 1;
+    bool offered = false;
     while (1) {
         pf_net_status_t st;
         pf_net_get_status(&st);
         pf_usb_status_t usb;
         pf_usb_get_status(&usb);
-        bool locked = pf_auth_required();
-        char lab[3][PF_UI_COLS + 1];
-        const char *items[8];
-        int act[8], n = 0, ways = 0;
-        if (usb.link_up) {
-            snprintf(lab[0], sizeof(lab[0]), "USB     %.18s.local", st.host);
-            items[n] = lab[0]; act[n++] = 0; ways++;
-        }
-        if (st.mode == PF_NET_MODE_WIFI && st.state == PF_NET_CONNECTED) {
-            snprintf(lab[1], sizeof(lab[1]), "Wi-Fi   %s", st.ip);
-            items[n] = lab[1]; act[n++] = 1; ways++;
-        }
-        if (st.ap_on) {
-            snprintf(lab[2], sizeof(lab[2]), "Hotspot %.20s", st.ap_ssid);
-            items[n] = lab[2]; act[n++] = 2; ways++;
-        }
-        if (ways == 0) {
-            /* nothing connected yet: choose a way and set it up */
+        bool wifi_ok = st.mode == PF_NET_MODE_WIFI && st.state == PF_NET_CONNECTED;
+        if (!offered && !wifi_ok && !usb.link_up && !st.ap_on) {
+            offered = true;
             int w = webui_choose();
-            if (w < 0) {
-                return;
-            }
-            if (w == 3) {
-                webide_address();
-            } else {
+            if (w >= 0) {
                 webui_setup(w);
             }
-            continue;
+            continue;                    /* Esc: show the full list */
         }
-        char addr[PF_UI_COLS + 1];
-        snprintf(addr, sizeof(addr), "Address  %.14s.local", st.host);
-        items[n] = "Connect another way";                                        act[n++] = 3;
-        items[n] = addr;                                                         act[n++] = 6;
-        items[n] = locked ? "Web password: change" : "Web password: set";      act[n++] = 4;
-        if (locked) {
-            items[n] = "Web password: remove";                                 act[n++] = 5;
-        }
-        if (sel >= n) {
-            sel = 0;
-        }
-        int pick = list_menu("WebIDE", items, n, &sel, " Enter: select  Esc: back", webui_refresh);
-        if (pick < 0) {
-            return;
-        }
-        switch (act[pick]) {
-        case 0: usb_screen(); break;
-        case 1: wifi_addr_screen(); break;
-        case 2: hotspot_screen(); break;
-        case 3: {
-            int w = webui_choose();
-            if (w == 3) {
-                webide_address();
-            } else if (w >= 0) {
-                webui_setup(w);
-            }
-            break;
-        }
-        case 4: web_password_set(); break;
-        case 6: webide_address(); break;
-        default:
-            if (confirm("WebIDE: password", "remove the web password?", "(anyone on the network can edit)")) {
-                pf_auth_set_password(NULL);
-            }
-            break;
+        offered = true;
+        char rows[5][PF_UI_COLS + 1], v[24];
+        const char *wifi_v = wifi_ok ? st.ip
+                             : st.mode != PF_NET_MODE_WIFI ? "off"
+                             : st.state == PF_NET_CONNECTING ? "connecting..." : "not connected";
+        webui_row(rows[0], sizeof(rows[0]), "Wi-Fi", wifi_v);
+        const char *usb_v = usb.link_up ? "connected"
+                            : usb.mode != PF_USB_NETWORK ? "serial mode"
+                            : usb.connected ? "starting..." : "not plugged in";
+        webui_row(rows[1], sizeof(rows[1]), "USB", usb_v);
+        webui_row(rows[2], sizeof(rows[2]), "Hotspot", st.ap_on ? st.ap_ssid : "off");
+        snprintf(v, sizeof(v), "%s", st.host);
+        webui_row(rows[3], sizeof(rows[3]), "Address", v);
+        webui_row(rows[4], sizeof(rows[4]), "Password", pf_auth_required() ? "on" : "off");
+        const char *items[] = {"\x01" "OPEN WITH", rows[0], rows[1], rows[2],
+                               "\x01" "SETTINGS", rows[3], rows[4]};
+        int pick = list_menu("WebIDE", items, 7, &sel, " Enter: select  Esc: back", webui_refresh);
+        switch (pick) {
+        case 1: webui_setup(1); break;
+        case 2: webui_setup(0); break;
+        case 3: webui_setup(2); break;
+        case 5: webide_address(); break;
+        case 6: webui_password_menu(); break;
+        default: return;
         }
     }
 }
