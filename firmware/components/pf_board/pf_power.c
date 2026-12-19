@@ -21,7 +21,10 @@ static adc_channel_t s_ch;
 static SemaphoreHandle_t s_mu;
 static pf_battery_t s_last;
 static int64_t s_last_us;
-static int s_hist[4], s_hist_n;
+static int s_ema = -1;          /* smoothed mV */
+static int s_shown = -1;        /* percent last reported */
+static bool s_was_usb;
+static int s_samples;           /* readings since the average (re)started */
 static bool (*s_usb_fn)(void);
 
 void pf_board_set_usb_probe(bool (*fn)(void)) { s_usb_fn = fn; }
@@ -95,16 +98,32 @@ void pf_board_battery(pf_battery_t *out)
             n++;
         }
         if (n) {
-            s_hist[s_hist_n++ % 4] = sum / n * 2;          /* 1:2 divider */
-            int k = s_hist_n < 4 ? s_hist_n : 4, acc = 0;
-            for (int i = 0; i < k; i++) {
-                acc += s_hist[i];
+            /*
+             * The level is only a voltage reading (the board cannot measure current or see
+             * the charger), and the voltage sags with Wi-Fi bursts and the backlight and rises
+             * on USB. So: a slow average (about 30 s at one reading per 2 s), and the percent
+             * only goes down on battery and only up on USB; it starts over when USB changes.
+             */
+            int mv = sum / n * 2;                           /* 1:2 divider */
+            if (s_ema < 0 || b.usb != s_was_usb) {
+                s_ema = mv;
+                s_shown = -1;
+                s_samples = 0;
+            } else {
+                s_ema += (mv - s_ema) / (s_samples < 8 ? 4 : 16);   /* settle fast, then slow */
             }
-            b.mv = acc / k;
+            s_samples++;
+            s_was_usb = b.usb;
+            b.mv = s_ema;
             b.present = b.mv > 2500;
-            b.pct = mv_to_pct(b.mv);
-            /* on USB power the cell reads high while charging; call it full near 4.15 V */
-            b.charging = b.usb && b.present && b.mv < 4150;
+            int pct = mv_to_pct(b.mv);
+            if (s_shown >= 0 && s_samples > 15) {         /* after ~30 s of settling */
+                pct = b.usb ? (pct > s_shown ? pct : s_shown) : (pct < s_shown ? pct : s_shown);
+            }
+            s_shown = pct;
+            b.pct = pct;
+            /* a guess: on USB with the switch on the cell charges until it reads full */
+            b.charging = b.usb && b.present && pct < 100;
         }
     }
     s_last = b;
