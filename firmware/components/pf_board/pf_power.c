@@ -31,6 +31,8 @@ static int s_samples;           /* readings since the average (re)started */
 static int s_trend_mv = -1;     /* average at the start of the trend window (charger guess) */
 static int64_t s_trend_at;
 static bool s_rising;
+static int s_fast = -1;         /* quick average (a few readings) for step detection */
+static int s_step;              /* readings in a row with the quick average far from the slow one */
 /* the charger guess survives a soft reboot (OTA, reset) while the charger stays in */
 static RTC_NOINIT_ATTR uint32_t s_rtc_chg;
 #define RTC_CHG_ON 0x43484731u  /* "CHG1" */
@@ -120,23 +122,26 @@ void pf_board_battery(pf_battery_t *out)
              * be seen either (no USB data), so a steady rise of the average counts as charging.
              */
             int mv = sum / n * 2;                           /* 1:2 divider */
-            /* plugging a charger in lifts the cell voltage at once (pulling it drops it):
-             * a jump from the average shows it within a few seconds */
-            if (s_ema > 0 && s_samples > 3) {
-                if (mv - s_ema >= 35) {
-                    s_rising = true;
-                    s_rtc_chg = RTC_CHG_ON;
-                    s_trend_mv = s_ema;
-                    s_trend_at = now;
-                } else if (s_ema - mv >= 35) {
-                    s_rising = false;
-                    s_rtc_chg = 0;
-                    s_trend_mv = s_ema;
-                    s_trend_at = now;
+            /* plugging a charger in lifts the cell voltage at once (pulling it drops it).
+             * A quick average that stays 35 mV away from the slow one for 4 readings (~8 s)
+             * is a step; a single Wi-Fi burst or backlight change is not. */
+            s_fast = s_fast < 0 ? mv : s_fast + (mv - s_fast) / 2;
+            int step = s_samples > 15 ? s_fast - s_ema : 0;
+            s_step = (step >= 35 || step <= -35) ? s_step + 1 : 0;
+            if (s_step >= 4) {
+                bool up = step > 0;
+                if (up != s_rising) {
+                    ESP_LOGI(TAG, "charger %s (step %+d mV)", up ? "in" : "out", step);
                 }
+                s_rising = up;
+                s_rtc_chg = up ? RTC_CHG_ON : 0;
+                s_ema = s_fast;                              /* jump the average to the new level */
+                s_trend_mv = -1;                             /* restart the trend window */
+                s_step = 0;
             }
             if (s_ema < 0 || b.usb != s_was_usb) {
                 s_ema = mv;
+                s_fast = mv;
                 s_shown = -1;
                 s_samples = 0;
             } else {
@@ -152,14 +157,21 @@ void pf_board_battery(pf_battery_t *out)
             }
             s_shown = pct;
             b.pct = pct;
-            if (s_trend_mv < 0 || now - s_trend_at >= 300000000LL) {
-                /* constant-current charging lifts the cell only a few mV a minute */
-                if (s_trend_mv > 0 && s_ema - s_trend_mv >= 6) {           /* +6 mV in 5 min */
-                    s_rising = true;
-                } else if (s_trend_mv > 0 && s_ema - s_trend_mv <= -5) {   /* falling: on battery */
-                    s_rising = false;
+            if (s_samples > 30 && (s_trend_mv < 0 || now - s_trend_at >= 300000000LL)) {
+                /* constant-current charging lifts the cell only a few mV a minute;
+                 * the window starts once the average has settled (~1 min after boot) */
+                if (s_trend_mv > 0) {
+                    int d = s_ema - s_trend_mv;
+                    bool was = s_rising;
+                    if (d >= 6) {                                   /* +6 mV in 5 min */
+                        s_rising = true;
+                    } else if (d <= -5) {                           /* falling: on battery */
+                        s_rising = false;
+                    }                                               /* flat: keep (near full) */
+                    ESP_LOGI(TAG, "battery trend %+d mV / 5 min%s", d,
+                             was != s_rising ? (s_rising ? ", charging" : ", not charging") : "");
                 }
-                s_rtc_chg = s_rising ? RTC_CHG_ON : 0;                                                         /* flat: keep (full-ish charge) */
+                s_rtc_chg = s_rising ? RTC_CHG_ON : 0;
                 s_trend_mv = s_ema;
                 s_trend_at = now;
             }
