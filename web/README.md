@@ -63,7 +63,7 @@ The gear at the bottom left opens one dialog for everything (⌘, ; the moon/sun
 | Editor | theme, vim, font size, tab size, word wrap |
 | Keyboard Shortcuts | every command; record keys, reset |
 | Files | read-only list (`readOnly` in settings.json) |
-| Display & Power | Cardputer brightness (live preview), dimmed brightness, dim / screen off / deep sleep after (default 2 / 10 / 30 min) |
+| Display & Power | Cardputer brightness (live preview), dimmed brightness, dim / screen off / deep sleep after (default 2 / 10 / 30 min). Activity = keys or IDE actions (save, build, run, upload, settings); no deep sleep while the IDE is open in a visible tab or a USB host is connected |
 | Wi-Fi & Network | status, saved networks (connect / forget), scan + join, auto hotspot, USB port mode |
 | Password | set / change / remove the web password, sign out |
 | Device & Updates | firmware, battery, check for updates, install from file, reboot, reboot for flashing |

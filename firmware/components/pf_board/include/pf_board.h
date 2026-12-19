@@ -66,6 +66,8 @@ void pf_power_get(pf_power_cfg_t *out);
 void pf_power_set(const pf_power_cfg_t *cfg);
 /** Show a brightness for a moment without saving (slider preview). */
 void pf_power_preview(int pct);
+/** The web IDE is open and visible: no deep sleep for the next 20 s. */
+void pf_power_keepalive(void);
 /** 0 on, 1 dimmed, 2 off */
 int pf_power_state(void);
 /** Called right before deep sleep (stop Wi-Fi, clear the keyboard, LCD off). */

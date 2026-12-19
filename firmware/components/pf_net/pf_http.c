@@ -47,6 +47,11 @@ static const char *TAG = "pf_http";
 bool pf_http_authorized(httpd_req_t *req)
 {
     if (pf_auth_request_ok(req)) {
+        /* something done from the IDE (save, build, run, upload, settings) counts like a
+         * key press for the idle timers; plain reads (polling, logs) do not */
+        if (req->method != HTTP_GET) {
+            pf_power_activity();
+        }
         return true;
     }
     httpd_resp_set_status(req, "401 Unauthorized");
@@ -103,6 +108,11 @@ static esp_err_t h_info(httpd_req_t *req)
     pf_runner_get_status(&run);
     pf_battery_t bat;
     pf_board_battery(&bat);
+    char q[24], v[4];
+    if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK &&
+        httpd_query_key_value(q, "ide", v, sizeof(v)) == ESP_OK && v[0] == '1') {
+        pf_power_keepalive();     /* the IDE is open and visible: hold off deep sleep */
+    }
     const esp_app_desc_t *app = esp_app_get_description();
 
     char json[512];

@@ -1136,7 +1136,8 @@ $('stop').onclick = () => stop();
 let devLogSince = null;
 async function pollDevice() {
   try {
-    const i = await apiJson('/info');
+    // ?ide=1 while this tab is visible keeps the Cardputer out of deep sleep (screen may still dim)
+    const i = await apiJson(document.visibilityState === 'visible' ? '/info?ide=1' : '/info');
     $('sb-device').textContent = `● ${i.host || 'cardputer'} ${i.ip}`;
     $('sb-device').className = 'sbi';
     const bat = i.bat_pct >= 0 ? `  ·  ${i.charging ? '⚡' : '🔋'}${i.bat_pct}%` : '';
@@ -1500,7 +1501,7 @@ function slider(min, max, value, onPreview, onSave) {
 const preview = (pct) => api('/device/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brightness: pct }) }).catch(() => {});
 function tabDisplay(body) {
   if (!needDevice(body)) return;
-  body.append(el('p', 'note', 'Only key presses on the Cardputer count as activity. Running an app (also from the IDE) turns the screen back on.'));
+  body.append(el('p', 'note', 'Activity = a key on the Cardputer or something done in the IDE (save, build, run, upload, settings). While the IDE is open in a visible tab, or a computer is connected over USB, the Cardputer does not go to deep sleep (the screen still dims and turns off).'));
   body.append(el('h3', null, 'Brightness'),
     field('Screen brightness', 'Normal backlight level.',
       slider(5, 100, dev.brightness, preview, (x) => putDevice({ brightness: x }))),
@@ -1958,6 +1959,7 @@ function contextActive(when, e) {
   if (when === 'vim') return useVim && !typing && !(area === 'editor' && (vimBusy() || $('editor').querySelector('.cm-vim-panel input')));
   return true;
 }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pollDevice(); });
 document.addEventListener('keydown', (e) => {
   if (!$('modal').hidden || !$('login').hidden || recording) return;
   if (!$('settings-dlg').hidden) {

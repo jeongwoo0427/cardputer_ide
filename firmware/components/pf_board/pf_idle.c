@@ -4,7 +4,9 @@
  *   no key for t_off  -> backlight off (the picture is kept; a key turns it back on)
  *   no key for t_sleep-> deep sleep; any key or G0 wakes it (it boots again)
  * 0 = never. Settings live in NVS "cide" (bl, bl_dim, t_dim, t_off, t_sleep).
- * Only key presses count as activity; an app started from the IDE also wakes the screen.
+ * Activity: key presses, and actions from the web IDE (save, build, run, upload, settings).
+ * Deep sleep also waits while the IDE is open in a visible browser tab (keep-alive) or a
+ * USB host is connected; its timer then starts from when that stopped.
  */
 #include <string.h>
 #include "freertos/FreeRTOS.h"
@@ -26,6 +28,9 @@ static pf_power_cfg_t s_cfg = {.bright = 80, .dim_bright = 15, .t_dim = 120, .t_
 static volatile int64_t s_last_us;
 static volatile int s_state = -1;          /* 0 on, 1 dim, 2 off */
 static volatile int64_t s_sleep_req;       /* "sleep now" asked at this time */
+static volatile int64_t s_keep_until;      /* IDE keep-alive: no deep sleep before this */
+static int64_t s_hold_last;                /* last time something held sleep off */
+#define KEEPALIVE_US (20 * 1000000LL)
 static void (*s_pre_sleep)(void);
 static bool s_ledc;
 
@@ -117,8 +122,16 @@ static void idle_task(void *arg)
             enter_sleep();
         }
         int64_t idle_s = (now - s_last_us) / 1000000;
-        if (s_cfg.t_sleep && idle_s >= s_cfg.t_sleep) {
-            enter_sleep();
+        if (s_cfg.t_sleep) {
+            pf_battery_t b;
+            pf_board_battery(&b);               /* cached; .usb = a USB host is attached */
+            if (now < s_keep_until || b.usb) {
+                s_hold_last = now;
+            }
+            int64_t since = s_last_us > s_hold_last ? s_last_us : s_hold_last;
+            if ((now - since) / 1000000 >= s_cfg.t_sleep) {
+                enter_sleep();
+            }
         }
         int want = (s_cfg.t_off && idle_s >= s_cfg.t_off) ? 2 : (s_cfg.t_dim && idle_s >= s_cfg.t_dim) ? 1 : 0;
         if (want != s_state) {
@@ -196,6 +209,8 @@ void pf_power_preview(int pct)
 }
 
 int pf_power_state(void) { return s_state; }
+
+void pf_power_keepalive(void) { s_keep_until = esp_timer_get_time() + KEEPALIVE_US; }
 
 void pf_power_set_pre_sleep(void (*fn)(void)) { s_pre_sleep = fn; }
 
