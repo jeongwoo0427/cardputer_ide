@@ -38,6 +38,7 @@
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "pf_board.h"
+#include "pf_runner.h"
 #include "pf_net.h"
 #include "pf_net_priv.h"
 
@@ -1009,6 +1010,13 @@ static void run_connected(void)
 /* Wi-Fi mode, not connected: look for a saved network; the radio sleeps in between. */
 static void run_search(pf_net_ap_t *seen, int *idle_cycles)
 {
+    pf_runner_status_t run;
+    pf_runner_get_status(&run);
+    if (run.state == PF_RUN_RUNNING) {       /* an app needs the RAM: no scans until it ends */
+        radio(WIFI_MODE_NULL);
+        wait_cmd(pdMS_TO_TICKS(3000));
+        return;
+    }
     if (s_nsaved == 0) {
         radio(WIFI_MODE_NULL);         /* nothing to join: woken by a scan or join request */
         set_state(PF_NET_IDLE, "");

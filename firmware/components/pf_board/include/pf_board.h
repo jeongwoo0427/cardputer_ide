@@ -75,6 +75,16 @@ void pf_power_set_pre_sleep(void (*fn)(void));
 /** Deep sleep in about half a second. */
 void pf_power_sleep_now(void);
 
+/* ---- app arena: one contiguous block reserved at boot for the running app ---- */
+#define PF_ARENA_SIZE (72 * 1024)   /* 1 wasm page (64 KB) + WAMR's extra, or the Python GC heap */
+/** Reserve the block (call early in boot, before networking). */
+void pf_arena_init(void);
+/** The block if it is free and size fits, else NULL. */
+void *pf_arena_take(size_t size);
+bool pf_arena_owns(const void *p);
+bool pf_arena_available(size_t size);
+void pf_arena_give(void *p);
+
 #ifdef __cplusplus
 }
 #endif

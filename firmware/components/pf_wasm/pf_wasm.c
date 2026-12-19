@@ -22,6 +22,7 @@
 #include "wasm_export.h"
 #include "pf_wasm.h"
 #include "pf_crumb.h"
+#include "pf_board.h"
 
 /* breadcrumb: last thing the app asked the platform to do */
 #define CRUMB(name) pf_crumb_set("wasm:" name)
@@ -418,7 +419,13 @@ static NativeSymbol s_wasi_symbols[] = {
 
 static void *wa_malloc(unsigned int size)
 {
-    uint8_t *blk = heap_caps_aligned_alloc(8, size + WA_HDR, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    uint8_t *blk = NULL;
+    if (size >= 60 * 1024) {
+        blk = pf_arena_take(size + WA_HDR);          /* the linear memory: the reserved block */
+    }
+    if (!blk) {
+        blk = heap_caps_aligned_alloc(8, size + WA_HDR, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    }
     if (!blk) {
         return NULL;
     }
@@ -428,8 +435,14 @@ static void *wa_malloc(unsigned int size)
 
 static void wa_free(void *ptr)
 {
-    if (ptr) {
-        heap_caps_free((uint8_t *)ptr - WA_HDR);
+    if (!ptr) {
+        return;
+    }
+    uint8_t *blk = (uint8_t *)ptr - WA_HDR;
+    if (pf_arena_owns(blk)) {
+        pf_arena_give(blk);
+    } else {
+        heap_caps_free(blk);
     }
 }
 
@@ -439,6 +452,10 @@ static void *wa_realloc(void *ptr, unsigned int size)
         return wa_malloc(size);
     }
     uint32_t old = *(uint32_t *)((uint8_t *)ptr - WA_HDR);
+    if (pf_arena_owns((uint8_t *)ptr - WA_HDR) && size + WA_HDR <= PF_ARENA_SIZE) {
+        *(uint32_t *)((uint8_t *)ptr - WA_HDR) = size;   /* grows inside the reserved block */
+        return ptr;
+    }
     void *mem = wa_malloc(size);
     if (!mem) {
         return NULL;   /* like realloc: the old block stays valid */
@@ -450,6 +467,7 @@ static void *wa_realloc(void *ptr, unsigned int size)
 
 void pf_wasm_init(void)
 {
+    pf_arena_init();
     RuntimeInitArgs args = {0};
     args.mem_alloc_type = Alloc_With_Allocator;
     args.mem_alloc_option.allocator.malloc_func = (void *)wa_malloc;
@@ -542,11 +560,14 @@ void pf_wasm_run(const char *path, int argc, char *argv[], pf_run_result_t *res)
      */
     uint32_t pages = wasm_initial_pages(buf, st.st_size);
     size_t want = (size_t)pages * 65536 + 4096;
-    reserve = heap_caps_malloc(want, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    if (!reserve) {
-        char msg[96];
-        snprintf(msg, sizeof(msg), "not enough memory: app needs %u KB in one block, largest is %u KB",
-                 (unsigned)(want / 1024),
+    bool arena_ok = pf_arena_available(want + 64);    /* instantiate takes it via wa_malloc */
+    if (!arena_ok) {
+        reserve = heap_caps_malloc(want, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    }
+    if (!arena_ok && !reserve) {
+        char msg[128];
+        snprintf(msg, sizeof(msg), "not enough memory: app needs %u KB in one piece; %u KB free, largest piece %u KB",
+                 (unsigned)(want / 1024), (unsigned)(free_internal() / 1024),
                  (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024));
         free(buf);
         set_error(res, -ENOMEM, msg);

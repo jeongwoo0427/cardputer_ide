@@ -30,6 +30,7 @@
 #include "esp_timer.h"
 #include "xtensa/hal.h"
 #include "pf_crumb.h"
+#include "pf_board.h"
 #include "pf_python.h"
 
 #include "py/compile.h"
@@ -240,8 +241,8 @@ void pf_python_run(const char *path, int argc, char *argv[], pf_run_result_t *re
 
     /* GC heap first, while the largest block is still whole (see pf_wasm.c) */
     static const size_t sizes[] = {64 * 1024, 48 * 1024, 32 * 1024};
-    size_t heap_size = 0;
-    void *heap = NULL;
+    size_t heap_size = 64 * 1024;
+    void *heap = pf_arena_take(heap_size);      /* the block reserved at boot */
     for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]) && !heap; i++) {
         heap = heap_caps_malloc(sizes[i], MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
         heap_size = sizes[i];
@@ -257,7 +258,7 @@ void pf_python_run(const char *path, int argc, char *argv[], pf_run_result_t *re
     size_t len = 0;
     char *src = read_source(path, &len, res);
     if (!src) {
-        heap_caps_free(heap);
+        pf_arena_owns(heap) ? pf_arena_give(heap) : heap_caps_free(heap);
         return;
     }
 
@@ -324,7 +325,7 @@ void pf_python_run(const char *path, int argc, char *argv[], pf_run_result_t *re
 
     pf_crumb_set("py:deinit");
     mp_deinit();
-    heap_caps_free(heap);
+    pf_arena_owns(heap) ? pf_arena_give(heap) : heap_caps_free(heap);
     free(src);
     res->heap_after = free_internal();
     ESP_LOGI(TAG, "%s finished: exit %d, err %d, %lld us", path, res->exit_code, res->err,

@@ -371,11 +371,22 @@ static esp_err_t do_fw(void)
     return ESP_OK;
 }
 
+#define JOB_BITS (PF_UPD_CHECK | PF_UPD_WWW | PF_UPD_FW | 8)
+static volatile bool s_worker;
+
+/* The worker (8 KB stack) only exists while there is a job: RAM is tight. */
 static void worker(void *arg)
 {
     while (1) {
-        EventBits_t b = xEventGroupWaitBits(s_jobs, PF_UPD_CHECK | PF_UPD_WWW | PF_UPD_FW | 8,
-                                            pdTRUE, pdFALSE, portMAX_DELAY);
+        EventBits_t b = xEventGroupWaitBits(s_jobs, JOB_BITS, pdTRUE, pdFALSE, pdMS_TO_TICKS(2000));
+        if (!(b & JOB_BITS)) {
+            s_worker = false;
+            if (xEventGroupGetBits(s_jobs) & JOB_BITS) {   /* a job slipped in meanwhile */
+                s_worker = true;
+                continue;
+            }
+            vTaskDelete(NULL);
+        }
         bool auto_job = b & 8;
         if (do_check() != ESP_OK) {
             continue;
@@ -397,11 +408,23 @@ static void worker(void *arg)
     }
 }
 
+static void kick_worker(void)
+{
+    if (!s_worker) {
+        s_worker = true;
+        if (xTaskCreate(worker, "pf_update", 8192, NULL, 3, NULL) != pdPASS) {
+            s_worker = false;
+            ESP_LOGE(TAG, "no memory for the update task");
+        }
+    }
+}
+
 static void on_ip(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     if (!s_auto_done) {          /* once per boot, after the first address */
         s_auto_done = true;
         xEventGroupSetBits(s_jobs, 8);
+        kick_worker();
     }
 }
 
@@ -417,7 +440,7 @@ esp_err_t pf_update_start(void)
     strlcpy(s_st.current, esp_app_get_description()->version, sizeof(s_st.current));
     read_www_version(s_st.www, sizeof(s_st.www));
     s_jobs = xEventGroupCreate();
-    if (!s_jobs || xTaskCreate(worker, "pf_update", 8192, NULL, 3, NULL) != pdPASS) {
+    if (!s_jobs) {
         return ESP_ERR_NO_MEM;
     }
     esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_ip, NULL);
@@ -436,6 +459,7 @@ esp_err_t pf_update_request(int what)
         return ESP_ERR_INVALID_STATE;
     }
     xEventGroupSetBits(s_jobs, what & (PF_UPD_CHECK | PF_UPD_WWW | PF_UPD_FW));
+    kick_worker();
     return ESP_OK;
 }
 

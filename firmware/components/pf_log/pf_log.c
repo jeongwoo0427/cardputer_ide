@@ -4,7 +4,7 @@
 #include "esp_log.h"
 #include "pf_log.h"
 
-#define RING_SIZE (16 * 1024)
+#define RING_SIZE (8 * 1024)
 
 static char s_ring[RING_SIZE];
 static uint32_t s_total;                 /* bytes written since boot */
