@@ -1137,6 +1137,40 @@ async function reboot() {
   await api('/reboot', { method: 'POST', raw: true }).catch(() => {});
   line('device restarting…', 'dim');
 }
+// Updates from the internet (the Cardputer downloads them itself): /update
+async function checkUpdates() {
+  showPanel('output');
+  const wait = async () => {
+    for (let i = 0; i < 900; i++) {
+      const u = await apiJson('/update');
+      if (u.state === 'downloading' && u.total) setRun(`updating: ${u.what} ${Math.round(u.done / u.total * 100)}%`, 'running');
+      if (u.state !== 'checking' && u.state !== 'downloading') return u;
+      await new Promise((r) => setTimeout(r, 700));
+    }
+    return apiJson('/update');
+  };
+  try {
+    setRun('checking for updates…', 'running');
+    let u = await apiJson('/update?check=1');
+    if (!u.accepted) { line('the Cardputer is busy with another update', 'warn'); return; }
+    u = await wait();
+    if (!u.checked) { line(`update check failed: ${u.msg}`, 'err'); setRun('update check failed', 'err'); return; }
+    line(`firmware ${u.current} → latest ${u.latest} · web IDE on SD: ${u.www || 'none'}`, 'dim');
+    if (!u.fw_newer && !u.www_stale) { line('everything is up to date', 'ok'); setRun('up to date', 'ok'); return; }
+    const what = u.fw_newer ? 'all' : 'www';
+    if (!(await modal({ title: 'Update', body: `Install ${u.latest}${u.fw_newer ? ' (firmware + web IDE)' : ' (web IDE)'}?` +
+      (u.fw_newer ? '\n\nThe Cardputer restarts when it is done. If the new firmware fails to start, it goes back to the current one.' : ''), ok: 'Update' }))) { setRun(''); return; }
+    await apiJson(`/update?what=${what}`, { method: 'POST' });
+    u = await wait().catch(() => ({ state: 'done', msg: 'restarting' }));
+    line(u.state === 'error' ? `update failed: ${u.msg}` : `update: ${u.msg}`, u.state === 'error' ? 'err' : 'ok');
+    if (what === 'all' && u.state !== 'error') {
+      for (let i = 0; i < 40; i++) {
+        await new Promise((r) => setTimeout(r, 1500));
+        try { const info = await apiJson('/info'); line(`back: v${info.version} — reload the page for the new IDE`, 'ok'); setRun(`firmware v${info.version}`, 'ok'); return; } catch { /* booting */ }
+      }
+    } else if (u.state !== 'error') { line('reload the page to use the new IDE', 'ok'); setRun('IDE updated — reload', 'ok'); }
+  } catch (e) { line(e.message, 'err'); setRun('update failed', 'err'); }
+}
 // Firmware update over the air: POST /ota with a cpx_platform.bin
 function updateFirmware() {
   const inp = el('input');
@@ -1573,7 +1607,8 @@ const COMMANDS = [
   C('prefs.vim', 'Preferences: Toggle Vim Mode', () => setVim(!useVim)),
   C('prefs.wrap', 'Preferences: Toggle Word Wrap', () => { settings.wordWrap = !settings.wordWrap; applySettings(); saveSettings(); }, ['alt+z']),
   C('device.reboot', 'Device: Reboot', () => reboot()),
-  C('device.update', 'Device: Update Firmware…', () => updateFirmware()),
+  C('device.checkUpdates', 'Device: Check for Updates', () => checkUpdates()),
+  C('device.update', 'Device: Update Firmware from File…', () => updateFirmware()),
   C('device.wifi', 'Device: Wi-Fi Settings', () => window.open('/wifi', '_blank')),
   C('signout', 'Sign Out', () => signOut()),
 ];

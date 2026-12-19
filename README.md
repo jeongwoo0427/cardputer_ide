@@ -11,7 +11,7 @@ M5Stack Cardputer ADV에서 임베디드 기기 제어를 C(와 Python)로 배�
 | 상황 | 방법 |
 |---|---|
 | 처음 한 번 (또는 복구) | `tools/install/flash-usb.command` — USB로 부트로더·파티션·펌웨어를 굽는다. 저장된 와이파이(NVS)와 SD는 그대로 |
-| 그 다음부터 | IDE 명령 "Device: Update Firmware…" 또는 `tools/install/update.sh` (POST `/ota`) |
+| 그 다음부터 | IDE 명령 "Device: Check for Updates" 또는 `tools/install/update.sh` (POST `/ota`) |
 
 USB 포트는 기본이 **네트워크 모드**(CDC-ECM: macOS·Linux·iPadOS·Android)라 esptool이 안 붙는다. USB로 구워야 하면 카드퓨터 Settings → "Reboot for flashing (USB serial)" (flash-usb.command는 접속되면 이걸 자동으로 요청한다).
 
