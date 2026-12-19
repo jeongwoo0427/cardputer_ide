@@ -4,6 +4,7 @@
  */
 #include <string.h>
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_netif.h"
@@ -74,14 +75,47 @@ typedef struct {
     uint8_t data[];
 } pkt_t;
 
-/* runs in the TinyUSB task: the only place that may call tud_network_* */
-static void do_tx(void *arg)
+/* Outgoing frames wait here: only one USB transfer can be in flight, and a frame
+ * dropped while the endpoint is busy costs a TCP retransmit timeout (seconds). */
+#define TXQ_LEN 16
+static QueueHandle_t s_txq;
+static volatile bool s_pump_pending;
+
+/* TinyUSB task only (the only place that may call tud_network_*): send the next frame if the endpoint is free */
+static void pump(void)
 {
-    pkt_t *p = arg;
-    if (tud_network_can_xmit(p->len)) {
+    pkt_t *p;
+    while (tud_network_can_xmit(0) && xQueueReceive(s_txq, &p, 0) == pdTRUE) {
         tud_network_xmit(p, p->len);          /* copies through tud_network_xmit_cb */
+        free(p);
     }
-    free(p);
+}
+
+static void do_pump(void *arg)
+{
+    (void)arg;
+    s_pump_pending = false;
+    pump();
+}
+
+/* Wraps TinyUSB's ECM transfer callback (-Wl,--wrap=netd_xfer_cb): when the IN transfer
+ * finishes, the next queued frame goes out right away. */
+bool __real_netd_xfer_cb(uint8_t rhport, uint8_t ep_addr, xfer_result_t result, uint32_t xferred_bytes);
+bool __wrap_netd_xfer_cb(uint8_t rhport, uint8_t ep_addr, xfer_result_t result, uint32_t xferred_bytes)
+{
+    bool r = __real_netd_xfer_cb(rhport, ep_addr, result, xferred_bytes);
+    if (s_txq) {
+        pump();
+    }
+    return r;
+}
+
+static void txq_flush(void)
+{
+    pkt_t *p;
+    while (s_txq && xQueueReceive(s_txq, &p, 0) == pdTRUE) {
+        free(p);
+    }
 }
 
 static esp_err_t netif_tx(void *h, void *buffer, size_t len)
@@ -96,7 +130,14 @@ static esp_err_t netif_tx(void *h, void *buffer, size_t len)
     }
     p->len = (uint16_t)len;
     memcpy(p->data, buffer, len);
-    usbd_defer_func(do_tx, p, false);
+    if (xQueueSend(s_txq, &p, pdMS_TO_TICKS(50)) != pdTRUE) {
+        free(p);                /* host stopped reading */
+        return ESP_OK;
+    }
+    if (!s_pump_pending) {
+        s_pump_pending = true;
+        usbd_defer_func(do_pump, NULL, false);
+    }
     return ESP_OK;
 }
 
@@ -150,6 +191,7 @@ static void watch_task(void *arg)
                 pf_net_interface_up(s_netif);   /* answer cardputer-ide.local on the cable */
             } else {
                 esp_netif_action_disconnected(s_netif, NULL, 0, NULL);
+                txq_flush();
             }
         }
         vTaskDelay(pdMS_TO_TICKS(500));
@@ -172,6 +214,10 @@ static esp_err_t start_network(void)
     tcfg.descriptor.full_speed_config = s_cfg_desc;
     tcfg.descriptor.string = s_strings;
     tcfg.descriptor.string_count = STR_COUNT;
+    s_txq = xQueueCreate(TXQ_LEN, sizeof(pkt_t *));
+    if (!s_txq) {
+        return ESP_ERR_NO_MEM;
+    }
     esp_err_t err = tinyusb_driver_install(&tcfg);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "tinyusb: %s", esp_err_to_name(err));
