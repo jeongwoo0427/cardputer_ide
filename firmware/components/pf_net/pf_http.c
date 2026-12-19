@@ -8,7 +8,7 @@
  *   GET  /log?since=N     log bytes after offset N; X-Next / X-State / X-Done-Id headers
  *   POST /reboot          restart the platform (escape hatch for a stuck app)
  *
- * Wi-Fi setup page and endpoints: see pf_web.c.
+ * Wi-Fi setup page and endpoints: see pf_web.c. Web IDE files: pf_files.c.
  */
 #include <dirent.h>
 #include <errno.h>
@@ -329,7 +329,7 @@ esp_err_t pf_http_start(void)
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.uri_match_fn = httpd_uri_match_wildcard;
     cfg.stack_size = 6144;
-    cfg.max_uri_handlers = 14;
+    cfg.max_uri_handlers = 22;
     cfg.recv_wait_timeout = 10;
     cfg.lru_purge_enable = true;
 
@@ -350,6 +350,7 @@ esp_err_t pf_http_start(void)
         httpd_register_uri_handler(srv, &uris[i]);
     }
     pf_web_register(srv);
+    pf_files_register(srv);   /* has the catch-all GET: keep last */
     ESP_LOGI(TAG, "HTTP API on port %d", cfg.server_port);
     return ESP_OK;
 }

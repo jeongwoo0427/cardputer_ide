@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CPX</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<header>
+  <b class="logo">CPX</b>
+  <select id="app" title="App"></select><span id="dirty"></span>
+  <button id="save" title="Save (Ctrl/Cmd+S, Vim :w)">Save</button>
+  <button id="build" title="Build (Ctrl/Cmd+B)">Build</button>
+  <button id="run" class="primary" title="Save, build, upload and run (Ctrl/Cmd+Enter)">▶ Run</button>
+  <button id="stop" disabled title="Stop the running app">■ Stop</button>
+  <button id="reboot" hidden class="danger">Reboot</button>
+  <span class="grow"></span>
+  <label class="vim"><input type="checkbox" id="vim"> Vim</label>
+  <a href="/wifi" target="_blank">Wi-Fi</a>
+  <span id="device">●</span>
+</header>
+<main>
+  <div id="editor"></div>
+  <section id="bottom">
+    <div class="bar"><span id="status"></span><span class="grow"></span><button id="clear" class="small">Clear</button></div>
+    <pre id="console"></pre>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

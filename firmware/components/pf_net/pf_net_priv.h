@@ -18,3 +18,9 @@ bool pf_http_authorized(httpd_req_t *req);
 
 /* Setup page, /wifi endpoints and the captive-portal redirect. */
 void pf_web_register(httpd_handle_t srv);
+esp_err_t pf_web_not_found(httpd_req_t *req);
+
+/* Web IDE files (pf_files.c). */
+void pf_files_register(httpd_handle_t srv);
+bool pf_files_have_ide(void);
+esp_err_t pf_files_send_static(httpd_req_t *req, const char *rel);

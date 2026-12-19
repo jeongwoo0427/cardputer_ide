@@ -470,10 +470,42 @@ static void set_error(pf_run_result_t *res, int err, const char *msg)
     strlcpy(res->error, msg, sizeof(res->error));
 }
 
+/* WebAssembly memory pages the module asks for at start (memory section). */
+static uint32_t wasm_initial_pages(const uint8_t *b, size_t n)
+{
+    size_t i = 8;
+    while (i < n) {
+        uint8_t id = b[i++];
+        uint32_t len = 0;
+        for (int sh = 0; i < n && sh < 35; sh += 7) {
+            uint8_t x = b[i++];
+            len |= (uint32_t)(x & 0x7f) << sh;
+            if (!(x & 0x80)) {
+                break;
+            }
+        }
+        if (id == 5 && i + 2 < n) {          /* memory: count, flags, min */
+            size_t j = i + 2;
+            uint32_t min = 0;
+            for (int sh = 0; j < n && sh < 35; sh += 7) {
+                uint8_t x = b[j++];
+                min |= (uint32_t)(x & 0x7f) << sh;
+                if (!(x & 0x80)) {
+                    break;
+                }
+            }
+            return min;
+        }
+        i += len;
+    }
+    return 1;
+}
+
 void pf_wasm_run(const char *path, int argc, char *argv[], pf_run_result_t *res)
 {
     memset(res, 0, sizeof(*res));
     res->heap_before = free_internal();
+    void *reserve = NULL;
 
     FILE *f = fopen(path, "rb");
     if (!f) {
@@ -496,6 +528,28 @@ void pf_wasm_run(const char *path, int argc, char *argv[], pf_run_result_t *res)
     }
     fclose(f);
 
+    /*
+     * The app's linear memory (64 KB per page) must be one contiguous block.
+     * With Wi-Fi on, ~150 KB is free but the module loader's many small
+     * allocations can split the largest block, and instantiate then fails
+     * with "allocate linear memory failed" (P6 finding). So take that block
+     * now, load the module around it, and hand it back just before
+     * instantiate allocates the linear memory.
+     */
+    uint32_t pages = wasm_initial_pages(buf, st.st_size);
+    size_t want = (size_t)pages * 65536 + 4096;
+    reserve = heap_caps_malloc(want, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (!reserve) {
+        char msg[96];
+        snprintf(msg, sizeof(msg), "not enough memory: app needs %u KB in one block, largest is %u KB",
+                 (unsigned)(want / 1024),
+                 (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024));
+        free(buf);
+        set_error(res, -ENOMEM, msg);
+        ESP_LOGE(TAG, "%s", msg);
+        return;
+    }
+
     char err[128] = "";
     int64_t t0 = esp_timer_get_time();
     pf_crumb_set("wasm:load");
@@ -508,6 +562,8 @@ void pf_wasm_run(const char *path, int argc, char *argv[], pf_run_result_t *res)
         goto out;
     }
     pf_crumb_set("wasm:instantiate");
+    heap_caps_free(reserve);
+    reserve = NULL;
     inst = wasm_runtime_instantiate(module, APP_STACK_SIZE, 0, err, sizeof(err));
     if (!inst) {
         ESP_LOGE(TAG, "instantiate failed: %s", err);
@@ -558,6 +614,7 @@ void pf_wasm_run(const char *path, int argc, char *argv[], pf_run_result_t *res)
 
 out:
     pf_crumb_set("wasm:unload");
+    heap_caps_free(reserve);   /* load failed before instantiate */
     if (exec) {
         wasm_runtime_destroy_exec_env(exec);
     }

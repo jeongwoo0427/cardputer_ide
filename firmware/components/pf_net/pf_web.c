@@ -1,7 +1,8 @@
 /*
  * Browser side of the network settings, and the captive portal.
  *
- *   GET  /               setup page (status, saved networks, scan + join)
+ *   GET  /               web IDE if installed (cpx/www), else the setup page
+ *   GET  /wifi           setup page (status, saved networks, scan + join)
  *   GET  /wifi/status    JSON status
  *   GET  /wifi/scan      JSON list of networks in range (takes a few seconds)
  *   POST /wifi/join      form body ssid=&pass=  -> {"id":N}; poll /wifi/status
@@ -9,7 +10,6 @@
  *
  * Any other URL that arrives over the hotspot is redirected to "/", which
  * is what makes phones open the page by themselves after joining CPX-xxxx.
- * The web IDE (P6) will take over "/" later; the settings stay under /wifi.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -171,7 +171,18 @@ static esp_err_t send_json(httpd_req_t *req, const char *json)
 
 /* ---- handlers ---- */
 
-static esp_err_t h_page(httpd_req_t *req)
+static esp_err_t h_wifi_page(httpd_req_t *req);
+
+/* "/": the web IDE when it is installed on the SD card, else Wi-Fi setup. */
+static esp_err_t h_root(httpd_req_t *req)
+{
+    if (pf_files_have_ide() && pf_files_send_static(req, "index.html") != ESP_ERR_NOT_FOUND) {
+        return ESP_OK;
+    }
+    return h_wifi_page(req);
+}
+
+static esp_err_t h_wifi_page(httpd_req_t *req)
 {
     if (!pf_http_authorized(req)) {
         return ESP_OK;
@@ -294,8 +305,9 @@ static esp_err_t h_forget(httpd_req_t *req)
     return send_json(req, err == ESP_OK ? "{\"ok\":true}\n" : "{\"ok\":false}\n");
 }
 
-/* Unknown URL: over the hotspot, send the browser to the setup page. */
-static esp_err_t on_404(httpd_req_t *req, httpd_err_code_t code)
+/* Unknown URL: over the hotspot, send the browser to "/" (captive portal);
+ * on the router side a plain 404. */
+esp_err_t pf_web_not_found(httpd_req_t *req)
 {
     struct sockaddr_in6 local;
     socklen_t len = sizeof(local);
@@ -321,10 +333,16 @@ static esp_err_t on_404(httpd_req_t *req, httpd_err_code_t code)
     return ESP_OK;
 }
 
+static esp_err_t on_404(httpd_req_t *req, httpd_err_code_t code)
+{
+    return pf_web_not_found(req);
+}
+
 void pf_web_register(httpd_handle_t srv)
 {
     const httpd_uri_t uris[] = {
-        {.uri = "/",             .method = HTTP_GET,  .handler = h_page},
+        {.uri = "/",             .method = HTTP_GET,  .handler = h_root},
+        {.uri = "/wifi",         .method = HTTP_GET,  .handler = h_wifi_page},
         {.uri = "/wifi/status",  .method = HTTP_GET,  .handler = h_status},
         {.uri = "/wifi/scan",    .method = HTTP_GET,  .handler = h_scan},
         {.uri = "/wifi/join",    .method = HTTP_POST, .handler = h_join},
