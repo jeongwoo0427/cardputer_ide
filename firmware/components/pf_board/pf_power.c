@@ -123,12 +123,12 @@ void pf_board_battery(pf_battery_t *out)
             /* plugging a charger in lifts the cell voltage at once (pulling it drops it):
              * a jump from the average shows it within a few seconds */
             if (s_ema > 0 && s_samples > 3) {
-                if (mv - s_ema >= 45) {
+                if (mv - s_ema >= 35) {
                     s_rising = true;
                     s_rtc_chg = RTC_CHG_ON;
                     s_trend_mv = s_ema;
                     s_trend_at = now;
-                } else if (s_ema - mv >= 45) {
+                } else if (s_ema - mv >= 35) {
                     s_rising = false;
                     s_rtc_chg = 0;
                     s_trend_mv = s_ema;
@@ -152,11 +152,11 @@ void pf_board_battery(pf_battery_t *out)
             }
             s_shown = pct;
             b.pct = pct;
-            if (s_trend_mv < 0 || now - s_trend_at >= 120000000LL) {
+            if (s_trend_mv < 0 || now - s_trend_at >= 300000000LL) {
                 /* constant-current charging lifts the cell only a few mV a minute */
-                if (s_trend_mv > 0 && s_ema - s_trend_mv >= 8) {           /* +8 mV in 2 min */
+                if (s_trend_mv > 0 && s_ema - s_trend_mv >= 6) {           /* +6 mV in 5 min */
                     s_rising = true;
-                } else if (s_trend_mv > 0 && s_ema - s_trend_mv <= -6) {   /* falling: on battery */
+                } else if (s_trend_mv > 0 && s_ema - s_trend_mv <= -5) {   /* falling: on battery */
                     s_rising = false;
                 }
                 s_rtc_chg = s_rising ? RTC_CHG_ON : 0;                                                         /* flat: keep (full-ish charge) */

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-set(PROJECT_VER "0.9.25")
+set(PROJECT_VER "0.9.26")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(cardputer_ide)
