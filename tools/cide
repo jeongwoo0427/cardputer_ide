@@ -11,7 +11,7 @@
   cide reboot                restart the platform (stuck app)
 
 Environment:
-  CIDE_HOST   device address (default: cardputer.local)
+  CIDE_HOST   device address (default: cardputer-ide.local)
   CIDE_TOKEN  shared token, if one is set on the device (NVS "cide"/token)
 
 Needs only the Python standard library. Run `get_idf` first for build/run.
@@ -28,7 +28,7 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APPS = os.path.join(ROOT, "apps")
-HOST = os.environ.get("CIDE_HOST", "cardputer.local")
+HOST = os.environ.get("CIDE_HOST", "cardputer-ide.local")
 TOKEN = os.environ.get("CIDE_TOKEN", "")
 NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 

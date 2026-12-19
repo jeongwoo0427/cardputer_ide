@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # CardputerIDE 0.8 check: Python run / module import / error line / stop + the SD-wide file API. Paste the output to Claude.
-HOST="${CIDE_HOST:-cardputer.local}"; H="http://$HOST"
+HOST="${CIDE_HOST:-cardputer-ide.local}"; H="http://$HOST"
 A=(); [[ -n "${CIDE_PASS:-}" ]] && A=(-H "X-CIDE-Token: $CIDE_PASS")
 c() { curl -s -m 10 ${A[@]+"${A[@]}"} "$@"; }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT

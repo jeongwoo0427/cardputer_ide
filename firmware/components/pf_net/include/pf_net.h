@@ -13,6 +13,7 @@ extern "C" {
 #define PF_NET_CONFIG_PATH "/sdcard/CardputerIDE/wifi.txt"
 
 #define PF_NET_MAX_SAVED   5
+#define PF_NET_DEFAULT_HOST "cardputer-ide"   /* mDNS: cardputer-ide.local */
 #define PF_NET_AP_IP       "192.168.4.1"
 
 typedef enum {

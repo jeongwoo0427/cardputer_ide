@@ -901,7 +901,7 @@ static bool join_wait(const char *ssid, uint32_t id)
             if (st.join_ok) {
                 snprintf(l1, sizeof(l1), "connected");
                 snprintf(l2, sizeof(l2), "ip   %s", st.ip);
-                snprintf(l3, sizeof(l3), "web  http://%.17s.local", st.host);
+                snprintf(l3, sizeof(l3), "web http://%.18s.local", st.host);
                 const char *l[] = {l1, "", l2, l3, "", st.nvs_ok ? "saved on this device" : "NOT saved (NVS unavailable)"};
                 message(ttl, l, 6, PF_GREEN);
                 return true;

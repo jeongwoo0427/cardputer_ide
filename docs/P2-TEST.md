@@ -9,7 +9,7 @@ Create `CardputerIDE/wifi.txt` on the SD card. Copy `wifi.txt.example` from Down
 ```
 ssid=YourNetworkName
 password=YourPassword
-host=cardputer
+host=cardputer-ide
 ```
 
 - Only 2.4 GHz Wi-Fi works (the ESP32-S3 has no 5 GHz).
@@ -25,7 +25,7 @@ Screen:
 ```
 CardputerIDE  0.3.0-p2
 wifi: 192.168.x.x          ← green means connected
-cardputer.local
+cardputer-ide.local
 ready - cide run <app>
 ```
 
@@ -46,7 +46,7 @@ Expected output:
 ```
 [cide] building apps/hello ...
 [cide] built apps/hello/build/hello.app.elf (1668 bytes)
-[cide] uploaded hello.elf (1668 bytes) to cardputer.local
+[cide] uploaded hello.elf (1668 bytes) to cardputer-ide.local
 
 === run #1: /sdcard/CardputerIDE/apps/hello.elf ===
 hello from an ELF app! argc=3
@@ -77,7 +77,7 @@ cide run blink
 |---|---|
 | Screen shows `wifi: no CardputerIDE/wifi.txt` | check the SD card path and file name (`CardputerIDE/wifi.txt`) |
 | Stuck at `wifi: joining ...` | check it's 2.4 GHz and the password is right |
-| `cannot reach cardputer.local` | try the IP on the screen: `CIDE_HOST=192.168.x.x cide info` |
+| `cannot reach cardputer-ide.local` | try the IP on the screen: `CIDE_HOST=192.168.x.x cide info` |
 | The app never ends | `cide reboot` (a proper stop comes in P3) |
 | `load failed` | the app uses a function the platform doesn't export. The log names the function |
 

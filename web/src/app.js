@@ -1138,7 +1138,7 @@ async function pollDevice() {
   try {
     // ?ide=1 while this tab is visible keeps the Cardputer out of deep sleep (screen may still dim)
     const i = await apiJson(document.visibilityState === 'visible' ? '/info?ide=1' : '/info');
-    $('sb-device').textContent = `● ${i.host || 'cardputer'} ${i.ip}`;
+    $('sb-device').textContent = `● ${i.host || 'cardputer-ide'} ${i.ip}`;
     $('sb-device').className = 'sbi';
     const bat = i.bat_pct >= 0 ? `  ·  ${i.charging ? '⚡' : '🔋'}${i.bat_pct}%` : '';
     const sig = i.rssi ? `  ·  ${i.rssi} dBm` : '';

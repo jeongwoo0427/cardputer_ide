@@ -1,10 +1,10 @@
 // Copy the built web IDE (web/dist/*.gz) to the device's SD card (CardputerIDE/www)
 // through the generic file API (PUT /fs/CardputerIDE/www/<file>).
-//   node deploy.mjs [host]      host: default $CIDE_HOST or cardputer.local
+//   node deploy.mjs [host]      host: default $CIDE_HOST or cardputer-ide.local
 //   CIDE_TOKEN is sent if set.
 import { readdirSync, readFileSync } from 'node:fs';
 
-const host = process.argv[2] || process.env.CIDE_HOST || 'cardputer.local';
+const host = process.argv[2] || process.env.CIDE_HOST || 'cardputer-ide.local';
 const headers = process.env.CIDE_TOKEN ? { 'X-CIDE-Token': process.env.CIDE_TOKEN } : {};
 // index.html last: until it lands, "/" keeps showing the Wi-Fi page
 const files = readdirSync('dist').filter((f) => f.endsWith('.gz'))

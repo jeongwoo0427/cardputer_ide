@@ -23,7 +23,7 @@ node build.mjs            # -> dist/*.gz (about 380 KB in total)
 node deploy.mjs           # copies to CardputerIDE/www on the device's SD card (CIDE_HOST=<ip> works)
 ```
 
-`http://cardputer.local/` opens the IDE, `/wifi` the Wi-Fi setup. Without the IDE files, `/` shows the Wi-Fi setup too.
+`http://cardputer-ide.local/` opens the IDE, `/wifi` the Wi-Fi setup. Without the IDE files, `/` shows the Wi-Fi setup too.
 
 ## Settings and keys (0.9)
 

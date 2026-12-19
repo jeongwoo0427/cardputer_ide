@@ -5,7 +5,7 @@
 #   CIDE_HOST=192.168.7.1 ./update.sh     (USB cable)     CIDE_PASS=... if a web password is set
 set -euo pipefail
 cd "$(dirname "$0")"
-HOST="${CIDE_HOST:-cardputer.local}"
+HOST="${CIDE_HOST:-cardputer-ide.local}"
 A=(); [[ -n "${CIDE_PASS:-}" ]] && A=(-H "X-CIDE-Token: $CIDE_PASS")
 c() { curl -sf -m 300 ${A[@]+"${A[@]}"} "$@"; }
 c -m 5 "http://$HOST/info" >/dev/null || { echo "cannot reach http://$HOST (set CIDE_HOST=<ip>, or 192.168.7.1 over USB)"; exit 1; }

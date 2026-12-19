@@ -215,6 +215,9 @@ static void nvs_load(void)
     }
     size_t len = sizeof(s_st.host);
     nvs_get_str(h, "host", s_st.host, &len);
+    if (strcmp(s_st.host, "cardputer") == 0) {     /* the old default (wifi.txt example) */
+        strlcpy(s_st.host, PF_NET_DEFAULT_HOST, sizeof(s_st.host));
+    }
     len = sizeof(s_legacy_token);
     nvs_get_str(h, "token", s_legacy_token, &len);
     len = sizeof(s_st.ap_pass);
@@ -936,7 +939,7 @@ static void net_task(void *arg)
 esp_err_t pf_net_start(void)
 {
     memset(&s_st, 0, sizeof(s_st));
-    strlcpy(s_st.host, "cardputer", sizeof(s_st.host));
+    strlcpy(s_st.host, PF_NET_DEFAULT_HOST, sizeof(s_st.host));
     s_st.ap_auto = true;
 
     /* Shared NVS partition: initialise, never erase. */

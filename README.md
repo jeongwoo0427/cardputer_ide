@@ -3,7 +3,7 @@
 A learning platform for controlling embedded hardware in C (and Python) on the M5Stack Cardputer ADV.
 
 - **Firmware**: since 0.9 it owns the whole 8 MB flash (no M5Launcher). Two app slots (OTA), so updates go over Wi-Fi or the USB network; if a new firmware dies within 20 seconds, the device falls back to the previous slot.
-- **Web IDE**: `http://cardputer.local/` (over the USB cable: `http://192.168.7.1/`). Explorer for the whole SD card, C (compiled in the browser) and Python apps, vim keys, configurable shortcuts — [web/README.md](web/README.md)
+- **Web IDE**: `http://cardputer-ide.local/` (over the USB cable: `http://192.168.7.1/`). Explorer for the whole SD card, C (compiled in the browser) and Python apps, vim keys, configurable shortcuts — [web/README.md](web/README.md)
 - **Flow**: write in the IDE (or `nvim` + `tools/cide`) → build (`CardputerIDE/apps`) → run and read the log
 
 ## Install and update
@@ -16,4 +16,4 @@ A learning platform for controlling embedded hardware in C (and Python) on the M
 The USB port defaults to **network mode** (CDC-ECM: macOS, Linux, iPadOS, Android), so esptool can't attach. To flash over USB, pick Settings → "Reboot for flashing (USB serial)" on the Cardputer (flash-usb.command asks for this automatically when it can reach the device).
 
 - Plan: [docs/PLAN.md](docs/PLAN.md) · Setup: [docs/SETUP-macos.md](docs/SETUP-macos.md)
-- Current: **0.9.5** — backlight PWM at 256 Hz (at 5 kHz the screen stayed dark), screen brightness and automatic dim / off / sleep, IDE settings dialog (all settings and device control), dark / light theme, internet updates, app icon grid, USB network, OTA
+- Current: **0.9.6** — mDNS name `cardputer-ide.local`, backlight PWM at 256 Hz (at 5 kHz the screen stayed dark), screen brightness and automatic dim / off / sleep, IDE settings dialog (all settings and device control), dark / light theme, internet updates, app icon grid, USB network, OTA

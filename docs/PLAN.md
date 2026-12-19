@@ -13,7 +13,7 @@ Cardputer power on → M5Launcher → CardputerIDE
    ├─ the WebUI server always runs in the background
    └─ device screen: Apps / WebUI / Wi-Fi / Settings / About menus (keyboard)
 
-Laptop or tablet browser opens the IP (or cardputer.local) → web IDE
+Laptop or tablet browser opens the IP (or cardputer-ide.local) → web IDE
    ├─ new app: pick a language (C or Python)
    ├─ code → [Build] (C compiles inside the browser) → [Save] → SD card CardputerIDE/apps
    └─ [Run] → runs on the device right away, output appears in the IDE console

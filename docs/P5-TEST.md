@@ -39,7 +39,7 @@ If the SD card has `CardputerIDE/wifi.txt`, the first boot moves it into NVS and
 | Enter | connect |
 | Esc (fn+`) or G0 | cancel |
 
-Expected: `connected`, the IP, `http://cardputer.local`, `saved on this device`.
+Expected: `connected`, the IP, `http://cardputer-ide.local`, `saved on this device`.
 
 - Try a wrong password on purpose → `failed: wrong password`, then it asks whether to type it again
 - Hidden networks not in the list: `[ hidden network ]` at the bottom

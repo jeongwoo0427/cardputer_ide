@@ -11,7 +11,7 @@ ESPTOOL=$(command -v esptool || command -v esptool.py || ls /opt/homebrew/bin/es
 P=$(ls /dev/cu.usbmodem* 2>/dev/null | head -1)
 if [ -z "$P" ]; then
   # USB-network mode: ask the Cardputer (cable or Wi-Fi) to come back as a serial port once
-  for h in 192.168.7.1 cardputer.local 172.20.10.2; do
+  for h in 192.168.7.1 cardputer-ide.local 172.20.10.2; do
     A=(); [ -n "$CIDE_PASS" ] && A=(-H "X-CIDE-Token: $CIDE_PASS")
     if curl -s -m 3 -X POST ${A[@]+"${A[@]}"} "http://$h/reboot?usb=serial" 2>/dev/null | grep -q rebooting; then
       echo "asked $h to reboot with USB serial"; break
@@ -30,7 +30,7 @@ echo "esptool exit $rc"
 if [ $rc -eq 0 ]; then
   echo "== waiting for the Cardputer on Wi-Fi"
   for i in $(seq 1 45); do
-    for h in 192.168.7.1 cardputer.local 172.20.10.2; do
+    for h in 192.168.7.1 cardputer-ide.local 172.20.10.2; do
       if v=$(curl -s -m 2 "http://$h/info") && echo "$v" | grep -q '"version"'; then
         echo "$v"
         echo "== web IDE -> SD CardputerIDE/www ($h)"
