@@ -16,6 +16,7 @@ typedef struct {
     size_t   heap_before;   /* free internal heap before loading */
     size_t   heap_loaded;   /* free internal heap while the app is loaded */
     size_t   heap_after;    /* free internal heap after unloading */
+    char     error[96];     /* why it failed or trapped ("" if fine) */
 } pf_run_result_t;
 
 /** Register the platform's symbol table. Call once at boot. */

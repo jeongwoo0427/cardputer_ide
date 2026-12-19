@@ -2,6 +2,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 #include "esp_err.h"
 #include "pf_loader.h"
 
@@ -40,6 +41,11 @@ esp_err_t pf_runner_start(void);
 esp_err_t pf_runner_submit(const char *app, const char *args, uint32_t *run_id);
 
 void pf_runner_get_status(pf_runner_status_t *out);
+
+typedef enum { PF_APP_NONE = 0, PF_APP_WASM, PF_APP_ELF } pf_app_kind_t;
+
+/** Locate app @p name on the SD card (.wasm preferred, then .elf). */
+pf_app_kind_t pf_app_find(const char *name, char *path, size_t len);
 
 /** true if @p name is 1..32 chars of [A-Za-z0-9_-] */
 bool pf_app_name_valid(const char *name);

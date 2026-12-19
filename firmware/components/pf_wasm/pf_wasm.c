@@ -1,0 +1,458 @@
+/*
+ * WebAssembly app runtime: WAMR + ESP-IDF-named native API + minimal WASI.
+ *
+ * Pointers coming from an app are offsets into its linear memory. Every one
+ * is validated before use, and structs are read field by field using the
+ * wasm32 layout (pointer = 4 bytes, uint64 = 8-byte aligned), then copied
+ * into the real ESP-IDF structs.
+ */
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "driver/gpio.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "soc/soc.h"
+#include "esp_random.h"
+#include "wasm_export.h"
+#include "pf_wasm.h"
+
+static const char *TAG = "pf_wasm";
+
+#define APP_STACK_SIZE   (16 * 1024)   /* wasm operand/call stack */
+#define EXIT_MARKER      "cpx:exit"
+
+/* One app runs at a time; this is its context. */
+static struct {
+    int    argc;
+    char **argv;
+    int    exit_code;
+    bool   exited;
+} s_run;
+
+static size_t free_internal(void)
+{
+    return heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
+
+/* ---------- helpers for app memory ---------- */
+
+static void *app_ptr(wasm_exec_env_t env, uint32_t off, uint32_t size)
+{
+    wasm_module_inst_t inst = wasm_runtime_get_module_inst(env);
+    if (!wasm_runtime_validate_app_addr(inst, off, size)) {
+        return NULL;   /* WAMR already set an out-of-bounds exception */
+    }
+    return wasm_runtime_addr_app_to_native(inst, off);
+}
+
+static void trap(wasm_exec_env_t env, const char *msg)
+{
+    wasm_runtime_set_exception(wasm_runtime_get_module_inst(env), msg);
+}
+
+/* Pins the app must never touch: flash/PSRAM bus and USB (would kill the
+ * device or the debug connection). */
+static bool pin_forbidden(int gpio)
+{
+    return (gpio >= 26 && gpio <= 32) || gpio == 19 || gpio == 20 || gpio < 0 || gpio > 48;
+}
+
+/* ================= env: ESP-IDF-named API ================= */
+
+/* esp_err_t gpio_config(const gpio_config_t *cfg)  -- wasm32 layout:
+ *   0 uint64 pin_bit_mask, 8 int mode, 12 int pull_up_en,
+ *   16 int pull_down_en, 20 int intr_type                         */
+static int32_t w_gpio_config(wasm_exec_env_t env, uint32_t cfg_off)
+{
+    const uint8_t *p = app_ptr(env, cfg_off, 24);
+    if (!p) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    gpio_config_t cfg = {0};
+    memcpy(&cfg.pin_bit_mask, p + 0, 8);
+    int32_t v;
+    memcpy(&v, p + 8, 4);  cfg.mode = (gpio_mode_t)v;
+    memcpy(&v, p + 12, 4); cfg.pull_up_en = (gpio_pullup_t)v;
+    memcpy(&v, p + 16, 4); cfg.pull_down_en = (gpio_pulldown_t)v;
+    memcpy(&v, p + 20, 4); cfg.intr_type = (gpio_int_type_t)v;
+
+    for (int pin = 0; pin < 64; pin++) {
+        if ((cfg.pin_bit_mask >> pin) & 1 && pin_forbidden(pin)) {
+            ESP_LOGE(TAG, "app tried to configure protected GPIO%d", pin);
+            return ESP_ERR_INVALID_ARG;
+        }
+    }
+    return gpio_config(&cfg);
+}
+
+static int32_t w_gpio_set_level(wasm_exec_env_t env, int32_t gpio, uint32_t level)
+{
+    if (pin_forbidden(gpio)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return gpio_set_level((gpio_num_t)gpio, level);
+}
+
+static int32_t w_gpio_get_level(wasm_exec_env_t env, int32_t gpio)
+{
+    if (pin_forbidden(gpio)) {
+        return 0;
+    }
+    return gpio_get_level((gpio_num_t)gpio);
+}
+
+static void w_vTaskDelay(wasm_exec_env_t env, uint32_t ticks)
+{
+    vTaskDelay(ticks);
+}
+
+static uint32_t w_xTaskGetTickCount(wasm_exec_env_t env)
+{
+    return xTaskGetTickCount();
+}
+
+static int64_t w_esp_timer_get_time(wasm_exec_env_t env)
+{
+    return esp_timer_get_time();
+}
+
+/* Registers: only the peripheral register window, 4-byte aligned. */
+static bool reg_allowed(uint32_t addr)
+{
+    return (addr & 3) == 0 && addr >= 0x60000000u && addr < 0x600D1000u;
+}
+
+static uint32_t w_cpx_reg_read(wasm_exec_env_t env, uint32_t addr)
+{
+    if (!reg_allowed(addr)) {
+        trap(env, "REG_READ: address is not a peripheral register");
+        return 0;
+    }
+    return REG_READ(addr);
+}
+
+static void w_cpx_reg_write(wasm_exec_env_t env, uint32_t addr, uint32_t val)
+{
+    if (!reg_allowed(addr)) {
+        trap(env, "REG_WRITE: address is not a peripheral register");
+        return;
+    }
+    REG_WRITE(addr, val);
+}
+
+/* ESP_ERROR_CHECK failure: print like ESP-IDF does, then stop the app. */
+static void w_cpx_abort_on_error(wasm_exec_env_t env, int32_t err, const char *file,
+                                 int32_t line, const char *expr)
+{
+    printf("ESP_ERROR_CHECK failed: esp_err_t 0x%lx (%s) at %s:%ld\nexpression: %s\n",
+           (long)err, esp_err_to_name(err), file, (long)line, expr);
+    fflush(stdout);
+    trap(env, "ESP_ERROR_CHECK failed");
+}
+
+static NativeSymbol s_env_symbols[] = {
+    {"gpio_config",        w_gpio_config,        "(i)i",   NULL},
+    {"gpio_set_level",     w_gpio_set_level,     "(ii)i",  NULL},
+    {"gpio_get_level",     w_gpio_get_level,     "(i)i",   NULL},
+    {"vTaskDelay",         w_vTaskDelay,         "(i)",    NULL},
+    {"xTaskGetTickCount",  w_xTaskGetTickCount,  "()i",    NULL},
+    {"esp_timer_get_time", w_esp_timer_get_time, "()I",    NULL},
+    {"cpx_reg_read",       w_cpx_reg_read,       "(i)i",   NULL},
+    {"cpx_reg_write",      w_cpx_reg_write,      "(ii)",   NULL},
+    {"cpx_abort_on_error", w_cpx_abort_on_error, "(i$i$)", NULL},
+};
+
+/* ================= wasi_snapshot_preview1 (minimal) ================= */
+
+#define WASI_ESUCCESS 0
+#define WASI_EBADF    8
+#define WASI_EINVAL   28
+#define WASI_ENOSYS   52
+#define WASI_ESPIPE   70
+
+static int32_t wasi_fd_write(wasm_exec_env_t env, int32_t fd, uint32_t iovs, uint32_t n,
+                             uint32_t nwritten_off)
+{
+    uint32_t *nwritten = app_ptr(env, nwritten_off, 4);
+    const uint32_t *iov = app_ptr(env, iovs, n * 8);
+    if (!nwritten || !iov) {
+        return WASI_EINVAL;
+    }
+    if (fd != 1 && fd != 2) {
+        return WASI_EBADF;
+    }
+    uint32_t total = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t buf = iov[i * 2], len = iov[i * 2 + 1];
+        const char *data = app_ptr(env, buf, len);
+        if (!data) {
+            return WASI_EINVAL;
+        }
+        fwrite(data, 1, len, stdout);   /* runner task: stdout is the log tee */
+        total += len;
+    }
+    fflush(stdout);
+    *nwritten = total;
+    return WASI_ESUCCESS;
+}
+
+static int32_t wasi_fd_read(wasm_exec_env_t env, int32_t fd, uint32_t iovs, uint32_t n,
+                            uint32_t nread_off)
+{
+    uint32_t *nread = app_ptr(env, nread_off, 4);
+    if (!nread) {
+        return WASI_EINVAL;
+    }
+    *nread = 0;   /* no stdin yet */
+    return WASI_ESUCCESS;
+}
+
+static int32_t wasi_fd_seek(wasm_exec_env_t env, int32_t fd, int64_t off, int32_t whence,
+                            uint32_t newoff)
+{
+    return WASI_ESPIPE;
+}
+
+static int32_t wasi_fd_close(wasm_exec_env_t env, int32_t fd)
+{
+    return WASI_ESUCCESS;
+}
+
+/* filestat: 0 dev u64, 8 ino u64, 16 filetype u8, 24 nlink, 32 size, 40/48/56 times */
+static int32_t wasi_fd_filestat_get(wasm_exec_env_t env, int32_t fd, uint32_t buf_off)
+{
+    uint8_t *buf = app_ptr(env, buf_off, 64);
+    if (!buf) {
+        return WASI_EINVAL;
+    }
+    if (fd < 0 || fd > 2) {
+        return WASI_EBADF;
+    }
+    memset(buf, 0, 64);
+    buf[16] = 2;   /* character device: stdout behaves like a terminal */
+    return WASI_ESUCCESS;
+}
+
+static int32_t wasi_fd_prestat_get(wasm_exec_env_t env, int32_t fd, uint32_t buf)
+{
+    return WASI_EBADF;   /* no preopened directories (no file access yet) */
+}
+
+static int32_t wasi_args_sizes_get(wasm_exec_env_t env, uint32_t argc_off, uint32_t size_off)
+{
+    uint32_t *argc = app_ptr(env, argc_off, 4);
+    uint32_t *size = app_ptr(env, size_off, 4);
+    if (!argc || !size) {
+        return WASI_EINVAL;
+    }
+    uint32_t total = 0;
+    for (int i = 0; i < s_run.argc; i++) {
+        total += strlen(s_run.argv[i]) + 1;
+    }
+    *argc = s_run.argc;
+    *size = total;
+    return WASI_ESUCCESS;
+}
+
+static int32_t wasi_args_get(wasm_exec_env_t env, uint32_t argv_off, uint32_t buf_off)
+{
+    uint32_t total = 0;
+    for (int i = 0; i < s_run.argc; i++) {
+        total += strlen(s_run.argv[i]) + 1;
+    }
+    uint32_t *argv = app_ptr(env, argv_off, s_run.argc * 4);
+    char *buf = app_ptr(env, buf_off, total);
+    if (!argv || !buf) {
+        return WASI_EINVAL;
+    }
+    uint32_t pos = 0;
+    for (int i = 0; i < s_run.argc; i++) {
+        size_t len = strlen(s_run.argv[i]) + 1;
+        memcpy(buf + pos, s_run.argv[i], len);
+        argv[i] = buf_off + pos;
+        pos += len;
+    }
+    return WASI_ESUCCESS;
+}
+
+static int32_t wasi_environ_sizes_get(wasm_exec_env_t env, uint32_t cnt_off, uint32_t size_off)
+{
+    uint32_t *cnt = app_ptr(env, cnt_off, 4);
+    uint32_t *size = app_ptr(env, size_off, 4);
+    if (!cnt || !size) {
+        return WASI_EINVAL;
+    }
+    *cnt = 0;
+    *size = 0;
+    return WASI_ESUCCESS;
+}
+
+static int32_t wasi_environ_get(wasm_exec_env_t env, uint32_t a, uint32_t b)
+{
+    return WASI_ESUCCESS;
+}
+
+static int32_t wasi_clock_time_get(wasm_exec_env_t env, int32_t id, int64_t precision,
+                                   uint32_t out_off)
+{
+    uint64_t *out = app_ptr(env, out_off, 8);
+    if (!out) {
+        return WASI_EINVAL;
+    }
+    *out = (uint64_t)esp_timer_get_time() * 1000;   /* ns since boot */
+    return WASI_ESUCCESS;
+}
+
+static int32_t wasi_random_get(wasm_exec_env_t env, uint32_t buf_off, uint32_t len)
+{
+    uint8_t *buf = app_ptr(env, buf_off, len);
+    if (!buf) {
+        return WASI_EINVAL;
+    }
+    esp_fill_random(buf, len);
+    return WASI_ESUCCESS;
+}
+
+static void wasi_proc_exit(wasm_exec_env_t env, int32_t code)
+{
+    s_run.exit_code = code;
+    s_run.exited = true;
+    trap(env, EXIT_MARKER);
+}
+
+static NativeSymbol s_wasi_symbols[] = {
+    {"fd_write",          wasi_fd_write,          "(iiii)i", NULL},
+    {"fd_read",           wasi_fd_read,           "(iiii)i", NULL},
+    {"fd_seek",           wasi_fd_seek,           "(iIii)i", NULL},
+    {"fd_close",          wasi_fd_close,          "(i)i",    NULL},
+    {"fd_filestat_get",   wasi_fd_filestat_get,   "(ii)i",   NULL},
+    {"fd_prestat_get",    wasi_fd_prestat_get,    "(ii)i",   NULL},
+    {"args_sizes_get",    wasi_args_sizes_get,    "(ii)i",   NULL},
+    {"args_get",          wasi_args_get,          "(ii)i",   NULL},
+    {"environ_sizes_get", wasi_environ_sizes_get, "(ii)i",   NULL},
+    {"environ_get",       wasi_environ_get,       "(ii)i",   NULL},
+    {"clock_time_get",    wasi_clock_time_get,    "(iIi)i",  NULL},
+    {"random_get",        wasi_random_get,        "(ii)i",   NULL},
+    {"proc_exit",         wasi_proc_exit,         "(i)",     NULL},
+};
+
+/* ================= runtime ================= */
+
+void pf_wasm_init(void)
+{
+    RuntimeInitArgs args = {0};
+    args.mem_alloc_type = Alloc_With_System_Allocator;
+    if (!wasm_runtime_full_init(&args)) {
+        ESP_LOGE(TAG, "WAMR init failed");
+        return;
+    }
+    wasm_runtime_register_natives("env", s_env_symbols,
+                                  sizeof(s_env_symbols) / sizeof(s_env_symbols[0]));
+    wasm_runtime_register_natives("wasi_snapshot_preview1", s_wasi_symbols,
+                                  sizeof(s_wasi_symbols) / sizeof(s_wasi_symbols[0]));
+    ESP_LOGI(TAG, "WAMR ready (%u env + %u wasi functions)",
+             (unsigned)(sizeof(s_env_symbols) / sizeof(s_env_symbols[0])),
+             (unsigned)(sizeof(s_wasi_symbols) / sizeof(s_wasi_symbols[0])));
+}
+
+static void set_error(pf_run_result_t *res, int err, const char *msg)
+{
+    res->err = err;
+    strlcpy(res->error, msg, sizeof(res->error));
+}
+
+void pf_wasm_run(const char *path, int argc, char *argv[], pf_run_result_t *res)
+{
+    memset(res, 0, sizeof(*res));
+    res->heap_before = free_internal();
+
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        set_error(res, -ENOENT, "file not found");
+        return;
+    }
+    struct stat st;
+    if (fstat(fileno(f), &st) != 0 || st.st_size <= 0 || st.st_size > 256 * 1024) {
+        fclose(f);
+        set_error(res, -EINVAL, "empty or larger than 256KB");
+        return;
+    }
+    res->file_size = st.st_size;
+    uint8_t *buf = malloc(st.st_size);   /* must live until the module is unloaded */
+    if (!buf || fread(buf, 1, st.st_size, f) != (size_t)st.st_size) {
+        fclose(f);
+        free(buf);
+        set_error(res, -ENOMEM, "cannot read file");
+        return;
+    }
+    fclose(f);
+
+    char err[128] = "";
+    int64_t t0 = esp_timer_get_time();
+    wasm_module_t module = wasm_runtime_load(buf, st.st_size, err, sizeof(err));
+    wasm_module_inst_t inst = NULL;
+    wasm_exec_env_t exec = NULL;
+    if (!module) {
+        ESP_LOGE(TAG, "load failed: %s", err);
+        set_error(res, -EINVAL, err);
+        goto out;
+    }
+    inst = wasm_runtime_instantiate(module, APP_STACK_SIZE, 0, err, sizeof(err));
+    if (!inst) {
+        ESP_LOGE(TAG, "instantiate failed: %s", err);
+        set_error(res, -ENOMEM, err);
+        goto out;
+    }
+    exec = wasm_runtime_create_exec_env(inst, APP_STACK_SIZE);
+    wasm_function_inst_t start = wasm_runtime_lookup_function(inst, "_start");
+    if (!exec || !start) {
+        set_error(res, -EINVAL, start ? "no memory for exec env" : "no _start export");
+        goto out;
+    }
+    res->load_us = esp_timer_get_time() - t0;
+    res->heap_loaded = free_internal();
+    ESP_LOGI(TAG, "loaded %s (%u bytes) in %lld us, heap %u -> %u", path,
+             (unsigned)st.st_size, (long long)res->load_us,
+             (unsigned)res->heap_before, (unsigned)res->heap_loaded);
+
+    memset(&s_run, 0, sizeof(s_run));
+    s_run.argc = argc;
+    s_run.argv = argv;
+
+    t0 = esp_timer_get_time();
+    bool ok = wasm_runtime_call_wasm(exec, start, 0, NULL);
+    res->run_us = esp_timer_get_time() - t0;
+    fflush(stdout);
+
+    const char *exc = wasm_runtime_get_exception(inst);
+    if (s_run.exited) {
+        res->exit_code = s_run.exit_code;      /* normal exit via proc_exit */
+    } else if (!ok && exc) {
+        /* WAMR prefixes messages with "Exception: " */
+        const char *msg = strncmp(exc, "Exception: ", 11) == 0 ? exc + 11 : exc;
+        ESP_LOGW(TAG, "app trapped: %s", msg);
+        set_error(res, -EFAULT, msg);
+    }
+
+out:
+    if (exec) {
+        wasm_runtime_destroy_exec_env(exec);
+    }
+    if (inst) {
+        wasm_runtime_deinstantiate(inst);
+    }
+    if (module) {
+        wasm_runtime_unload(module);
+    }
+    free(buf);
+    res->heap_after = free_internal();
+    ESP_LOGI(TAG, "%s finished: exit %d, err %d, %lld us, heap after %u (%+d)", path,
+             res->exit_code, res->err, (long long)res->run_us, (unsigned)res->heap_after,
+             (int)res->heap_after - (int)res->heap_before);
+}

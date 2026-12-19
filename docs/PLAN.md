@@ -1,30 +1,47 @@
-# cardputer-elf-host 계획서
+# CPX Platform 계획서
 
 > 대상: M5Stack **Cardputer ADV** (ESP32-S3FN8, 8MB Flash, PSRAM 없음)
-> 개발 PC: macOS · 편집기: nvim · 언어: C
-> 작성: 2026-12-18 · 상태: v0.3
+> 작성: 2026-12-19 · 상태: **v0.4** (WebUI + 웹 IDE + C/Python 앱으로 방향 전환)
 
-## 1. 목표
+## 1. 목표와 사용 흐름
 
-임베디드 기기 제어를 **실무 수준의 C로** 배운다. 학습은 편하게, 내용은 깊게 한다.
+임베디드 기기 제어를 C(그리고 Python)로 배우는 학습 플랫폼. **맥북·iPad·안드로이드 태블릿 어디서든 브라우저만으로** 코딩 → 빌드 → 저장 → 실행까지 한다.
 
-- **플랫폼 펌웨어**(이 저장소의 `firmware/`)는 학습 도구다. M5Launcher를 그대로 둔 채 Launcher로 한 번 설치한다. 사용자가 작성한 C 프로그램을 Wi‑Fi로 받아서 대신 실행해 준다.
-- **학습 대상은 사용자가 작성하는 프로그램**(`lessons/`, `apps/`)이다. 프로그램은 ESP-IDF 드라이버 API와 데이터시트만 보고 기기를 처음 초기화부터 직접 제어한다. Python, Arduino, M5 라이브러리처럼 내부를 감추는 계층은 쓰지 않는다.
-- 학습 흐름: `nvim` 작성 → `cpx run` 한 번 → 빌드·업로드·실행·로그 확인. 재설치나 케이블 연결 없이 반복한다.
+```
+Cardputer 전원 ON → M5Launcher → CPX Platform
+   ├─ 저장된 Wi‑Fi에 자동 연결 (또는 메뉴에서 자체 핫스팟)
+   ├─ WebUI 서버가 백그라운드에서 항상 실행
+   └─ 기기 화면: Apps / WebUI / Wi‑Fi / Settings / About 메뉴 (키보드 조작)
 
-### 역할 분담
+노트북·태블릿 브라우저로 IP(또는 cpx.local) 접속 → 웹 IDE
+   ├─ 새 앱: 언어 선택 (C 또는 Python)
+   ├─ 코딩 → [빌드] (C는 브라우저 안에서 컴파일) → [저장] → SD카드 cpx/apps
+   └─ [실행] → 기기에서 바로 실행, 출력이 IDE 콘솔에 표시
 
-| 담당 | 내용 |
-|---|---|
-| Claude | 플랫폼 펌웨어, Mac용 `cpx` 도구, 앱 템플릿, 레슨 과제와 참고 자료 |
-| 사용자 | 플랫폼 설치(Launcher), 레슨 프로그램 작성, 실기 테스트, 로그·파형 확인 |
+저장된 앱은 기기의 Apps 메뉴에도 떠서 키보드로 실행할 수 있다.
+```
 
-Claude는 실기가 없다. 그래서 플랫폼 릴리스마다 사용자가 설치해 보고 로그를 공유해 주면 그걸로 검증한다.
+### 왜 이 구조인가 (v0.3에서 바뀐 점)
 
-### 실무와의 관계
+- **태블릿 단독 빌드**가 필요하다. Xtensa용 clang을 브라우저에 올리는 방식은 81MB 이상이라 무겁다.
+- 그래서 **C를 브라우저에서 WebAssembly로 컴파일**(xcc, 컴파일러 349KB)하고, 기기는 **WAMR**(Espressif 공식 WebAssembly 런타임)로 실행한다. 실험 결과는 `docs/notes/spike-wasm-c.md`.
+- 앱이 쓰는 헤더와 함수 이름은 **ESP-IDF와 똑같이** 맞춘다 (`driver/gpio.h`, `i2c_master_transmit`, `vTaskDelay`, `REG_WRITE` …). 같은 소스를 맥에서 `cpx`로 빌드하면 진짜 ESP-IDF ELF로도 돈다.
+- **Python 앱**은 플랫폼에 내장한 MicroPython이 SD의 `.py`를 바로 실행한다. 빌드 과정이 없다.
 
-- **그대로 통하는 것**: 데이터시트 읽기, 버스 프로토콜(I2C/SPI/UART/I2S), 초기화 시퀀스, 레지스터 제어, 인터럽트, DMA, 타이밍, FreeRTOS, ESP-IDF 드라이버 API. 다른 MCU(STM32 등)로 옮겨가도 개념이 그대로 쓰인다.
-- **다른 것**: 프로그램 실행 방식. 실무에서는 펌웨어 전체를 USB/JTAG로 굽고 GDB로 디버깅한다. 여기서는 학습 속도를 위해 플랫폼이 ELF로 대신 실행한다. 이 차이는 프로그램 코드 자체에는 영향이 없다.
+### 앱 런타임 3종
+
+| 런타임 | 앱 파일 | 만드는 곳 | 용도 |
+|---|---|---|---|
+| **C (WebAssembly)** | `<앱>.wasm` | 웹 IDE (모든 기기) | 기본 학습 경로 |
+| **Python (MicroPython)** | `<앱>.py` | 웹 IDE (모든 기기) | 빠른 실험, Python 연습 |
+| C (네이티브 ELF) | `<앱>.elf` | 맥 + ESP-IDF + `cpx` | 속도·레지스터 직접 접근이 필요할 때, nvim 작업 |
+
+### 실무와 다른 점 (C WebAssembly 모드)
+
+- 레지스터를 포인터로 직접 못 쓴다 → `REG_READ/REG_WRITE`를 플랫폼이 대신 수행 (ESP-IDF와 같은 이름, 같은 코드 모양).
+- 인터럽트 핸들러는 플랫폼 안에서 돌고, 앱은 큐로 이벤트를 받는다 (ISR → 태스크 위임, 실무 정석 패턴).
+- 인터프리터라 네이티브보다 느리다 → µs 단위 타이밍은 RMT·SPI·LEDC 같은 주변장치에 맡긴다.
+- 대신 **앱이 죽어도 플랫폼은 안 죽는다** (메모리 경계 검사).
 
 ## 2. 하드웨어
 
@@ -65,80 +82,67 @@ Claude는 실기가 없다. 그래서 플랫폼 릴리스마다 사용자가 설
 | 점퍼선, 브레드보드, Grove↔듀폰 케이블, 멀티미터 | 외부 모듈 연결, 전압 확인 | 필수 |
 | 레벨 시프터, 외부 5V 전원 | 5V 모듈, 액추에이터 | 모듈에 따라 |
 
-## 3. 플랫폼 설계 (Claude 담당)
+## 3. 플랫폼 설계
 
-### 3.1 동작 흐름
+### 3.1 기기 GUI (키보드 조작)
 
-```
-전원 ON → M5Launcher → 플랫폼 부팅 → Wi‑Fi 접속 → 대기 화면 (IP, 상태, 최근 결과)
-                                                        │
-Mac: cpx run lesson03  ── 빌드 → 업로드 ──────────────────▶ 앱 실행 (하드웨어를 앱에 넘김)
-     로그 실시간 출력  ◀─────────────────────────────────── printf / ESP_LOG
-                                                        │
-                       앱 종료(return) 또는 cpx stop 또는 G0 버튼
-                                                        ▼
-                                      정리 검사 → 대기 화면 (실패 시 재부팅)
-```
-
-### 3.2 하드웨어 넘겨주기 — 플랫폼의 핵심 기능
-
-학습자가 초기화부터 직접 해야 실무와 같다. 그래서 플랫폼은 앱이 실행되는 동안 **주변장치에서 손을 뗀다.**
-
-- 앱은 사용할 자원을 선언한다: `PF_CLAIM(PF_I2C_INT | PF_LCD)`
-- 선언된 자원은 플랫폼이 드라이버를 해제하고 핀을 초기 상태로 돌려놓은 뒤 앱에 넘긴다. 앱은 `i2c_new_master_bus()`부터 직접 호출한다.
-- 선언하지 않은 자원은 플랫폼이 계속 관리하고, 앱은 **보조 함수**로만 쓴다. 예를 들어 I2C를 공부하는 레슨에서 결과를 화면에 찍고 싶으면 `pf_lcd_printf()`를 쓴다.
-- 플랫폼이 끝까지 쥐고 있는 것: Wi‑Fi, USB 콘솔, G0 강제 종료 버튼.
-
-### 3.3 앱 생명주기와 안전장치
-
-| 상황 | 플랫폼 동작 |
+| 메뉴 | 내용 |
 |---|---|
-| 앱이 `main()`에서 return | 정리 검사 후 대기 화면 |
-| `cpx stop` 또는 G0 버튼 | `pf_should_stop()`을 true로. 3초 안에 안 끝나면 재부팅 |
-| 정리 검사 실패 (드라이버 미해제, 힙 누수, ISR 남음) | 무엇이 남았는지 로그로 알려주고 재부팅 |
-| 크래시 (패닉) | 재부팅 후 크래시 위치(PC, 백트레이스)를 보관했다가 Mac으로 전달, `cpx`가 소스 줄 번호로 변환 시도 |
-| 무한 루프로 응답 없음 | 태스크 워치독이 감지 → 재부팅 → 원인 보고 |
+| **Apps** | SD `cpx/apps`의 앱 목록 (언어·크기 표시) → Enter 실행, 출력은 화면 콘솔. Esc/G0로 중단 |
+| **WebUI** | 현재 접속 주소, 모드 전환: 같은 네트워크(STA) / 자체 핫스팟(AP). 핫스팟 접속 QR + IDE 주소 QR 표시 |
+| **Wi‑Fi** | 주변 공유기 검색 → 선택 → 키보드로 비밀번호 입력 → 연결·저장. 저장된 네트워크 관리 |
+| **Settings** | 부팅 시 자동 핫스팟(공유기 연결 실패 시), 고정 IP, 화면 밝기, 접근 토큰 |
+| **About** | 버전, 메모리, I2C·SD 상태 |
 
-드라이버를 쓰고 나서 `*_del()`로 반납하는 습관은 실무에서도 중요하다. 정리 검사는 이 습관을 강제하는 장치다.
+### 3.2 네트워크와 WebUI
 
-### 3.4 앱이 쓸 수 있는 API
+- 부팅하면 저장된 공유기 중 신호가 잡히는 곳에 자동 연결한다.
+- 핫스팟: SSID `CPX-xxxx`, 기기마다 무작위 비밀번호. 화면에 QR로 표시. 접속하면 IDE가 자동으로 뜬다(캡티브 포털).
+- 공유기 연결과 핫스팟은 동시에 켤 수 있다.
+- WebUI 서버는 모든 경로에서 항상 백그라운드로 돈다. 주소: IP 또는 `cpx.local`.
+- **Wi‑Fi 비밀번호는 NVS의 `cpx` 전용 네임스페이스**에 저장한다 (Launcher 데이터와 분리). 웹에서도 설정할 수 있다.
+- USB는 웹 접속에 쓰지 않는다. USB는 JTAG 디버거와 로그(`idf.py monitor`) 용도로 남긴다.
 
-| 구분 | 내용 |
-|---|---|
-| ESP-IDF 드라이버 | `driver/gpio`, `i2c_master`, `spi_master`, `rmt_tx`, `i2s_std`, `ledc`, `gptimer`, `uart`, `adc_oneshot` 등 |
-| 시스템 | FreeRTOS 공개 API(태스크, 큐, 세마포어, 이벤트 그룹), `esp_timer`, `esp_log`, libc 일부 |
-| 레지스터 직접 접근 | `REG_READ/REG_WRITE`, `soc/*_reg.h` — 주소 매크로라 별도 export가 필요 없음 |
-| 플랫폼 보조 함수 (`pf_*`) | `PF_CLAIM`, `pf_should_stop`, `pf_lcd_printf`, `pf_kbd_get`, `pf_board_pin()` |
+### 3.3 웹 IDE (SD카드 `cpx/www`에서 제공)
 
-export는 `elf_loader`의 `ESP_ELFSYM_EXPORT` 테이블로 한다. 레슨에 필요한 API가 빠져 있으면 플랫폼에 추가한다.
+- 에디터: CodeMirror 6 (가볍고 태블릿에서도 동작), Vim 키 설정 옵션
+- 앱 만들기: **언어 선택 (C / Python)** → 템플릿 생성
+- C 빌드: 브라우저 Web Worker 안에서 xcc(WebAssembly판)로 컴파일. 오류를 해당 줄에 표시
+- 저장: 소스는 `cpx/src/<앱>/`, 실행 파일은 `cpx/apps/<앱>.wasm` 또는 `.py`
+- 실행·중단 버튼, 출력 콘솔 (실시간)
+- 옆 패널: 레슨 과제, 데이터시트 링크, 핀맵
+- 하드웨어 패널: I2C 스캔, 메모리, 실행 중 앱 상태
+- 컴파일러 파일은 브라우저에 저장(IndexedDB)해서 다음부터는 바로 시작
 
-### 3.5 Mac 도구 `cpx`
+### 3.4 앱 API (C와 Python 공통 범위)
 
-```
-cpx new lesson03          # 템플릿으로 새 앱 생성
-cpx run lesson03          # 빌드 → 업로드 → 실행 → 로그 스트리밍 (Ctrl-C = stop)
-cpx stop | cpx log | cpx ls
-cpx crash                 # 마지막 크래시를 소스 위치로 변환
-```
+| 구분 | C (ESP-IDF와 같은 이름) | Python |
+|---|---|---|
+| GPIO | `gpio_config`, `gpio_set_level`, `gpio_get_level` | `gpio.config()`, `gpio.set_level()` … |
+| I2C | `i2c_new_master_bus`, `i2c_master_bus_add_device`, `i2c_master_transmit_receive` … | `i2c` 모듈 |
+| SPI·LEDC·RMT·UART·I2S·ADC | 레슨 진행에 맞춰 단계적으로 추가 | 같은 순서로 추가 |
+| 시간 | `vTaskDelay`, `xTaskGetTickCount`, `esp_timer_get_time` | `time` |
+| 레지스터 | `REG_READ`, `REG_WRITE`, `REG_SET_BIT` … (주변장치 주소만 허용) | `reg.read()`, `reg.write()` |
+| 인터럽트 | 플랫폼 ISR → 앱 큐 (`cpx_event_wait`) | 콜백 |
+| 화면·키보드 | 넘겨받지 않은 경우 `pf_lcd_printf`, `pf_kbd_get` 보조 함수 | 같은 기능 |
 
-### 3.6 플랫폼 내부 구조
+하드웨어 넘겨주기(`PF_CLAIM`), 정리 검사, 강제 종료, 크래시 보고는 v0.3 설계를 그대로 유지한다.
+
+### 3.5 컴포넌트 구조
 
 ```
 firmware/components/
-├─ pf_board/      # 핀맵, 자원 소유권 관리(claim/release)
-├─ pf_ui/         # 대기 화면, pf_lcd_printf, pf_kbd_get (플랫폼 소유 시)
-├─ pf_net/        # Wi‑Fi, mDNS(cardputer.local), HTTP 업로드·실행·로그
-├─ pf_loader/     # elf_loader, 심볼 export 테이블, 앱 태스크
-└─ pf_guard/      # 정리 검사, 워치독, 크래시 보관
+├─ pf_board/    핀맵, 버스, 자원 소유권
+├─ pf_ui/       LCD, 키보드, 메뉴 화면
+├─ pf_log/      로그 링버퍼 (IDE 콘솔로 전달)
+├─ pf_net/      Wi‑Fi STA/AP, NVS 자격증명, mDNS, 캡티브 포털, HTTP/WebSocket
+├─ pf_runner/   앱 실행 태스크, 정리 검사, 중단
+├─ pf_wasm/     WAMR + ESP-IDF 이름의 네이티브 API + 최소 WASI
+├─ pf_python/   MicroPython(embed 포트) + 같은 API
+└─ pf_loader/   ELF 앱 (네이티브 모드, 기존)
+web/            IDE 소스 (빌드 결과를 SD cpx/www에 복사)
+sdk/            C 앱용 헤더 (ESP-IDF 모양), Python 스텁
 ```
-
-플랫폼 내부 드라이버(화면, 키보드)는 빨리 만들기 위해 참고 라이브러리를 써도 된다. 학습 대상이 아니기 때문이다.
-
-### 3.7 메모리 (PSRAM 없음)
-
-- ELF 앱은 내부 SRAM에 올라간다. Wi‑Fi를 켠 상태에서 남는 힙을 P1에서 재고 앱 크기 상한을 정한다.
-- 힙 코드 실행에 메모리 보호 설정 변경이 필요할 수 있다 (P1에서 확인).
-- 레슨 앱은 작게 유지된다. 그래서 대부분 문제가 없을 것으로 예상한다.
 
 ## 4. 학습 커리큘럼 (사용자 담당)
 
@@ -164,61 +168,60 @@ firmware/components/
 
 L12 이후는 보유 모듈에 맞춰 확정한다.
 
-## 5. 플랫폼 개발 마일스톤 (Claude 담당)
 
-| # | 내용 | 사용자 확인 |
+> 레슨은 기본적으로 C WebAssembly 모드로 진행한다. 레지스터 직접 포인터 접근이나 ISR 직접 작성이 필요한 심화 과제는 네이티브 ELF 모드(맥 + `cpx`)로 한다.
+
+## 5. 마일스톤
+
+| # | 내용 | 확인 방법 |
 |---|---|---|
-| P0 | 빈 플랫폼: Launcher로 설치, 대기 화면, 부팅 로그 | Launcher 설치 후 화면·로그 확인, 앱 파티션 크기 확인 |
-| **P1** | **ELF 실행 검증 (진행 여부 판단)**: SD의 hello ELF 실행, 남는 힙 측정 | 실행 로그 공유 |
-| P2 | Wi‑Fi + HTTP + `cpx run` | Mac에서 `cpx run hello` 동작 |
-| P3 | 자원 넘겨주기(`PF_CLAIM`), 정리 검사, G0 종료, 크래시 보고 | L01~L03 시작 코드로 확인 |
-| P4 | 보조 함수(`pf_lcd_printf`, `pf_kbd_get`), 레슨 L01~L05 자료 | 레슨 진행 |
-| P5 | 레슨 L06 이후 자료, 필요한 API export 추가 | 레슨 진행 |
-
-P1이 실패하면 로더를 WAMR(WebAssembly)로 바꾼다. 이 경우 앱은 wasm으로 컴파일되고, 드라이버 API는 플랫폼이 래퍼로 연결한다. 학습 내용은 거의 같지만 레지스터 직접 접근은 막힌다.
-
-사용자는 P0과 동시에 M0(환경 준비)를 진행한다:
-1. macOS에 ESP-IDF v5.5 설치, nvim + clangd 연동
-2. 로직 애널라이저 구매, PulseView 설치
-3. (선택) 플래시 전체 백업
+| P0~P1 | ✅ 플랫폼 부팅, 화면·I2C·SD 확인, ELF 앱 실행 | 완료 |
+| P2 | 🔶 Wi‑Fi(임시 `wifi.txt`) + HTTP + `cpx run` | 빌드만 완료, 실기 미확인 |
+| **P3** | **WebAssembly 앱 실행 (WAMR)**: 부팅 시 SD의 자가 테스트 wasm 실행, 백라이트 제어, 메모리 측정 | 실기: 화면 결과 + 로그 |
+| P4 | 기기 GUI: 키보드 드라이버, 메뉴, Apps 목록·실행·중단 | 실기 |
+| P5 | 네트워크: NVS 저장, 공유기 검색·키보드 입력, 핫스팟 + QR, 자동 연결, 캡티브 포털 | 실기 |
+| P6 | 웹 IDE v1: 앱 만들기(C), 브라우저 컴파일, 저장, 실행, 콘솔 | 맥·iPad·안드로이드 |
+| P7 | Python 앱: MicroPython 내장, IDE에서 언어 선택, 같은 API | 실기 |
+| P8 | API 확장 (I2C → LEDC → RMT → SPI → UART → I2S → ADC) + 레슨 자료 | 레슨 진행 |
 
 ## 6. 배포 규칙 — Launcher 보존
 
-- **`idf.py flash` 금지.** 부트로더와 파티션 테이블을 덮어써서 Launcher가 지워진다.
-- 플랫폼 업데이트: 앱 전용 `.bin` → SD카드 → Launcher 설치.
-- 레슨 프로그램: `cpx run`으로 무선 실행. 설치가 필요 없다.
-- 자체 데이터 파티션은 만들지 않고 NVS에도 쓰지 않는다 (Launcher와 공유하는 영역). 앱과 설정(Wi‑Fi 등)은 모두 SD카드 `cpx/`에 둔다.
-- 작업 전 플래시 백업: `esptool.py read_flash 0 0x800000 backup.bin`
+- **`idf.py flash` 금지.** 플랫폼은 앱 전용 `.bin`을 SD에 넣고 Launcher로 설치한다.
+- 자체 데이터 파티션은 만들지 않는다. 앱·소스·IDE 파일은 SD카드 `cpx/`에 둔다.
+- NVS는 `cpx` 네임스페이스만 쓴다 (Wi‑Fi 자격증명, 설정).
 
 ## 7. 리스크
 
 | 리스크 | 대응 |
 |---|---|
-| PSRAM 없음 → ELF 공간 부족 | P1 실측, 앱 크기 상한, 안 되면 WAMR |
-| 앱 버그인지 플랫폼 버그인지 헷갈림 | 플랫폼은 매 실행 전후 상태를 로그로 남김, 같은 앱을 깨끗한 재부팅 후 다시 실행하는 `cpx run --fresh` |
-| 앱이 ISR이나 드라이버를 해제하지 않고 종료 | 정리 검사 → 원인 보고 → 재부팅 |
-| ELF 앱은 GDB로 따라가기 어려움 | 로그, 크래시 주소 변환, 로직 애널라이저로 디버깅 (실무에서도 흔한 방식) |
-| Claude가 실기 없이 플랫폼 개발 | 기능을 작게 나눠 릴리스, 사용자 로그로 검증 |
-| 5V 모듈로 인한 핀 손상 | 연결 전 회로 확인, 레벨 시프터 |
+| WAMR이 PSRAM 없는 메모리에서 부족 | P3에서 실측. 인터프리터 설정 최소화, 앱 메모리 한도 |
+| iPad Safari·저사양 안드로이드에서 컴파일 실패 | P6 초기에 실기 확인 (컴파일러 349KB라 가능성 높음) |
+| xcc가 개인 프로젝트라 버그 가능 | 레슨 코드로 회귀 테스트, 문제 시 우회 또는 기여 |
+| wasm32와 ESP32의 구조체 레이아웃 차이 | 플랫폼 바인딩이 필드 단위로 변환, 테스트로 고정 |
+| MicroPython 추가로 펌웨어·RAM 증가 | 기능 최소 빌드, 실측 |
+| 기능이 커져 펌웨어 크기 증가 | Launcher가 앱 크기에 맞춰 파티션을 만들므로 제한은 느슨함. `idf.py size`로 관리 |
 
 ## 8. 결정 사항
 
-- 플랫폼은 학습 도구, 학습 대상은 사용자 프로그램
-- 사용자 프로그램은 C + ESP-IDF 드라이버 API + 데이터시트, 고수준 라이브러리 미사용
-- 앱이 쓰는 주변장치는 플랫폼이 넘겨주고, 앱이 초기화부터 직접 한다
-- ESP-IDF v5.5.x, ADV 전용
+- 접속: 공유기(STA) + 자체 핫스팟(AP). USB 웹 접속은 하지 않음 (디버거 유지)
+- 빌드: 브라우저 안에서 (C → WebAssembly, xcc)
+- 실행: WAMR (C), MicroPython (Python), elf_loader (네이티브)
+- 앱 API: ESP-IDF와 같은 이름과 시그니처
+- Wi‑Fi 자격증명: NVS `cpx` 네임스페이스
+- 웹 IDE 파일: SD카드 `cpx/www`
 
 ## 9. 열린 질문
 
-- 보유한 외부 모듈의 정확한 모델명 (L12 이후 확정용)
+- 테스트할 태블릿 모델 (iPad / 안드로이드)
+- 보유 외부 모듈 모델명 (L12 이후 레슨용)
 - RGB LED 데이터 핀
-- ~~Launcher 앱 파티션 크기~~ → 앱 크기에 맞춰 새로 만듦 (P0 실측: 320K @0x170000)
 
 ## 참고 자료
 
 - Cardputer-Adv 문서: https://docs.m5stack.com/en/core/Cardputer-Adv
-- ESP32-S3 Technical Reference Manual, ESP-IDF 프로그래밍 가이드 (Espressif 공식 사이트)
-- 데이터시트: TCA8418 (TI), ST7789V2 (Sitronix), ES8311 (Everest Semi), BMI270 (Bosch)
+- ESP32-S3 Technical Reference Manual, ESP-IDF 프로그래밍 가이드
+- xcc (C → WebAssembly 컴파일러): https://github.com/tyfkda/xcc
+- WAMR: https://components.espressif.com/components/espressif/wasm-micro-runtime
+- MicroPython embed 포트: https://github.com/micropython/micropython/tree/master/ports/embed
 - espressif/elf_loader: https://components.espressif.com/components/espressif/elf_loader
 - M5Launcher: https://github.com/bmorcelli/Launcher
-- WAMR (대안 로더): https://components.espressif.com/components/espressif/wasm-micro-runtime

@@ -8,14 +8,16 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "esp_log.h"
+#include <sys/stat.h>
 #include "pf_log.h"
 #include "pf_runner.h"
+#include "pf_wasm.h"
 
 static const char *TAG = "pf_runner";
 
 #define ARGS_MAX     128
 #define ARGV_MAX     8
-#define RUNNER_STACK 8192
+#define RUNNER_STACK 12288
 #define RUNNER_PRIO  5
 
 typedef struct {
@@ -43,6 +45,20 @@ bool pf_app_name_valid(const char *name)
         }
     }
     return true;
+}
+
+pf_app_kind_t pf_app_find(const char *name, char *path, size_t len)
+{
+    struct stat st;
+    snprintf(path, len, "%s/%s.wasm", PF_APP_DIR, name);
+    if (stat(path, &st) == 0) {
+        return PF_APP_WASM;
+    }
+    snprintf(path, len, "%s/%s.elf", PF_APP_DIR, name);
+    if (stat(path, &st) == 0) {
+        return PF_APP_ELF;
+    }
+    return PF_APP_NONE;
 }
 
 void pf_runner_get_status(pf_runner_status_t *out)
@@ -111,16 +127,25 @@ static void runner_task(void *arg)
         xQueueReceive(s_queue, &req, portMAX_DELAY);
 
         char path[64];
-        snprintf(path, sizeof(path), "%s/%s.elf", PF_APP_DIR, req.app);
+        pf_app_kind_t kind = pf_app_find(req.app, path, sizeof(path));
         char *argv[ARGV_MAX + 1];
         int argc = split_args(req.app, req.args, argv, ARGV_MAX + 1);
 
         printf("\n=== run #%lu: %s ===\n", (unsigned long)req.run_id, path);
         pf_run_result_t res;
-        pf_loader_run(path, argc, argv, &res);
+        if (kind == PF_APP_WASM) {
+            pf_wasm_run(path, argc, argv, &res);
+        } else if (kind == PF_APP_ELF) {
+            pf_loader_run(path, argc, argv, &res);
+        } else {
+            memset(&res, 0, sizeof(res));
+            res.err = -2;
+            strlcpy(res.error, "no such app", sizeof(res.error));
+        }
         fflush(stdout);
         if (res.err != 0) {
-            printf("=== run #%lu: load failed (%d) ===\n", (unsigned long)req.run_id, res.err);
+            printf("=== run #%lu: FAILED (%d): %s ===\n", (unsigned long)req.run_id, res.err,
+                   res.error);
         } else {
             printf("=== run #%lu: exit %d, %lld ms, heap used %u B, leak %d B ===\n",
                    (unsigned long)req.run_id, res.exit_code, (long long)(res.run_us / 1000),

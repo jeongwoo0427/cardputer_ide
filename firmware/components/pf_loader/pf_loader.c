@@ -92,6 +92,7 @@ void pf_loader_run(const char *path, int argc, char *argv[], pf_run_result_t *re
     if (!fs.file) {
         ESP_LOGE(TAG, "open %s failed (errno %d)", path, errno);
         res->err = -ENOENT;
+        strlcpy(res->error, "file not found", sizeof(res->error));
         return;
     }
     fseek(fs.file, 0, SEEK_END);
@@ -121,6 +122,7 @@ void pf_loader_run(const char *path, int argc, char *argv[], pf_run_result_t *re
     if (ret != 0) {
         ESP_LOGE(TAG, "relocate %s failed: %d", path, ret);
         res->err = ret < 0 ? ret : -ret;
+        strlcpy(res->error, "ELF load failed (missing symbol?)", sizeof(res->error));
         esp_elf_deinit(&elf);
         res->heap_after = free_internal();
         return;

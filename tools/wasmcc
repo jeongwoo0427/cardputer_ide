@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Compile a C app in apps/<name>/ to WebAssembly for the CPX platform.
+# Uses xcc's wcc, the same compiler the web IDE will run in the browser.
+#
+#   one-time setup:  git clone https://github.com/tyfkda/xcc ~/xcc && make -C ~/xcc wcc
+#   usage:           tools/wasmcc <app>      -> apps/<app>/build/<app>.wasm
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+WCC="${WCC:-$HOME/xcc/wcc}"
+app="${1:?usage: wasmcc <app>}"
+src="$ROOT/apps/$app/main.c"
+out="$ROOT/apps/$app/build/$app.wasm"
+[[ -x "$WCC" ]] || { echo "wcc not found at $WCC (see setup above, or set WCC=...)" >&2; exit 1; }
+mkdir -p "$(dirname "$out")"
+"$WCC" -I "$ROOT/sdk/c/include" -Wl,--allow-undefined -o "$out" "$src"
+echo "built ${out#$ROOT/} ($(wc -c < "$out") bytes)"

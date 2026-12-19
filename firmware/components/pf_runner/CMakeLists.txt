@@ -1,0 +1,6 @@
+idf_component_register(
+    SRCS "pf_runner.c"
+    INCLUDE_DIRS "include"
+    REQUIRES pf_loader
+    PRIV_REQUIRES pf_wasm pf_log
+)

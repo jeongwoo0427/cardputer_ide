@@ -22,6 +22,7 @@
 #include "pf_log.h"
 #include "pf_net.h"
 #include "pf_runner.h"
+#include "pf_wasm.h"
 #include "pf_ui.h"
 
 static const char *TAG = "cpx";
@@ -100,7 +101,7 @@ static void draw_status(bool i2c_ok, bool sd_ok)
     if (run.has_last) {
         const pf_run_result_t *r = &run.last;
         if (r->err != 0) {
-            pf_ui_rowf(8, PF_RED, PF_BLACK, "last %s: load err %d", run.app, r->err);
+            pf_ui_rowf(8, PF_RED, PF_BLACK, "last %s: %.20s", run.app, r->error);
             pf_ui_rowf(9, PF_BLACK, PF_BLACK, " ");
         } else {
             int leak = (int)r->heap_before - (int)r->heap_after;
@@ -116,7 +117,7 @@ static void draw_status(bool i2c_ok, bool sd_ok)
                (unsigned)(heap_caps_get_free_size(MALLOC_CAP_EXEC) / 1024));
     pf_ui_rowf(12, (i2c_ok && sd_ok) ? PF_GRAY : PF_RED, PF_BLACK, "i2c %s  sd %s",
                i2c_ok ? "ok" : "ERR", sd_ok ? "ok" : "ERR");
-    pf_ui_rowf(15, PF_GRAY, PF_BLACK, "up %llus",
+    pf_ui_rowf(10, PF_GRAY, PF_BLACK, "up %llus",
                (unsigned long long)(esp_timer_get_time() / 1000000));
 }
 
@@ -154,6 +155,7 @@ void app_main(void)
     }
 
     pf_loader_init();
+    pf_wasm_init();
     ESP_ERROR_CHECK(pf_runner_start());
     if (sd_ok) {
         pf_net_start();
@@ -167,6 +169,35 @@ void app_main(void)
     pf_ui_clear(PF_BLACK);
     pf_ui_text(0, 0, 2, PF_YELLOW, PF_BLACK, "CPX");
     pf_ui_text(56, 4, 1, PF_GRAY, PF_BLACK, app->version);
+
+    /* P3 boot self-test: run SD apps selftest.wasm and crash.wasm if present.
+     * The second one must trap without taking the platform down. */
+    static const char *const boot_tests[] = {"selftest", "crash"};
+    int test_row = 13;
+    for (int i = 0; sd_ok && i < 2; i++) {
+        char path[64];
+        if (pf_app_find(boot_tests[i], path, sizeof(path)) == PF_APP_NONE) {
+            continue;
+        }
+        uint32_t id;
+        if (pf_runner_submit(boot_tests[i], "boot test", &id) != ESP_OK) {
+            continue;
+        }
+        pf_runner_status_t st;
+        do {
+            draw_status(i2c_ok, sd_ok);
+            vTaskDelay(pdMS_TO_TICKS(200));
+            pf_runner_get_status(&st);
+        } while (st.done_id < id);
+        const pf_run_result_t *r = &st.last;
+        if (r->err == 0) {
+            pf_ui_rowf(test_row++, PF_GREEN, PF_BLACK, "%s: rc=%d used %uK", boot_tests[i],
+                       r->exit_code, (unsigned)((r->heap_before - r->heap_loaded) / 1024));
+        } else {
+            pf_ui_rowf(test_row++, i == 1 ? PF_GREEN : PF_RED, PF_BLACK, "%s: %.22s",
+                       boot_tests[i], r->error);
+        }
+    }
 
     while (1) {
         draw_status(i2c_ok, sd_ok);

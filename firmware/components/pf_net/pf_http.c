@@ -128,16 +128,22 @@ static esp_err_t h_apps_list(httpd_req_t *req)
         struct dirent *e;
         while ((e = readdir(dir)) != NULL) {
             size_t n = strlen(e->d_name);
-            if (n < 5 || strcasecmp(e->d_name + n - 4, ".elf") != 0) {
+            const char *type;
+            size_t ext;
+            if (n > 5 && strcasecmp(e->d_name + n - 5, ".wasm") == 0) {
+                type = "wasm"; ext = 5;
+            } else if (n > 4 && strcasecmp(e->d_name + n - 4, ".elf") == 0) {
+                type = "elf"; ext = 4;
+            } else {
                 continue;
             }
             char path[300];
             snprintf(path, sizeof(path), "%s/%s", PF_APP_DIR, e->d_name);
             struct stat st;
             long size = stat(path, &st) == 0 ? (long)st.st_size : -1;
-            char item[96];
-            snprintf(item, sizeof(item), "%s{\"name\":\"%.*s\",\"size\":%ld}",
-                     first ? "" : ",", (int)(n - 4), e->d_name, size);
+            char item[128];
+            snprintf(item, sizeof(item), "%s{\"name\":\"%.*s\",\"type\":\"%s\",\"size\":%ld}",
+                     first ? "" : ",", (int)(n - ext), e->d_name, type, size);
             httpd_resp_sendstr_chunk(req, item);
             first = false;
         }
@@ -165,10 +171,21 @@ static esp_err_t h_apps_put(httpd_req_t *req)
         return send_error(req, "409 Conflict", "an app is running; try again when it ends\n");
     }
 
+    char query[32], type[8] = "elf";
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
+        httpd_query_key_value(query, "type", type, sizeof(type));
+    }
+    if (strcmp(type, "elf") != 0 && strcmp(type, "wasm") != 0) {
+        return send_error(req, "400 Bad Request", "type must be elf or wasm\n");
+    }
+
     ensure_app_dir();
-    char tmp[80], dst[80];
+    char tmp[80], dst[80], other[80];
     snprintf(tmp, sizeof(tmp), "%s/%s.tmp", PF_APP_DIR, name);
-    snprintf(dst, sizeof(dst), "%s/%s.elf", PF_APP_DIR, name);
+    snprintf(dst, sizeof(dst), "%s/%s.%s", PF_APP_DIR, name, type);
+    /* one app name = one file: drop the other kind so .wasm never shadows .elf */
+    snprintf(other, sizeof(other), "%s/%s.%s", PF_APP_DIR, name,
+             strcmp(type, "elf") == 0 ? "wasm" : "elf");
 
     FILE *f = fopen(tmp, "wb");
     char *buf = malloc(CHUNK);
@@ -201,6 +218,7 @@ static esp_err_t h_apps_put(httpd_req_t *req)
         return send_error(req, "500 Internal Server Error", "upload interrupted\n");
     }
     unlink(dst);                       /* FAT rename does not overwrite */
+    unlink(other);
     if (rename(tmp, dst) != 0) {
         return send_error(req, "500 Internal Server Error", "rename failed\n");
     }
@@ -222,9 +240,7 @@ static esp_err_t h_run(httpd_req_t *req)
         return send_error(req, "400 Bad Request", "app name must be [A-Za-z0-9_-]{1,32}\n");
     }
     char path[80];
-    snprintf(path, sizeof(path), "%s/%s.elf", PF_APP_DIR, name);
-    struct stat st;
-    if (stat(path, &st) != 0) {
+    if (pf_app_find(name, path, sizeof(path)) == PF_APP_NONE) {
         return send_error(req, "404 Not Found", "no such app on SD; upload it first\n");
     }
 
