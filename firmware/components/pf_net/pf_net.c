@@ -70,6 +70,8 @@ char g_pf_net_token[65];
 
 /* ---------- status ---------- */
 
+/* Spinlock with interrupts off: only copy plain data inside, never call
+ * the Wi-Fi driver, NVS, logging or anything else that can block. */
 #define LOCK()   portENTER_CRITICAL(&s_mux)
 #define UNLOCK() portEXIT_CRITICAL(&s_mux)
 
@@ -502,8 +504,10 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         xEventGroupSetBits(s_ev, BIT_DISC);
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *e = data;
+        char ip[16];
+        snprintf(ip, sizeof(ip), IPSTR, IP2STR(&e->ip_info.ip));
         LOCK();
-        snprintf(s_st.ip, sizeof(s_st.ip), IPSTR, IP2STR(&e->ip_info.ip));
+        strlcpy(s_st.ip, ip, sizeof(s_st.ip));
         UNLOCK();
         xEventGroupSetBits(s_ev, BIT_GOT_IP);
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_AP_STACONNECTED) {
@@ -619,13 +623,14 @@ static bool try_connect(const char *ssid, const char *pass)
         EventBits_t b = xEventGroupWaitBits(s_ev, BIT_GOT_IP | BIT_DISC, pdTRUE, pdFALSE,
                                             pdMS_TO_TICKS(CONNECT_TIMEOUT_MS));
         if (b & BIT_GOT_IP) {
+            /* driver calls can block: never inside LOCK() (interrupts are
+             * off there; blocking trips the interrupt watchdog) */
             wifi_ap_record_t info;
+            int8_t rssi = esp_wifi_sta_get_ap_info(&info) == ESP_OK ? info.rssi : 0;
             LOCK();
             s_st.state = PF_NET_CONNECTED;
             strlcpy(s_st.ssid, ssid, sizeof(s_st.ssid));
-            if (esp_wifi_sta_get_ap_info(&info) == ESP_OK) {
-                s_st.rssi = info.rssi;
-            }
+            s_st.rssi = rssi;
             UNLOCK();
             ESP_LOGI(TAG, "connected to '%s', ip %s", ssid, s_st.ip);
             return true;
