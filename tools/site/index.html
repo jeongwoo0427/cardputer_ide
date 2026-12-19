@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CPX 설치 — Cardputer ADV</title>
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+<style>
+  :root { --bg:#14161d; --card:#1d2029; --fg:#e7e9ee; --dim:#9aa0ad; --acc:#e87518; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.6 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Segoe UI", sans-serif; }
+  main { max-width: 680px; margin: 0 auto; padding: 48px 22px 80px; }
+  h1 { font-size: 40px; letter-spacing: 2px; margin: 0; color: var(--acc); }
+  .sub { color: var(--dim); margin: 4px 0 32px; }
+  .card { background: var(--card); border-radius: 14px; padding: 22px 24px; margin: 16px 0; }
+  .card h2 { font-size: 17px; margin: 0 0 10px; }
+  ol { padding-left: 20px; margin: 0; } li { margin: 6px 0; }
+  code { background:#2a2e3a; padding: 1px 6px; border-radius: 4px; font-size: 14px; }
+  .ver { color: var(--dim); font-size: 14px; }
+  esp-web-install-button button[slot=activate] { background: var(--acc); color: #fff; border: 0; border-radius: 10px;
+    font-size: 18px; font-weight: 600; padding: 14px 28px; cursor: pointer; }
+  .warn { color: #f5c26b; font-size: 14px; }
+  a { color: #6cb6ff; }
+</style>
+</head>
+<body>
+<main>
+  <h1>CPX</h1>
+  <div class="sub">M5Stack Cardputer ADV에서 C·Python 앱을 만들고 실행하는 플랫폼 · <span class="ver" id="ver"></span></div>
+
+  <div class="card">
+    <h2>1. 설치</h2>
+    <ol>
+      <li>카드퓨터를 USB-C로 컴퓨터에 연결해요. (Chrome·Edge 데스크톱)</li>
+      <li>아래 버튼 → 목록에서 카드퓨터 포트 선택 → <b>Install</b>.</li>
+    </ol>
+    <p style="margin:18px 0 6px">
+      <esp-web-install-button manifest="latest/install.json">
+        <button slot="activate">카드퓨터에 설치</button>
+        <span slot="unsupported">이 브라우저는 USB 설치를 못 해요. 컴퓨터의 Chrome이나 Edge로 열어 주세요.</span>
+        <span slot="not-allowed">https 주소에서만 설치할 수 있어요.</span>
+      </esp-web-install-button>
+    </p>
+    <div class="warn">이미 CPX가 깔려 있으면 USB가 네트워크 모드라 포트가 안 보여요 → 카드퓨터에서 <b>Settings → Reboot for flashing</b> 후 다시 눌러 주세요.
+      저장된 와이파이와 SD카드는 그대로 남아요.</div>
+  </div>
+
+  <div class="card">
+    <h2>2. 와이파이</h2>
+    카드퓨터 홈에서 <b>Wi‑Fi</b> → 네트워크 선택 → 비밀번호 입력. 연결되면 웹 IDE가 SD카드에 자동으로 받아져요 (처음 한 번, 약 1분).
+  </div>
+
+  <div class="card">
+    <h2>3. 코딩</h2>
+    같은 와이파이의 컴퓨터에서 <a href="http://cardputer.local/">http://cardputer.local/</a> 을 열어요.
+    USB 케이블로 연결돼 있으면 <code>http://192.168.7.1/</code> 도 돼요.
+  </div>
+
+  <div class="card">
+    <h2>업데이트</h2>
+    카드퓨터 <b>Settings → Check for updates</b>, 또는 웹 IDE 명령 팔레트의 <b>Device: Update Firmware…</b>.
+    새 펌웨어가 제대로 안 켜지면 이전 버전으로 자동으로 돌아가요.
+  </div>
+  <p class="ver">소스: <a href="https://github.com/jeongwoo0427/cardputer-elf-host">github.com/jeongwoo0427/cardputer-elf-host</a></p>
+</main>
+<script>
+fetch('latest/manifest.json').then(r => r.json()).then(m => { document.getElementById('ver').textContent = 'v' + m.version; }).catch(() => {});
+</script>
+</body>
+</html>

@@ -30,6 +30,7 @@
 #include "pf_log.h"
 #include "pf_net.h"
 #include "pf_usb.h"
+#include "pf_update.h"
 #include "pf_board.h"
 #include "pf_runner.h"
 #include "pf_ui.h"
@@ -1362,6 +1363,126 @@ static void fill_about(char l[][PF_UI_COLS + 1], int *n)
     *n = i;
 }
 
+/* ---------- Settings > Check for updates ---------- */
+
+/* wait for the update worker, showing what it does; false if Esc */
+static bool upd_wait(const char *ttl)
+{
+    int64_t t_end = esp_timer_get_time() + 15LL * 60 * 1000000;
+    pf_kbd_flush();
+    while (esp_timer_get_time() < t_end) {
+        pf_update_status_t u;
+        pf_update_get_status(&u);
+        if (u.state == PF_UPD_DONE || u.state == PF_UPD_ERROR || u.state == PF_UPD_IDLE) {
+            return true;
+        }
+        char l[PF_UI_COLS + 1];
+        pf_ui_line(ROW_FIRST + 1, C_FG, C_BG, u.state == PF_UPD_CHECKING ? " checking for updates..." : " downloading");
+        snprintf(l, sizeof(l), " %.28s", u.what);
+        pf_ui_line(ROW_FIRST + 2, C_DIM, C_BG, u.state == PF_UPD_DOWNLOADING ? l : "");
+        if (u.state == PF_UPD_DOWNLOADING && u.total) {
+            int w = (int)((uint64_t)u.done * 220 / u.total);
+            pf_ui_fill(10, ROW_FIRST * PF_UI_ROW_H + 3 * PF_UI_ROW_H + 3, 220, 6, PF_DKGRAY);
+            pf_ui_fill(10, ROW_FIRST * PF_UI_ROW_H + 3 * PF_UI_ROW_H + 3, w, 6, PF_ORANGE);
+            snprintf(l, sizeof(l), " %lu / %lu KB", (unsigned long)(u.done / 1024), (unsigned long)(u.total / 1024));
+            pf_ui_line(ROW_FIRST + 5, C_DIM, C_BG, l);
+        }
+        pf_key_t k;
+        if (pf_kbd_get(&k, pdMS_TO_TICKS(200)) && k_back(&k) && u.state == PF_UPD_CHECKING) {
+            return false;
+        }
+    }
+    return false;
+}
+
+static void updates_screen(void)
+{
+    const char *ttl = "Updates";
+    pf_net_status_t net;
+    pf_net_get_status(&net);
+    if (net.state != PF_NET_CONNECTED) {
+        const char *l[] = {"needs Wi-Fi with internet", "", "join a network in Wi-Fi first"};
+        message(ttl, l, 3, PF_YELLOW);
+        return;
+    }
+    title(ttl);
+    clear_body();
+    hint(" Esc: back");
+    if (pf_update_request(PF_UPD_CHECK) != ESP_OK) {
+        status(PF_YELLOW, " busy: try again in a moment");
+    }
+    if (!upd_wait(ttl)) {
+        return;
+    }
+    while (1) {
+        pf_update_status_t u;
+        pf_update_get_status(&u);
+        if (!u.checked) {
+            const char *l[] = {"update check failed", "", u.msg};
+            message(ttl, l, 3, PF_RED);
+            return;
+        }
+        char l1[PF_UI_COLS + 1], l2[PF_UI_COLS + 1], l3[PF_UI_COLS + 1], o1[PF_UI_COLS + 1];
+        snprintf(l1, sizeof(l1), "firmware %s -> %s", u.current, u.latest);
+        snprintf(l2, sizeof(l2), "web IDE  %s -> %s", u.www[0] ? u.www : "none", u.latest);
+        snprintf(l3, sizeof(l3), "%s", u.state == PF_UPD_ERROR ? u.msg : "");
+        snprintf(o1, sizeof(o1), "Update all to %s", u.latest);
+        const char *items[] = {o1, "Update web IDE only", "Check again"};
+        title(ttl);
+        clear_body();
+        int sel = 0;
+        /* info rows above the menu: reuse list_menu with a 3-line header */
+        pf_ui_line(ROW_FIRST, u.fw_newer ? PF_GREEN : C_FG, C_BG, l1);
+        pf_ui_line(ROW_FIRST + 1, u.www_stale ? PF_GREEN : C_FG, C_BG, l2);
+        pf_ui_line(ROW_FIRST + 2, PF_RED, C_BG, l3);
+        hint(" Enter: select  Esc: back");
+        int top = ROW_FIRST + 4;
+        pf_kbd_flush();
+        while (1) {
+            for (int i = 0; i < 3; i++) {
+                char line[PF_UI_COLS + 1];
+                snprintf(line, sizeof(line), " %s", items[i]);
+                pf_ui_line(top + i, i == sel ? PF_BLACK : C_FG, i == sel ? C_SEL_BG : C_BG, line);
+            }
+            pf_key_t k;
+            if (!pf_kbd_get(&k, pdMS_TO_TICKS(250))) {
+                draw_sys_icons(false);
+                continue;
+            }
+            if (k_up(&k) && sel > 0) {
+                sel--;
+            } else if (k_down(&k) && sel < 2) {
+                sel++;
+            } else if (k_back(&k)) {
+                return;
+            } else if (k_enter(&k)) {
+                break;
+            }
+        }
+        int what = sel == 0 ? (u.fw_newer ? PF_UPD_WWW | PF_UPD_FW : PF_UPD_WWW) : sel == 1 ? PF_UPD_WWW : PF_UPD_CHECK;
+        if (sel == 0 && !u.fw_newer && !u.www_stale) {
+            const char *l[] = {"already up to date", "", l1, l2};
+            message(ttl, l, 4, PF_GREEN);
+            return;
+        }
+        title(ttl);
+        clear_body();
+        hint(what & PF_UPD_FW ? " restarts when done" : " please wait");
+        if (pf_update_request(what) == ESP_OK) {
+            upd_wait(ttl);
+        }
+        pf_update_get_status(&u);
+        if (u.reboot_pending) {
+            status(PF_GREEN, " restarting...");
+            vTaskDelay(pdMS_TO_TICKS(5000));
+        }
+        if (what != PF_UPD_CHECK) {
+            const char *l[] = {u.state == PF_UPD_ERROR ? "update failed" : "done", "", u.msg};
+            message(ttl, l, 3, u.state == PF_UPD_ERROR ? PF_RED : PF_GREEN);
+        }
+    }
+}
+
 static void settings_screen(void)
 {
     int sel = 0;
@@ -1379,8 +1500,9 @@ static void settings_screen(void)
             "Run self-test",
             "Reboot",
             "Reboot for flashing (USB serial)",
+            "Check for updates",
         };
-        int pick = list_menu("Settings", items, 5, &sel, " Enter: select  Esc: back", NULL);
+        int pick = list_menu("Settings", items, 6, &sel, " Enter: select  Esc: back", NULL);
         if (pick < 0) {
             return;
         }
@@ -1397,6 +1519,8 @@ static void settings_screen(void)
         } else if (pick == 4) {
             status(PF_YELLOW, "restarting, USB serial once...");
             pf_usb_reboot_serial_once();
+        } else if (pick == 5) {
+            updates_screen();
         } else if (pick == 2) {
             char path[64];
             if (pf_app_find("selftest", path, sizeof(path)) == PF_APP_NONE) {

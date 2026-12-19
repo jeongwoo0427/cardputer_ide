@@ -27,6 +27,7 @@
 #include "esp_timer.h"
 #include "nvs.h"
 #include "pf_board.h"
+#include "pf_update.h"
 #include "esp_system.h"
 #include "pf_log.h"
 #include "pf_net.h"
@@ -421,6 +422,41 @@ static esp_err_t h_ota(httpd_req_t *req)
     return ESP_OK;
 }
 
+/*
+ * GET  /update[?check=1]          status (and start a check)
+ * POST /update?what=www|fw|all    download the web IDE and/or the firmware
+ */
+static esp_err_t h_update(httpd_req_t *req)
+{
+    if (!pf_http_authorized(req)) {
+        return ESP_OK;
+    }
+    char q[48], v[8];
+    bool has_q = httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK;
+    esp_err_t err = ESP_OK;
+    if (req->method == HTTP_POST) {
+        int what = 0;
+        if (has_q && httpd_query_key_value(q, "what", v, sizeof(v)) == ESP_OK) {
+            what = !strcmp(v, "www") ? PF_UPD_WWW : !strcmp(v, "fw") ? PF_UPD_FW : !strcmp(v, "all") ? (PF_UPD_WWW | PF_UPD_FW) : 0;
+        }
+        err = what ? pf_update_request(what) : ESP_ERR_INVALID_ARG;
+    } else if (has_q && httpd_query_key_value(q, "check", v, sizeof(v)) == ESP_OK && v[0] == '1') {
+        err = pf_update_request(PF_UPD_CHECK);
+    }
+    pf_update_status_t u;
+    pf_update_get_status(&u);
+    static const char *const st[] = {"idle", "checking", "downloading", "done", "error"};
+    char json[400];
+    snprintf(json, sizeof(json),
+             "{\"state\":\"%s\",\"current\":\"%s\",\"latest\":\"%s\",\"www\":\"%s\",\"checked\":%s,"
+             "\"fw_newer\":%s,\"www_stale\":%s,\"what\":\"%s\",\"done\":%lu,\"total\":%lu,\"msg\":\"%s\",\"accepted\":%s}\n",
+             st[u.state], u.current, u.latest, u.www, u.checked ? "true" : "false", u.fw_newer ? "true" : "false",
+             u.www_stale ? "true" : "false", u.what, (unsigned long)u.done, (unsigned long)u.total, u.msg,
+             err == ESP_OK ? "true" : "false");
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, json);
+}
+
 esp_err_t pf_http_start(void)
 {
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
@@ -443,6 +479,8 @@ esp_err_t pf_http_start(void)
         {.uri = "/log",    .method = HTTP_GET,  .handler = h_log},
         {.uri = "/reboot", .method = HTTP_POST, .handler = h_reboot},
         {.uri = "/ota",    .method = HTTP_POST, .handler = h_ota},
+        {.uri = "/update", .method = HTTP_GET,  .handler = h_update},
+        {.uri = "/update", .method = HTTP_POST, .handler = h_update},
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) {
         httpd_register_uri_handler(srv, &uris[i]);

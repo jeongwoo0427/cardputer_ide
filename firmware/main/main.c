@@ -21,6 +21,7 @@
 #include "pf_log.h"
 #include "pf_net.h"
 #include "pf_usb.h"
+#include "pf_update.h"
 #include "pf_runner.h"
 #include "pf_ui.h"
 #include "pf_wasm.h"
@@ -122,6 +123,9 @@ void app_main(void)
     }
     pf_net_start();   /* settings in NVS "cpx"; imports an old SD wifi.txt once */
     pf_usb_start();   /* USB port: serial or network (Settings > USB) */
+    if (ctx.sd_ok) {
+        pf_update_start();   /* SD skeleton; fetches the web IDE when it is missing */
+    }
 
     /* A new OTA image must prove itself: mark it good after 20 s of running,
      * otherwise a crash/reset before that boots the previous slot again. */
