@@ -179,7 +179,7 @@ L12 이후는 보유 모듈에 맞춰 확정한다.
 | P2 | 🔶 Wi‑Fi(임시 `wifi.txt`) + HTTP + `cpx run` | 빌드만 완료, 실기 미확인 |
 | P3 | ✅ WebAssembly 앱 실행 (WAMR) — [결과](notes/P3-results.md) | 완료 |
 | P4 | 기기 GUI: 키보드 드라이버, 메뉴, Apps 목록·실행·중단 | 실기 |
-| P5 | 🔶 네트워크: NVS 저장, 공유기 검색·키보드 입력, 핫스팟 + QR, 자동 연결, 캡티브 포털 — [테스트](P5-TEST.md) | 빌드 완료, 실기 미확인 |
+| P5 | 🔶 네트워크: NVS 저장, 공유기 검색·키보드 입력, 핫스팟 + QR, 자동 연결, 캡티브 포털 — [테스트](P5-TEST.md), [결과](notes/P5-results.md) | 공유기 쪽 실기 완료, 핫스팟·캡티브 포털만 남음 |
 | P6 | 웹 IDE v1: 앱 만들기(C), 브라우저 컴파일, 저장, 실행, 콘솔 | 맥·iPad·안드로이드 |
 | P7 | Python 앱: MicroPython 내장, IDE에서 언어 선택, 같은 API | 실기 |
 | P8 | API 확장 (I2C → LEDC → RMT → SPI → UART → I2S → ADC) + 레슨 자료 | 레슨 진행 |
