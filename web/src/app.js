@@ -230,16 +230,8 @@ const lightEditor = EditorView.theme({
 }, { dark: false });
 const darkEditor = [oneDark, EditorView.theme({ '&': { backgroundColor: '#1f1f1f' }, '.cm-gutters': { backgroundColor: '#1f1f1f' } }, { dark: true })];
 const themeExt = () => (resolvedTheme() === 'light' ? lightEditor : darkEditor);
-const THEME_ICON = {
-  dark: '<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
-  light: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
-  system: '<svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 4.5h7.5a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5H12z" fill="currentColor" opacity=".45"/><path d="M8 20h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
-};
 function applyTheme() {
   document.documentElement.dataset.theme = resolvedTheme();
-  const th = ['dark', 'light', 'system'].includes(settings.theme) ? settings.theme : 'dark';
-  $('themebtn').innerHTML = THEME_ICON[th];
-  $('themebtn').title = `Theme: ${th} — click for ${({ dark: 'light', light: 'system', system: 'dark' })[th]}`;
 }
 darkMq.addEventListener('change', () => { if (settings.theme === 'system') applySettings(); });
 function cycleTheme() {
@@ -1140,9 +1132,15 @@ async function pollDevice() {
     const i = await apiJson(document.visibilityState === 'visible' ? '/info?ide=1' : '/info');
     $('sb-device').textContent = `● ${i.host || 'cardputer-ide'} ${i.ip}`;
     $('sb-device').className = 'sbi';
-    const bat = i.bat_pct >= 0 ? `  ·  ${i.charging ? '⚡' : '🔋'}${i.bat_pct}%` : '';
-    const sig = i.rssi ? `  ·  ${i.rssi} dBm` : '';
-    $('titleinfo').textContent = `v${i.version}  ·  heap ${Math.round(i.heap / 1024)}K${sig}${bat}`;
+    lastInfo = i;
+    $('titleinfo').innerHTML = '';
+    $('titleinfo').append(el('span', null, `v${i.version}`));
+    if (i.bat_pct >= 0) {
+      const b = el('span', 'bat'); b.innerHTML = batterySvg(i.bat_pct, i.charging);
+      b.append(`${i.bat_pct}%`); b.title = `${i.bat_mv} mV${i.charging ? ', charging' : ''}`;
+      $('titleinfo').append(b);
+    }
+    if (!$('statuspop').hidden) renderStatus();
     renderDevice(i);
     if (devLogSince === null) devLogSince = Math.max(0, i.log_end - 4000);
     if (!follow) {
@@ -1156,6 +1154,65 @@ async function pollDevice() {
     $('sb-device').className = 'sbi offline';
   }
 }
+/* ---- status popover (title bar, right) ---- */
+let lastInfo = null;
+function batterySvg(pct, charging) {
+  const w = Math.max(0, Math.min(14, Math.round(pct * 14 / 100)));
+  const c = charging ? 'var(--running)' : pct <= 15 ? 'var(--err)' : pct <= 35 ? 'var(--warn)' : 'var(--ok)';
+  return `<svg class="batt" viewBox="0 0 20 11"><rect x=".5" y=".5" width="17" height="10" rx="2" fill="none" stroke="currentColor" opacity=".7"/>` +
+    `<rect x="18" y="3.5" width="1.6" height="4" rx=".6" fill="currentColor" opacity=".7"/><rect x="2" y="2" width="${w}" height="7" rx="1" fill="${c}"/>` +
+    (charging ? '<path d="M9.8 1.6 7 5.8h2.4L8.2 9.4l3-4.4H8.8z" fill="var(--fg-strong)"/>' : '') + '</svg>';
+}
+const fmtKB = (b) => b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.round(b / 1024)} KB`;
+const fmtUp = (s) => s >= 86400 ? `${Math.floor(s / 86400)}d ${Math.floor(s % 86400 / 3600)}h` : s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m` : `${Math.floor(s / 60)}m ${s % 60}s`;
+function gauge(frac, cls) { const g = el('div', 'gauge ' + (cls || '')); const i = el('i'); i.style.width = `${Math.max(0, Math.min(100, frac * 100)).toFixed(1)}%`; g.append(i); return g; }
+function sigBars(rssi) {
+  const n = rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : 1;
+  const b = el('span', 'bars');
+  for (let k = 0; k < 4; k++) { const i = el('i', k < n ? 'on' : null); i.style.height = `${4 + k * 2.6}px`; b.append(i); }
+  return b;
+}
+function renderStatus() {
+  const p = $('statuspop'), i = lastInfo;
+  p.innerHTML = '';
+  if (!i) { p.append(el('div', 'sub', 'Cardputer not reachable')); return; }
+  const h = el('h4'); h.append(`CardputerIDE ${i.version}`, el('span', 'dim', i.slot ? `(${i.slot})` : ''));
+  p.append(h);
+  const row = (k, ...v) => { const r = el('div', 'srow'); const vv = el('div'); vv.append(...v); r.append(el('span', 'k', k), vv); p.append(r); };
+  if (i.bat_pct >= 0) {
+    const t = el('div', 'batrow'); t.innerHTML = batterySvg(i.bat_pct, i.charging);
+    t.append(` ${i.bat_pct}%`, el('span', 'sub', `  ${(i.bat_mv / 1000).toFixed(2)} V · ${i.charging ? 'charging' : i.usb ? 'on USB' : 'on battery'}`));
+    row('Battery', t, gauge(i.bat_pct / 100, i.bat_pct <= 15 ? 'bad' : i.bat_pct <= 35 ? 'warn' : 'ok'));
+  } else row('Battery', el('span', 'sub', 'no battery (USB power)'));
+  if (i.heap_total) {
+    const used = i.heap_total - i.heap;
+    row('Memory', `${fmtKB(used)} used of ${fmtKB(i.heap_total)}`, gauge(used / i.heap_total, used / i.heap_total > .85 ? 'bad' : used / i.heap_total > .7 ? 'warn' : ''),
+      el('div', 'sub', `free ${fmtKB(i.heap)} · largest block ${fmtKB(i.heap_max)} · lowest ${fmtKB(i.heap_min)}`));
+  } else row('Memory', `${fmtKB(i.heap)} free`, el('div', 'sub', `largest block ${fmtKB(i.heap_max)}`));
+  if (i.sd_total_mb) {
+    const used = i.sd_total_mb - i.sd_free_mb;
+    row('SD card', `${(used / 1024).toFixed(1)} GB used of ${(i.sd_total_mb / 1024).toFixed(1)} GB`, gauge(used / i.sd_total_mb, used / i.sd_total_mb > .9 ? 'bad' : ''));
+  }
+  const via = location.hostname === '192.168.7.1' || (i.usb && !i.ip) ? 'USB cable' : i.net_mode === 'hotspot' ? 'hotspot' : 'Wi-Fi';
+  row('Connected', via + (i.usb && via !== 'USB cable' ? ' (USB also plugged in)' : ''), el('div', 'sub', `${i.ip || '192.168.7.1'} · ${i.host}.local`));
+  if (via !== 'USB cable' && i.net_mode === 'wifi' && i.rssi) {
+    const s = el('div'); s.append(sigBars(i.rssi), `${i.ssid || ''}`, el('span', 'sub', `  ${i.rssi} dBm`));
+    row('Wi-Fi', s);
+  } else if (i.net_mode === 'hotspot') row('Hotspot', `${i.ap_clients} device(s) on it`);
+  else if (i.net_mode === 'off') row('Wi-Fi', el('span', 'sub', 'off'));
+  row('App', i.state === 'running' ? `running ${i.app}` : 'idle', i.state !== 'running' && i.run_id ? el('div', 'sub', `last exit ${i.last_exit}${i.last_err ? ` (err ${i.last_err})` : ''}`) : '');
+  if (i.uptime !== undefined) row('Uptime', fmtUp(i.uptime));
+}
+function toggleStatus(show = $('statuspop').hidden) {
+  $('statuspop').hidden = !show;
+  $('statusbtn').classList.toggle('open', show);
+  if (show) { renderStatus(); pollDevice(); }
+}
+$('statusbtn').onclick = (e) => { e.stopPropagation(); toggleStatus(); };
+document.addEventListener('mousedown', (e) => {
+  if (!$('statuspop').hidden && !e.target.closest('#statuspop') && !e.target.closest('#statusbtn')) toggleStatus(false);
+});
+
 function renderDevice(i) {
   if ($('view-device').hidden) return;
   const d = $('devinfo');
@@ -1249,7 +1306,6 @@ for (const b of document.querySelectorAll('#activity button[data-view]')) {
   };
 }
 $('settingsbtn').onclick = () => openSettings();
-$('themebtn').onclick = () => cycleTheme();
 function drag(sash, onMove) {
   sash.onmousedown = (e) => {
     e.preventDefault();
@@ -1579,7 +1635,7 @@ function tabNetwork(body) {
     kv.append(el('span', 'k', 'Name'), el('span', null, wifi.ap_ssid || dev.hotspot_ssid || '—'),
       el('span', 'k', 'Devices'), el('span', null, String(wifi.ap_clients ?? 0)),
       el('span', 'k', 'Turns off'), el('span', null, wifi.ap_off_in >= 0 ? `in ${Math.ceil(wifi.ap_off_in / 60)} min if unused` : 'not while someone is on it'));
-    body.append(el('h3', null, 'Hotspot'), kv, el('p', 'note', 'Its password and QR codes are on the Cardputer: WebUI or Network → Join info & QR.'));
+    body.append(el('h3', null, 'Hotspot'), kv, el('p', 'note', 'Its password and QR codes are on the Cardputer: WebIDE or Network → Join info & QR.'));
   }
   if (mode !== 'wifi') {
     body.append(el('h3', null, 'USB'),
@@ -1642,7 +1698,7 @@ function tabNetwork(body) {
 function tabSecurity(body) {
   if (!needDevice(body)) return;
   body.append(el('p', 'note', dev.password_set
-    ? 'The IDE asks for a password. It can also be changed on the Cardputer (WebUI menu).'
+    ? 'The IDE asks for a password. It can also be changed on the Cardputer (WebIDE menu).'
     : 'No password: anyone on the same network can open the IDE.'));
   const a = el('input'); a.type = 'password'; a.placeholder = 'New password (4-64 characters)'; a.autocomplete = 'new-password';
   const b2 = el('input'); b2.type = 'password'; b2.placeholder = 'Repeat it'; b2.autocomplete = 'new-password';
@@ -1819,7 +1875,7 @@ async function treeOpenKeepFocus() {
   const n = selNode();
   if (!n) return;
   if (n.dir) await expand(n.path, !n.open);
-  else { await openFile(n.path); $('tree').focus(); }
+  else { await openFile(n.path); setTimeout(() => $('tree').focus(), 20); }   // after switchTab's own focus
 }
 async function treeClose() {
   const n = selNode();

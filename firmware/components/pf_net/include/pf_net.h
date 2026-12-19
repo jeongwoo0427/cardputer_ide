@@ -103,6 +103,9 @@ void pf_net_interface_up(esp_netif_t *nif);
 
 /** Choose Wi-Fi, hotspot or off (saved). Applied in the background within a moment. */
 esp_err_t pf_net_set_mode(pf_net_mode_t m);
+/** Change the WebIDE address name (<name>.local): 1-31 of a-z 0-9 -, not starting or ending with -.
+ *  Saved in NVS and applied right away. ESP_ERR_INVALID_ARG for a bad name. */
+esp_err_t pf_net_set_host(const char *name);
 /** "off", "wifi", "hotspot" */
 const char *pf_net_mode_name(pf_net_mode_t m);
 

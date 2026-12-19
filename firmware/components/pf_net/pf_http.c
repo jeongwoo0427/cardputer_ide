@@ -21,6 +21,7 @@
 #include "freertos/task.h"
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
+#include "esp_vfs_fat.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
@@ -97,6 +98,24 @@ static void ensure_app_dir(void)
 
 /* ---- handlers ---- */
 
+/* SD card size and free space, re-read at most every 30 s (FAT free count costs a moment) */
+static void sd_space(unsigned *total_mb, unsigned *free_mb)
+{
+    static int64_t at;
+    static unsigned t, f;
+    int64_t now = esp_timer_get_time();
+    if (!at || now - at > 30000000LL) {
+        uint64_t tb = 0, fb = 0;
+        if (esp_vfs_fat_info("/sdcard", &tb, &fb) == ESP_OK) {
+            t = (unsigned)(tb >> 20);
+            f = (unsigned)(fb >> 20);
+        }
+        at = now;
+    }
+    *total_mb = t;
+    *free_mb = f;
+}
+
 static esp_err_t h_info(httpd_req_t *req)
 {
     if (!pf_http_authorized(req)) {
@@ -115,8 +134,19 @@ static esp_err_t h_info(httpd_req_t *req)
     }
     const esp_app_desc_t *app = esp_app_get_description();
 
-    char json[512];
-    snprintf(json, sizeof(json),
+    char ssid[33];
+    strlcpy(ssid, net.state == PF_NET_CONNECTED ? net.ssid : "", sizeof(ssid));
+    for (char *c = ssid; *c; c++) {
+        if (*c == '"' || *c == '\\' || (unsigned char)*c < 0x20) {
+            *c = '?';
+        }
+    }
+    unsigned sd_total, sd_free;
+    sd_space(&sd_total, &sd_free);
+    const esp_partition_t *run_part = esp_ota_get_running_partition();
+
+    char json[768];
+    int len = snprintf(json, sizeof(json),
              "{\"version\":\"%s\",\"host\":\"%s\",\"ip\":\"%s\","
              "\"heap\":%u,\"heap_max\":%u,\"exec\":%u,"
              "\"state\":\"%s\",\"app\":\"%s\",\"run_id\":%lu,\"done_id\":%lu,"
@@ -131,6 +161,17 @@ static esp_err_t h_info(httpd_req_t *req)
              run.has_last ? run.last.err : 0, (unsigned long)pf_log_end(),
              net.state == PF_NET_CONNECTED ? net.rssi : 0, bat.present ? bat.pct : -1, bat.mv,
              bat.usb ? "true" : "false", bat.charging ? "true" : "false");
+    if (len > 2 && len < (int)sizeof(json)) {
+        len -= 2;   /* reopen the object: drop "}\n" */
+        snprintf(json + len, sizeof(json) - len,
+                 ",\"heap_total\":%u,\"heap_min\":%u,\"uptime\":%lu,\"net_mode\":\"%s\",\"ssid\":\"%s\","
+                 "\"ap_on\":%s,\"ap_clients\":%d,\"sd_total_mb\":%u,\"sd_free_mb\":%u,\"slot\":\"%s\"}\n",
+                 (unsigned)heap_caps_get_total_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                 (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                 (unsigned long)(esp_timer_get_time() / 1000000), pf_net_mode_name(net.mode), ssid,
+                 net.ap_on ? "true" : "false", net.ap_clients, sd_total, sd_free,
+                 run_part ? run_part->label : "?");
+    }
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, json);
 }

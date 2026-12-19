@@ -1,7 +1,7 @@
 # CardputerIDE plan
 
 > Target: M5Stack **Cardputer ADV** (ESP32-S3FN8, 8 MB flash, no PSRAM)
-> Written: 2026-12-19 · Status: **v0.4** (direction changed to WebUI + web IDE + C/Python apps)
+> Written: 2026-12-19 · Status: **v0.4** (direction changed to WebIDE + web IDE + C/Python apps)
 
 ## 1. Goal and usage flow
 
@@ -10,8 +10,8 @@ A learning platform for controlling embedded hardware in C (and Python). Code �
 ```
 Cardputer power on → M5Launcher → CardputerIDE
    ├─ joins a saved Wi-Fi network automatically (or its own hotspot from the menu)
-   ├─ the WebUI server always runs in the background
-   └─ device screen: Apps / WebUI / Wi-Fi / Settings / About menus (keyboard)
+   ├─ the WebIDE server always runs in the background
+   └─ device screen: Apps / WebIDE / Wi-Fi / Settings / About menus (keyboard)
 
 Laptop or tablet browser opens the IP (or cardputer-ide.local) → web IDE
    ├─ new app: pick a language (C or Python)
@@ -89,17 +89,17 @@ Saved apps also show up in the device's Apps menu and can be started from the ke
 | Menu | Contents |
 |---|---|
 | **Apps** | apps in SD `CardputerIDE/apps` (language and size shown) → Enter runs, output on the screen console. Esc/G0 stops |
-| **WebUI** | current address, mode switch: same network (STA) / own hotspot (AP). QR for joining the hotspot + QR for the IDE address |
+| **WebIDE** | current address, mode switch: same network (STA) / own hotspot (AP). QR for joining the hotspot + QR for the IDE address |
 | **Wi-Fi** | scan for access points → pick → type the password on the keyboard → connect and save. Manage saved networks |
 | **Settings** | auto hotspot at boot (when no access point connects), static IP, screen brightness, access token |
 | **About** | version, memory, I2C and SD status |
 
-### 3.2 Network and WebUI
+### 3.2 Network and WebIDE
 
 - At boot it joins whichever saved access point is in range.
 - Hotspot: SSID `CardputerIDE-xxxx`, a random password per device, shown as a QR code. Joining opens the IDE automatically (captive portal).
 - Access point and hotspot can be on at the same time.
-- The WebUI server always runs in the background on every path. Address: the IP or `cide.local`.
+- The WebIDE server always runs in the background on every path. Address: the IP or `cide.local`.
 - **Wi-Fi passwords are stored in NVS in the dedicated `cide` namespace** (separate from Launcher data). They can be set from the web too.
 - USB is not used for web access. USB stays for the JTAG debugger and logs (`idf.py monitor`).
 

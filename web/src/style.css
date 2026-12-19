@@ -54,7 +54,23 @@ svg { width: 16px; height: 16px; display: block; }
 #cmdcenter { flex: 0 1 420px; margin-left: 30px; text-align: left; color: var(--dim); background: var(--surface2);
   border: 1px solid var(--input-border); border-radius: 6px; padding: 4px 10px; }
 #cmdcenter:hover { background: var(--hover); }
-#titleinfo { color: var(--dim); font-size: 12px; }
+#titleinfo { color: var(--dim); font-size: 12px; display: inline-flex; align-items: center; gap: 6px; }
+#titleinfo .bat { display: inline-flex; align-items: center; gap: 3px; }
+#titleinfo svg, #statuspop svg.batt { width: 20px; height: 11px; }
+#statusbtn.open { color: var(--fg); background: var(--hover); }
+#statuspop { position: fixed; top: 38px; right: 8px; width: 300px; z-index: 50; background: var(--menu); color: var(--fg);
+  border: 1px solid var(--menu-border); border-radius: 10px; box-shadow: 0 10px 30px var(--shadow); padding: 12px 14px; font-size: 12.5px; }
+#statuspop h4 { margin: 0 0 8px; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+#statuspop h4 .dim { font-weight: normal; }
+#statuspop .srow { display: grid; grid-template-columns: 86px 1fr; gap: 2px 10px; align-items: center; padding: 5px 0; border-top: 1px solid var(--border); }
+#statuspop .srow .k { color: var(--dim); }
+#statuspop .gauge { height: 6px; border-radius: 3px; background: var(--surface2); overflow: hidden; margin-top: 4px; }
+#statuspop .gauge > i { display: block; height: 100%; border-radius: 3px; background: var(--orange); }
+#statuspop .gauge.ok > i { background: var(--ok); } #statuspop .gauge.warn > i { background: var(--warn); } #statuspop .gauge.bad > i { background: var(--err); }
+#statuspop .sub { color: var(--dim); font-size: 11.5px; }
+#statuspop .batrow { display: flex; align-items: center; gap: 4px; }
+#statuspop .bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; margin-right: 6px; vertical-align: -1px; }
+#statuspop .bars i { width: 3px; background: var(--dim); opacity: .35; border-radius: 1px; } #statuspop .bars i.on { opacity: 1; background: var(--fg); }
 
 /* layout */
 #main { flex: 1; display: flex; min-height: 0; }

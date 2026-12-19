@@ -44,11 +44,18 @@
 #define ROW_STATUS 9
 #define ROW_HINT   10
 
-#define C_BG       PF_BLACK
-#define C_FG       PF_WHITE
-#define C_DIM      PF_GRAY
-#define C_SEL_BG   PF_ORANGE
+/* One palette for every screen, taken from the home screen */
+#define C_BG       PF_RGB(16, 18, 26)
+#define C_FG       PF_RGB(220, 224, 232)
+#define C_DIM      PF_RGB(110, 116, 132)
+#define C_SEL_BG   PF_RGB(44, 50, 70)      /* selected row */
+#define C_ACCENT   PF_ORANGE                /* title text, selection marker */
+#define C_FIELD    PF_RGB(34, 38, 52)       /* text input */
 #define C_BAR      PF_BAR
+#define C_OK       PF_RGB(110, 220, 130)
+#define C_ERR      PF_RGB(255, 105, 95)
+#define C_WARN     PF_RGB(255, 200, 80)
+#define C_INFO     PF_RGB(120, 200, 255)
 
 static const ui_ctx_t *s_ctx;
 
@@ -81,19 +88,27 @@ static void draw_sys_icons(bool force)
         return;
     }
     s_icons_next = now + 2000000;
+    static int anim;
     pf_battery_t b;
     pf_board_battery(&b);
     pf_net_status_t net;
     pf_net_get_status(&net);
     pf_usb_status_t usb;
     pf_usb_get_status(&usb);
+    /* Wi-Fi icon state: 0 none (radio off), 1 not connected, 2 connecting, 3 connected, 4 hotspot */
+    int wst = net.mode == PF_NET_MODE_OFF ? 0 : net.ap_on ? 4 : net.state == PF_NET_CONNECTED ? 3
+            : net.state == PF_NET_CONNECTING ? 2 : 1;
     int bars = 0;
-    if (net.state == PF_NET_CONNECTED) {
+    if (wst == 3) {
         bars = net.rssi >= -55 ? 4 : net.rssi >= -65 ? 3 : net.rssi >= -75 ? 2 : 1;
+    } else if (wst == 2) {
+        anim = (anim + 1) % 4;             /* bars fill up one by one while joining */
+        bars = anim + 1;
+        s_icons_next = now + 400000;
     }
     char key[40];
-    snprintf(key, sizeof(key), "%d%d%d%d%d%d%d%d%d%x", b.present, b.pct, b.charging, b.usb, bars,
-             net.ap_on, net.state, net.mode, usb.link_up, s_icons_bg);
+    snprintf(key, sizeof(key), "%d%d%d%d%d%d%d%x", b.present, b.pct, b.charging, b.usb, bars,
+             wst, usb.link_up, s_icons_bg);
     if (!force && strcmp(key, s_icons_key) == 0) {
         return;
     }
@@ -132,19 +147,25 @@ static void draw_sys_icons(bool force)
     x -= tw + 2;
     pf_ui_text_aa(x, 0, &pf_font_s, b.charging ? PF_RGB(80, 200, 255) : PF_RGB(200, 204, 214), bg, pct);
 
-    /* Wi-Fi: 4 bars (or "AP" when the own hotspot is on and nothing is joined) */
-    x -= 6;
-    if (net.ap_on) {
-        x -= 16;
+    /* Wi-Fi: connected = white bars by signal, connecting = amber bars filling up,
+     * not connected = dim bars with a red cross, hotspot = "AP", radio off = nothing */
+    if (wst == 4) {
+        x -= 6 + 16;
         pf_ui_text_aa(x, 0, &pf_font_s, PF_RGB(255, 180, 60), bg, "AP");
-    } else if (net.mode == PF_NET_MODE_OFF) {
-        x += 6;                            /* radio off: no Wi-Fi icon */
-    } else {
-        x -= 11;
+    } else if (wst != 0) {
+        x -= 6 + 11;
+        const uint16_t amber = PF_RGB(255, 180, 60), amber_dim = PF_RGB(90, 70, 30);
         for (int i = 0; i < 4; i++) {
             int h = 2 + i * 2;
-            uint16_t c = i < bars ? PF_WHITE : (net.state == PF_NET_CONNECTING ? PF_RGB(150, 120, 40) : dim);
+            uint16_t c = wst == 3 ? (i < bars ? PF_WHITE : dim) : wst == 2 ? (i < bars ? amber : amber_dim) : PF_RGB(60, 64, 78);
             pf_ui_fill(x + i * 3, 10 - h, 2, h, c);
+        }
+        if (wst == 1) {                    /* small red x over the bars */
+            const uint16_t red = PF_RGB(255, 95, 85);
+            for (int i = 0; i < 5; i++) {
+                pf_ui_fill(x + 6 + i, 1 + i, 1, 1, red);
+                pf_ui_fill(x + 10 - i, 1 + i, 1, 1, red);
+            }
         }
     }
     /* USB network link */
@@ -158,7 +179,7 @@ static void title(const char *t)
 {
     char line[PF_UI_COLS + 1];
     snprintf(line, sizeof(line), " %-.17s", t);
-    pf_ui_line(ROW_TITLE, C_FG, C_BAR, line);
+    pf_ui_line(ROW_TITLE, C_ACCENT, C_BAR, line);
     s_icons_bg = C_BAR;
     draw_sys_icons(true);
 }
@@ -171,7 +192,9 @@ static void hint(const char *t)
 
 static void status(uint16_t color, const char *t)
 {
-    pf_ui_line(ROW_STATUS, color, C_BG, t);
+    char line[PF_UI_COLS + 1];
+    snprintf(line, sizeof(line), " %s", t);          /* same left margin as list rows */
+    pf_ui_line(ROW_STATUS, color, C_BG, line);
 }
 
 static void clear_body(void)
@@ -207,7 +230,9 @@ static void message(const char *ttl, const char *const lines[], int n, uint16_t 
     title(ttl);
     clear_body();
     for (int i = 0; i < n && i < LIST_ROWS; i++) {
-        pf_ui_line(ROW_FIRST + i, i == 0 ? color : C_FG, C_BG, lines[i]);
+        char line[PF_UI_COLS + 1];
+        snprintf(line, sizeof(line), " %s", lines[i]);
+        pf_ui_line(ROW_FIRST + i, i == 0 ? color : C_FG, C_BG, line);
     }
     hint(" any key: back");
     pf_kbd_flush();
@@ -219,6 +244,15 @@ static void message(const char *ttl, const char *const lines[], int n, uint16_t 
 /* ---------- list widget ---------- */
 
 typedef void (*status_fn)(void);
+
+/* One list row; the selected one gets a soft highlight and an orange marker. */
+static void list_row(int row, const char *text, bool on)
+{
+    pf_ui_line(row, on ? PF_WHITE : C_FG, on ? C_SEL_BG : C_BG, text);
+    if (on) {
+        pf_ui_fill(0, row * PF_UI_ROW_H + 1, 3, PF_UI_ROW_H - 2, C_ACCENT);
+    }
+}
 
 /* Returns the chosen index, or -1 for back. *sel keeps the cursor. */
 static int list_menu(const char *ttl, const char *const items[], int n, int *sel,
@@ -245,8 +279,7 @@ static int list_menu(const char *ttl, const char *const items[], int n, int *sel
                 if (idx < n) {
                     snprintf(line, sizeof(line), " %s", items[idx]);
                 }
-                bool on = idx == *sel && idx < n;
-                pf_ui_line(ROW_FIRST + i, on ? PF_BLACK : C_FG, on ? C_SEL_BG : C_BG, line);
+                list_row(ROW_FIRST + i, line, idx == *sel && idx < n);
             }
             drawn_sel = *sel;
             drawn_top = top;
@@ -321,7 +354,7 @@ static void con_draw(void)
 {
     for (int i = 0; i < LIST_ROWS; i++) {
         int idx = (s_con_cur + 1 + i) % LIST_ROWS;   /* oldest line first */
-        pf_ui_line(ROW_FIRST + i, PF_GREEN, C_BG, s_con[idx]);
+        pf_ui_line(ROW_FIRST + i, C_OK, C_BG, s_con[idx]);
     }
 }
 
@@ -339,11 +372,11 @@ again:
     esp_err_t err = pf_runner_submit(app, NULL, &id);
     if (err != ESP_OK) {
         const char *l[] = {"cannot start app", err == ESP_ERR_INVALID_STATE ? "another app is running" : "bad app name"};
-        message(ttl, l, 2, PF_RED);
+        message(ttl, l, 2, C_ERR);
         return;
     }
     hint(" Esc/G0: stop");
-    status(PF_YELLOW, "running...");
+    status(C_WARN, "running...");
     pf_kbd_flush();
 
     bool running = true;
@@ -371,15 +404,15 @@ again:
             if (r->err == 0) {
                 snprintf(line, sizeof(line), "rc=%d %lldms used %uK", r->exit_code,
                          (long long)(r->run_us / 1000), (unsigned)((r->heap_before - r->heap_loaded) / 1024));
-                status(r->exit_code == 0 ? PF_GREEN : PF_YELLOW, line);
+                status(r->exit_code == 0 ? C_OK : C_WARN, line);
             } else {
                 snprintf(line, sizeof(line), "%.30s", r->error);
-                status(PF_RED, line);
+                status(C_ERR, line);
             }
             hint(" Enter: run again  Esc: back");
         }
         if (running && stop_deadline && esp_timer_get_time() > stop_deadline) {
-            status(PF_RED, "app won't stop: restarting");
+            status(C_ERR, "app won't stop: restarting");
             pf_crumb_set("stop:timeout");
             vTaskDelay(pdMS_TO_TICKS(800));
             esp_restart();
@@ -396,7 +429,7 @@ again:
             if (!stop_deadline) {
                 pf_runner_request_stop();
                 stop_deadline = esp_timer_get_time() + 3000000;
-                status(PF_YELLOW, "stopping...");
+                status(C_WARN, "stopping...");
             }
         } else if (!running && k_enter(&k)) {
             goto again;
@@ -700,7 +733,7 @@ static void apps_screen(void)
         free(g.apps);
         free(g.icons);
         const char *l[] = {"out of memory"};
-        message("Apps", l, 1, PF_RED);
+        message("Apps", l, 1, C_ERR);
         return;
     }
     bool reload = true;
@@ -746,7 +779,7 @@ static void apps_screen(void)
             pf_ui_clear(C_BG);
             if (confirm(ttl, q, "(its source in CardputerIDE/src is kept)")) {
                 bool ok = delete_app(g.apps[g.sel].name);
-                status(ok ? PF_GREEN : PF_RED, ok ? " deleted" : " delete failed");
+                status(ok ? C_OK : C_ERR, ok ? " deleted" : " delete failed");
                 vTaskDelay(pdMS_TO_TICKS(500));
             }
             reload = true;
@@ -780,7 +813,9 @@ static void info_screen(const char *ttl, void (*fill)(char lines[][PF_UI_COLS + 
             top = n > LIST_ROWS ? n - LIST_ROWS : 0;
         }
         for (int i = 0; i < LIST_ROWS; i++) {
-            pf_ui_line(ROW_FIRST + i, C_FG, C_BG, top + i < n ? lines[top + i] : "");
+            char line[PF_UI_COLS + 1];
+            snprintf(line, sizeof(line), " %s", top + i < n ? lines[top + i] : "");
+            pf_ui_line(ROW_FIRST + i, C_FG, C_BG, line);
         }
         hint(n > LIST_ROWS ? " ;. scroll  Esc: back" : " Esc: back");
         pf_key_t k;
@@ -805,7 +840,7 @@ static bool confirm(const char *ttl, const char *q1, const char *q2)
 {
     title(ttl);
     clear_body();
-    pf_ui_line(ROW_FIRST, PF_YELLOW, C_BG, q1);
+    pf_ui_line(ROW_FIRST, C_WARN, C_BG, q1);
     pf_ui_line(ROW_FIRST + 1, C_FG, C_BG, q2 ? q2 : "");
     hint(" Enter: yes  Esc: no");
     pf_kbd_flush();
@@ -853,7 +888,7 @@ static bool text_input(const char *ttl, const char *prompt, char *buf, size_t ma
             if (off < i) {
                 snprintf(line, sizeof(line), " %.*s", w, shown + off);
             }
-            pf_ui_line(TI_ROW + r, PF_WHITE, PF_DKGRAY, line);
+            pf_ui_line(TI_ROW + r, PF_WHITE, C_FIELD, line);
         }
         char cnt[PF_UI_COLS + 1];
         snprintf(cnt, sizeof(cnt), "%u/%u chars%s", (unsigned)len, (unsigned)(max - 1),
@@ -904,20 +939,20 @@ static bool join_wait(const char *ssid, uint32_t id)
                 snprintf(l2, sizeof(l2), "ip   %s", st.ip);
                 snprintf(l3, sizeof(l3), "web http://%.18s.local", st.host);
                 const char *l[] = {l1, "", l2, l3, "", st.nvs_ok ? "saved on this device" : "NOT saved (NVS unavailable)"};
-                message(ttl, l, 6, PF_GREEN);
+                message(ttl, l, 6, C_OK);
                 return true;
             }
             snprintf(l1, sizeof(l1), "failed: %.22s", pf_net_reason_str(st.last_reason));
             const char *l[] = {l1, "", "check the password and that", "the network is 2.4 GHz"};
-            message(ttl, l, 4, PF_RED);
+            message(ttl, l, 4, C_ERR);
             return false;
         }
         char line[PF_UI_COLS + 1];
         snprintf(line, sizeof(line), "connecting %c", spin[t % 4]);
-        pf_ui_line(ROW_FIRST + 1, PF_YELLOW, C_BG, line);
+        pf_ui_line(ROW_FIRST + 1, C_WARN, C_BG, line);
         if (esp_timer_get_time() > deadline) {
             const char *l[] = {"no answer from the network", "", "it keeps trying in the", "background"};
-            message(ttl, l, 4, PF_RED);
+            message(ttl, l, 4, C_ERR);
             return false;
         }
         pf_key_t k;
@@ -948,7 +983,7 @@ static bool join_network(const char *ssid, bool open, bool use_saved)
         }
         if (pf_net_join(ssid, p, &id) != ESP_OK) {
             const char *l[] = {"cannot join", "", "password must be 8-63 chars"};
-            message(ttl, l, 3, PF_RED);
+            message(ttl, l, 3, C_ERR);
             return false;
         }
         if (join_wait(ssid, id)) {
@@ -995,11 +1030,11 @@ static bool scan_screen(void)
         title("Wi-Fi: scan");
         clear_body();
         hint(" scanning...");
-        pf_ui_line(ROW_FIRST + 1, PF_YELLOW, C_BG, "looking for networks...");
+        pf_ui_line(ROW_FIRST + 1, C_WARN, C_BG, "looking for networks...");
         int n = pf_net_scan(aps, MAX_APS);
         if (n < 0) {
             const char *l[] = {"scan failed", "", "try again in a moment"};
-            message("Wi-Fi: scan", l, 3, PF_RED);
+            message("Wi-Fi: scan", l, 3, C_ERR);
             return false;
         }
         for (int i = 0; i < n; i++) {
@@ -1044,7 +1079,7 @@ static void saved_screen(void)
         int n = pf_net_saved(ssids, PF_NET_MAX_SAVED);
         if (n == 0) {
             const char *l[] = {"no saved networks", "", "use Scan & join first"};
-            message("Wi-Fi: saved", l, 3, PF_YELLOW);
+            message("Wi-Fi: saved", l, 3, C_WARN);
             return;
         }
         pf_net_status_t st;
@@ -1108,7 +1143,7 @@ static void network_refresh(void)
     char line[PF_UI_COLS + 1];
     net_summary(line, sizeof(line), &st);
     bool good = (st.mode == PF_NET_MODE_WIFI && st.state == PF_NET_CONNECTED) || (st.ap_on && st.ap_clients > 0);
-    status(good ? PF_GREEN : C_DIM, line);
+    status(good ? C_OK : C_DIM, line);
 }
 
 static void fill_network(char l[][PF_UI_COLS + 1], int *n)
@@ -1222,7 +1257,7 @@ static void hotspot_screen(void)
     pf_net_get_status(&st);
     if (!st.ap_on) {
         const char *l[] = {"the hotspot is off", "", "Network -> Mode -> Hotspot"};
-        message("Hotspot", l, 3, PF_YELLOW);
+        message("Hotspot", l, 3, C_WARN);
         return;
     }
     title("Hotspot");
@@ -1238,7 +1273,7 @@ static void hotspot_screen(void)
     pf_ui_text(130, top + box + 2, 1, C_FG, C_BG, "2 open page");
     char line[PF_UI_COLS + 1];
     snprintf(line, sizeof(line), "%s / %s", st.ap_ssid, st.ap_pass);
-    pf_ui_line(ROW_HINT, PF_YELLOW, C_BG, line);
+    pf_ui_line(ROW_HINT, C_WARN, C_BG, line);
     pf_kbd_flush();
     pf_key_t k;
     while (!pf_kbd_get(&k, portMAX_DELAY)) {
@@ -1252,7 +1287,7 @@ static void wifi_addr_screen(void)
     pf_net_get_status(&st);
     if (st.state != PF_NET_CONNECTED) {
         const char *l[] = {"not on a Wi-Fi network", "", "Network -> Scan & join"};
-        message("Wi-Fi", l, 3, PF_YELLOW);
+        message("Wi-Fi", l, 3, C_WARN);
         return;
     }
     title("Wi-Fi");
@@ -1264,11 +1299,11 @@ static void wifi_addr_screen(void)
     snprintf(l1, sizeof(l1), "%.15s", st.ssid);
     snprintf(l2, sizeof(l2), "%.15s", st.ip);
     snprintf(l3, sizeof(l3), "or http://%.13s.local", st.host);
-    pf_ui_text(112, 22, 1, PF_GREEN, C_BG, "same network:");
+    pf_ui_text(112, 22, 1, C_OK, C_BG, "same network:");
     pf_ui_text(112, 38, 1, C_FG, C_BG, l1);
     pf_ui_text(112, 62, 1, C_FG, C_BG, "open http://");
-    pf_ui_text(112, 78, 1, PF_CYAN, C_BG, l2);
-    pf_ui_line(ROW_HINT, PF_CYAN, C_BG, l3);
+    pf_ui_text(112, 78, 1, C_INFO, C_BG, l2);
+    pf_ui_line(ROW_HINT, C_INFO, C_BG, l3);
     pf_kbd_flush();
     pf_key_t k;
     while (!pf_kbd_get(&k, portMAX_DELAY)) {
@@ -1283,7 +1318,7 @@ static void usb_screen(void)
     if (u.mode != PF_USB_NETWORK) {
         if (confirm("USB cable", "USB is in serial mode", "switch to network + reboot?")) {
             pf_usb_set_mode(PF_USB_NETWORK);
-            status(PF_YELLOW, "restarting...");
+            status(C_WARN, "restarting...");
             vTaskDelay(pdMS_TO_TICKS(300));
             esp_restart();
         }
@@ -1292,8 +1327,8 @@ static void usb_screen(void)
     if (!u.link_up) {
         title("USB cable");
         clear_body();
-        pf_ui_line(ROW_FIRST, PF_YELLOW, C_BG, "plug a USB-C cable into");
-        pf_ui_line(ROW_FIRST + 1, PF_YELLOW, C_BG, "your computer");
+        pf_ui_line(ROW_FIRST, C_WARN, C_BG, "plug a USB-C cable into");
+        pf_ui_line(ROW_FIRST + 1, C_WARN, C_BG, "your computer");
         pf_ui_line(ROW_FIRST + 3, C_FG, C_BG, "Mac, Linux, iPad, Android:");
         pf_ui_line(ROW_FIRST + 4, C_FG, C_BG, "no driver needed");
         hint(" waiting...  Esc: back");
@@ -1315,13 +1350,13 @@ static void usb_screen(void)
     char l3[PF_UI_COLS + 1];
     snprintf(l3, sizeof(l3), " http://%.18s.local", st.host);
     const char *l[] = {"connected", "", "open in a browser:", l3, " http://" PF_USB_IP};
-    message("USB cable", l, 5, PF_GREEN);
+    message("USB cable", l, 5, C_OK);
 }
 
 /* Wait (a few s) for the hotspot after switching to it. */
 static bool wait_hotspot(void)
 {
-    status(PF_YELLOW, "starting hotspot...");
+    status(C_WARN, "starting hotspot...");
     for (int i = 0; i < 40; i++) {
         pf_net_status_t st;
         pf_net_get_status(&st);
@@ -1403,34 +1438,57 @@ static void network_screen(void)
     }
 }
 
-/* ---------- WebUI: how to reach the IDE ---------- */
+/* ---------- WebIDE: how to reach the IDE ---------- */
 
 static void web_password_set(void)
 {
     static char pw[33], pw2[33];
     pw[0] = pw2[0] = '\0';
-    if (!text_input("WebUI: password", "new web IDE password", pw, sizeof(pw), true)) {
+    if (!text_input("WebIDE: password", "new web IDE password", pw, sizeof(pw), true)) {
         return;
     }
     if (strlen(pw) < 4) {
         const char *l[] = {"too short", "", "use at least 4 characters"};
-        message("WebUI: password", l, 3, PF_RED);
+        message("WebIDE: password", l, 3, C_ERR);
         return;
     }
-    if (!text_input("WebUI: password", "type it again", pw2, sizeof(pw2), true)) {
+    if (!text_input("WebIDE: password", "type it again", pw2, sizeof(pw2), true)) {
         return;
     }
     if (strcmp(pw, pw2) != 0) {
         const char *l[] = {"the two do not match", "", "nothing changed"};
-        message("WebUI: password", l, 3, PF_RED);
+        message("WebIDE: password", l, 3, C_ERR);
         return;
     }
     esp_err_t err = pf_auth_set_password(pw);
     const char *ok[] = {"password set", "", "the web IDE asks for it now;", "open sessions were signed out"};
     const char *bad[] = {"could not save", "", "(settings storage unavailable)"};
-    message("WebUI: password", err == ESP_OK ? ok : bad, err == ESP_OK ? 4 : 3, err == ESP_OK ? PF_GREEN : PF_RED);
+    message("WebIDE: password", err == ESP_OK ? ok : bad, err == ESP_OK ? 4 : 3, err == ESP_OK ? C_OK : C_ERR);
     memset(pw, 0, sizeof(pw));
     memset(pw2, 0, sizeof(pw2));
+}
+
+/* Rename <name>.local (the address of the WebIDE) */
+static void webide_address(void)
+{
+    pf_net_status_t st;
+    pf_net_get_status(&st);
+    static char name[32];
+    strlcpy(name, st.host, sizeof(name));
+    if (!text_input("WebIDE: address", "name before .local", name, sizeof(name), false)) {
+        return;
+    }
+    esp_err_t err = pf_net_set_host(name);
+    if (err == ESP_ERR_INVALID_ARG) {
+        const char *l[] = {"not a valid name", "", "use a-z, 0-9 and -", "(1-31 characters)"};
+        message("WebIDE: address", l, 4, C_ERR);
+        return;
+    }
+    char l2[PF_UI_COLS + 1];
+    pf_net_get_status(&st);
+    snprintf(l2, sizeof(l2), "http://%.18s.local", st.host);
+    const char *l[] = {"address changed", "", l2, "", "old browser tabs need the", "new address"};
+    message("WebIDE: address", l, 6, C_OK);
 }
 
 /* Set up one way to reach the IDE: 0 USB, 1 Wi-Fi, 2 hotspot. */
@@ -1463,7 +1521,7 @@ static int webui_choose(void)
 {
     static const char *const items[] = {"USB cable   computer", "Wi-Fi       same network", "Hotspot     Cardputer's own"};
     int sel = 0;
-    return list_menu("WebUI: connect by", items, 3, &sel, " Enter: set up  Esc: back", NULL);
+    return list_menu("WebIDE: connect by", items, 3, &sel, " Enter: set up  Esc: back", NULL);
 }
 
 static void webui_refresh(void)
@@ -1481,8 +1539,8 @@ static void webui_screen(void)
         pf_usb_get_status(&usb);
         bool locked = pf_auth_required();
         char lab[3][PF_UI_COLS + 1];
-        const char *items[7];
-        int act[7], n = 0, ways = 0;
+        const char *items[8];
+        int act[8], n = 0, ways = 0;
         if (usb.link_up) {
             snprintf(lab[0], sizeof(lab[0]), "USB     %.18s.local", st.host);
             items[n] = lab[0]; act[n++] = 0; ways++;
@@ -1504,7 +1562,10 @@ static void webui_screen(void)
             webui_setup(w);
             continue;
         }
+        char addr[PF_UI_COLS + 1];
+        snprintf(addr, sizeof(addr), "Address: %.14s.local", st.host);
         items[n] = "Connect another way";                                        act[n++] = 3;
+        items[n] = addr;                                                         act[n++] = 6;
         items[n] = locked ? "Web password: change" : "Web password: set";      act[n++] = 4;
         if (locked) {
             items[n] = "Web password: remove";                                 act[n++] = 5;
@@ -1512,7 +1573,7 @@ static void webui_screen(void)
         if (sel >= n) {
             sel = 0;
         }
-        int pick = list_menu("WebUI", items, n, &sel, " Enter: select  Esc: back", webui_refresh);
+        int pick = list_menu("WebIDE", items, n, &sel, " Enter: select  Esc: back", webui_refresh);
         if (pick < 0) {
             return;
         }
@@ -1528,8 +1589,9 @@ static void webui_screen(void)
             break;
         }
         case 4: web_password_set(); break;
+        case 6: webide_address(); break;
         default:
-            if (confirm("WebUI: password", "remove the web password?", "(anyone on the network can edit)")) {
+            if (confirm("WebIDE: password", "remove the web password?", "(anyone on the network can edit)")) {
                 pf_auth_set_password(NULL);
             }
             break;
@@ -1612,14 +1674,14 @@ static void updates_screen(void)
     pf_net_get_status(&net);
     if (net.state != PF_NET_CONNECTED) {
         const char *l[] = {"needs Wi-Fi with internet", "", "join a network in Wi-Fi first"};
-        message(ttl, l, 3, PF_YELLOW);
+        message(ttl, l, 3, C_WARN);
         return;
     }
     title(ttl);
     clear_body();
     hint(" Esc: back");
     if (pf_update_request(PF_UPD_CHECK) != ESP_OK) {
-        status(PF_YELLOW, " busy: try again in a moment");
+        status(C_WARN, " busy: try again in a moment");
     }
     if (!upd_wait(ttl)) {
         return;
@@ -1629,7 +1691,7 @@ static void updates_screen(void)
         pf_update_get_status(&u);
         if (!u.checked) {
             const char *l[] = {"update check failed", "", u.msg};
-            message(ttl, l, 3, PF_RED);
+            message(ttl, l, 3, C_ERR);
             return;
         }
         char l1[PF_UI_COLS + 1], l2[PF_UI_COLS + 1], l3[PF_UI_COLS + 1], o1[PF_UI_COLS + 1];
@@ -1642,9 +1704,9 @@ static void updates_screen(void)
         clear_body();
         int sel = 0;
         /* info rows above the menu: reuse list_menu with a 3-line header */
-        pf_ui_line(ROW_FIRST, u.fw_newer ? PF_GREEN : C_FG, C_BG, l1);
-        pf_ui_line(ROW_FIRST + 1, u.www_stale ? PF_GREEN : C_FG, C_BG, l2);
-        pf_ui_line(ROW_FIRST + 2, PF_RED, C_BG, l3);
+        pf_ui_line(ROW_FIRST, u.fw_newer ? C_OK : C_FG, C_BG, l1);
+        pf_ui_line(ROW_FIRST + 1, u.www_stale ? C_OK : C_FG, C_BG, l2);
+        pf_ui_line(ROW_FIRST + 2, C_ERR, C_BG, l3);
         hint(" Enter: select  Esc: back");
         int top = ROW_FIRST + 4;
         pf_kbd_flush();
@@ -1652,7 +1714,7 @@ static void updates_screen(void)
             for (int i = 0; i < 3; i++) {
                 char line[PF_UI_COLS + 1];
                 snprintf(line, sizeof(line), " %s", items[i]);
-                pf_ui_line(top + i, i == sel ? PF_BLACK : C_FG, i == sel ? C_SEL_BG : C_BG, line);
+                list_row(top + i, line, i == sel);
             }
             pf_key_t k;
             if (!pf_kbd_get(&k, pdMS_TO_TICKS(250))) {
@@ -1672,7 +1734,7 @@ static void updates_screen(void)
         int what = sel == 0 ? (u.fw_newer ? PF_UPD_WWW | PF_UPD_FW : PF_UPD_WWW) : sel == 1 ? PF_UPD_WWW : PF_UPD_CHECK;
         if (sel == 0 && !u.fw_newer && !u.www_stale) {
             const char *l[] = {"already up to date", "", l1, l2};
-            message(ttl, l, 4, PF_GREEN);
+            message(ttl, l, 4, C_OK);
             return;
         }
         title(ttl);
@@ -1683,12 +1745,12 @@ static void updates_screen(void)
         }
         pf_update_get_status(&u);
         if (u.reboot_pending) {
-            status(PF_GREEN, " restarting...");
+            status(C_OK, " restarting...");
             vTaskDelay(pdMS_TO_TICKS(5000));
         }
         if (what != PF_UPD_CHECK) {
             const char *l[] = {u.state == PF_UPD_ERROR ? "update failed" : "done", "", u.msg};
-            message(ttl, l, 3, u.state == PF_UPD_ERROR ? PF_RED : PF_GREEN);
+            message(ttl, l, 3, u.state == PF_UPD_ERROR ? C_ERR : C_OK);
         }
     }
 }
@@ -1761,7 +1823,7 @@ static void display_screen(void)
             title("Display & power");
             clear_body();
             for (int i = 0; i < 3; i++) {
-                pf_ui_line(ROW_FIRST + i, i ? C_FG : PF_YELLOW, C_BG, m[i]);
+                pf_ui_line(ROW_FIRST + i, i ? C_FG : C_WARN, C_BG, m[i]);
             }
             pf_power_sleep_now();
             vTaskDelay(portMAX_DELAY);
@@ -1804,9 +1866,9 @@ static void settings_screen(void)
                                m == PF_USB_NETWORK ? "cable = wired network," : "cable = serial port",
                                m == PF_USB_NETWORK ? "Cardputer at " PF_USB_IP : "(esptool, serial log)",
                                "", "takes effect after a reboot"};
-            message("Settings", l, 6, PF_CYAN);
+            message("Settings", l, 6, C_INFO);
         } else if (pick == 3) {
-            status(PF_YELLOW, "restarting, USB serial once...");
+            status(C_WARN, "restarting, USB serial once...");
             pf_usb_reboot_serial_once();
         } else if (pick == 4) {
             updates_screen();
@@ -1814,12 +1876,12 @@ static void settings_screen(void)
             char path[64];
             if (pf_app_find("selftest", path, sizeof(path)) == PF_APP_NONE) {
                 const char *l[] = {"selftest app not found", "", "expected CardputerIDE/apps/selftest.wasm"};
-                message("Settings", l, 3, PF_YELLOW);
+                message("Settings", l, 3, C_WARN);
             } else {
                 run_app("selftest");
             }
         } else {
-            status(PF_YELLOW, "restarting...");
+            status(C_WARN, "restarting...");
             vTaskDelay(pdMS_TO_TICKS(300));
             esp_restart();
         }
@@ -1835,7 +1897,7 @@ typedef struct {
 } home_item_t;
 
 static const home_item_t HOME[] = {
-    {icon_apps, "Apps"}, {icon_webui, "WebUI"}, {icon_wifi, "Network"},
+    {icon_apps, "Apps"}, {icon_webui, "WebIDE"}, {icon_wifi, "Network"},
     {icon_settings, "Settings"}, {icon_about, "About"},
 };
 #define HOME_N    5
@@ -2083,7 +2145,7 @@ void ui_run(const ui_ctx_t *ctx)
         snprintf(l1, sizeof(l1), "%.30s", pf_reset_reason_str(ctx->crash.reason));
         snprintf(l2, sizeof(l2), "at %.27s", ctx->crash.where[0] ? ctx->crash.where : "?");
         const char *l[] = {"last run crashed:", l1, l2, "", "details: About, serial log"};
-        message("CardputerIDE", l, 5, PF_RED);
+        message("CardputerIDE", l, 5, C_ERR);
     }
 
     int sel = 0;

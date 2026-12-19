@@ -12,5 +12,5 @@ typedef struct {
     pf_crumb_report_t crash;
 } ui_ctx_t;
 
-/** Run the on-device menu (Home / Apps / WebUI / Wi-Fi / Settings / About). Never returns. */
+/** Run the on-device menu (Home / Apps / WebIDE / Wi-Fi / Settings / About). Never returns. */
 void ui_run(const ui_ctx_t *ctx);

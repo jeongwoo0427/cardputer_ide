@@ -604,6 +604,36 @@ static void hotspot(bool on)
     ESP_LOGI(TAG, "hotspot %s: %s", on ? "on" : "off", s_st.ap_ssid);
 }
 
+esp_err_t pf_net_set_host(const char *name)
+{
+    size_t n = name ? strlen(name) : 0;
+    if (n < 1 || n > 31 || name[0] == '-' || name[n - 1] == '-') {
+        return ESP_ERR_INVALID_ARG;
+    }
+    char h[32];
+    for (size_t i = 0; i <= n; i++) {
+        char c = name[i];
+        if (c >= 'A' && c <= 'Z') {
+            c = (char)(c - 'A' + 'a');
+        }
+        if (i < n && !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) {
+            return ESP_ERR_INVALID_ARG;
+        }
+        h[i] = c;
+    }
+    LOCK();
+    strlcpy(s_st.host, h, sizeof(s_st.host));
+    UNLOCK();
+    if (s_sta) {
+        esp_netif_set_hostname(s_sta, h);
+    }
+    if (s_services) {
+        mdns_hostname_set(h);
+    }
+    ESP_LOGI(TAG, "name: http://%s.local", h);
+    return nvs_put_str("host", h);
+}
+
 const char *pf_net_mode_name(pf_net_mode_t m)
 {
     return m == PF_NET_MODE_OFF ? "off" : m == PF_NET_MODE_HOTSPOT ? "hotspot" : "wifi";

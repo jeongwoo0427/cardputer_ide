@@ -72,11 +72,28 @@ static void before_sleep(void)
     pf_ui_display_off();
 }
 
-static void splash(const char *line)
+#define SPLASH_BG  PF_RGB(16, 18, 26)     /* same as the home screen */
+#define SPLASH_MS  2000
+
+/* Logo (the web IDE's icon: a little orange Cardputer with </> on it) + name + version */
+static void splash(void)
 {
-    pf_ui_clear(PF_BLACK);
-    pf_ui_text(24, 46, 2, PF_ORANGE, PF_BLACK, "CardputerIDE");
-    pf_ui_line(10, PF_GRAY, PF_BLACK, line);
+    pf_ui_clear(SPLASH_BG);
+    const int w = 60, h = 44, x = (PF_UI_W - w) / 2, y = 14;
+    const uint16_t body = PF_RGB(232, 117, 24), scr = PF_RGB(20, 22, 29), keyc = PF_RGB(110, 56, 18);
+    pf_ui_fill(x + 3, y, w - 6, h, body);             /* rounded-ish body */
+    pf_ui_fill(x, y + 3, w, h - 6, body);
+    pf_ui_fill(x + 1, y + 1, w - 2, h - 2, body);
+    pf_ui_fill(x + 6, y + 6, w - 12, 20, scr);         /* screen */
+    pf_ui_text_aa(x + (w - 3 * 8) / 2, y + 10, &pf_font_s, PF_RGB(255, 180, 107), scr, "</>");
+    for (int i = 0; i < 5; i++) {                      /* keys */
+        pf_ui_fill(x + 8 + i * 9, y + 30, 6, 3, keyc);
+    }
+    pf_ui_fill(x + 12, y + 36, w - 24, 3, keyc);
+    pf_ui_text_center(66, &pf_font_l, PF_WHITE, SPLASH_BG, "CardputerIDE");
+    char v[32];
+    snprintf(v, sizeof(v), "v%s", esp_app_get_description()->version);
+    pf_ui_text_center(90, &pf_font_s, PF_RGB(110, 116, 132), SPLASH_BG, v);
 }
 
 static bool check_i2c(void)
@@ -113,7 +130,8 @@ void app_main(void)
     if (pf_ui_init() != ESP_OK) {
         ESP_LOGE(TAG, "LCD init failed");
     }
-    splash("        starting...");
+    splash();
+    const int64_t splash_t0 = esp_timer_get_time();
 
     ctx.i2c_ok = check_i2c();
     ctx.kbd_ok = pf_board_i2c_bus() && pf_kbd_init(pf_board_i2c_bus()) == ESP_OK;
@@ -154,6 +172,11 @@ void app_main(void)
         esp_timer_start_once(s_valid, 20 * 1000000LL);
     }
 
+    /* keep the logo up for about 2 s in total */
+    int64_t left = SPLASH_MS * 1000LL - (esp_timer_get_time() - splash_t0);
+    if (left > 0) {
+        vTaskDelay(pdMS_TO_TICKS(left / 1000));
+    }
     ESP_LOGI(TAG, "boot done, entering menu");
     ui_run(&ctx);
 }

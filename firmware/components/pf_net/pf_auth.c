@@ -1,5 +1,5 @@
 /*
- * Web password (P7+). Optional: until one is set on the device (WebUI menu),
+ * Web password (P7+). Optional: until one is set on the device (WebIDE menu),
  * the web API is open, as before.
  *
  * NVS "cide"/webpass = "<salt hex>:<sha256(salt + password) hex>"
