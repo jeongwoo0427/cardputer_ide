@@ -39,7 +39,7 @@ static const char *TAG = "pf_http";
 
 #define UPLOAD_MAX   (512 * 1024)
 #define CHUNK        4096
-#define LOG_CHUNK    8192
+#define LOG_CHUNK    4096   /* small: while an app runs only ~40 KB is free */
 
 /* ---- helpers ---- */
 

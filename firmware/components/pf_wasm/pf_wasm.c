@@ -647,7 +647,7 @@ void pf_wasm_run(const char *path, int argc, char *argv[], pf_run_result_t *res)
         goto out;
     }
     pf_crumb_set("wasm:exec_env");
-    exec = wasm_runtime_create_exec_env(inst, APP_STACK_SIZE);
+    exec = wasm_runtime_get_exec_env_singleton(inst);   /* the one instantiate sized; a second would cost 8 KB */
     wasm_function_inst_t start = wasm_runtime_lookup_function(inst, "_start");
     if (!exec || !start) {
         set_error(res, -EINVAL, start ? "no memory for exec env" : "no _start export");
@@ -691,9 +691,7 @@ void pf_wasm_run(const char *path, int argc, char *argv[], pf_run_result_t *res)
 out:
     pf_crumb_set("wasm:unload");
     heap_caps_free(reserve);   /* load failed before instantiate */
-    if (exec) {
-        wasm_runtime_destroy_exec_env(exec);
-    }
+    /* the singleton exec env goes with the instance */
     if (inst) {
         wasm_runtime_deinstantiate(inst);
     }
