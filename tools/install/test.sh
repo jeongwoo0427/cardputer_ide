@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# CPX 0.8 확인: 파이썬 실행/모듈 import/오류 줄/중단 + SD 전체 파일 API. 결과를 Claude에게 붙여 주세요.
+HOST="${CPX_HOST:-cardputer.local}"; H="http://$HOST"
+A=(); [[ -n "${CPX_PASS:-}" ]] && A=(-H "X-CPX-Token: $CPX_PASS")
+c() { curl -s -m 10 ${A[@]+"${A[@]}"} "$@"; }
+run() { E=$(c $H/info | python3 -c "import json,sys;print(json.load(sys.stdin)['log_end'])")
+  c -X POST $H/run/$1 >/dev/null; for i in $(seq 1 ${2:-20}); do sleep 0.5; c $H/info | grep -q '"state":"idle"' && break; done
+  c "$H/log?since=$E"; }
+c $H/info; echo; echo "== auth"; c $H/auth; echo
+echo "== SD root"; c $H/fs | head -c 400; echo
+printf '#@cpx-bundle 1\n#@cpx-module util.py\nimport time\ndef hi(n):\n    return "hi %%d from util" %% n\ndef bad():\n    return nope\n#@cpx-module main.py\nimport util, gpio, time\nprint(util.hi(7))\ngpio.config(38, gpio.MODE_OUTPUT)\nfor i in range(6):\n    gpio.set_level(38, i %% 2)\n    time.sleep_ms(150)\ngpio.set_level(38, 1)\nprint("done", time.ticks_ms())\nutil.bad()\n' | c -T - "$H/apps/pybundle?type=py" >/dev/null
+echo "== run pybundle (util.py line 7 NameError expected at end)"; run pybundle
+printf 'n = 0\nwhile True:\n    n += 1\n' | c -T - "$H/apps/pyloop?type=py" >/dev/null
+echo "== run pyloop, stop after 2 s"; E=$(c $H/info | python3 -c "import json,sys;print(json.load(sys.stdin)['log_end'])")
+c -X POST $H/run/pyloop >/dev/null; sleep 2; c -X POST $H/stop >/dev/null; sleep 2; c "$H/log?since=$E"
+echo "== fs: mkdir / put 한글 / rename / delete"
+c -X PUT "$H/fs/cpx/t%20est?mkdir=1" -o /dev/null -w "%{http_code} "
+printf '안녕' | c -T - "$H/fs/cpx/t%20est/%ED%95%9C%EA%B8%80.txt" -o /dev/null -w "%{http_code} "
+c -X POST "$H/fs/cpx/t%20est/%ED%95%9C%EA%B8%80.txt?to=cpx/t%20est/b.txt" -o /dev/null -w "%{http_code} "
+c "$H/fs/cpx/t%20est/b.txt"; echo
+c -X DELETE "$H/fs/cpx/t%20est?recursive=1" -o /dev/null -w "%{http_code}\n"
+for a in pybundle pyloop; do c -X DELETE "$H/fs/cpx/apps/$a.py" >/dev/null; done
+c $H/info; echo
