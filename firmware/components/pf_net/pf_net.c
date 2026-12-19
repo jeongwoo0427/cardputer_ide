@@ -57,6 +57,7 @@ static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 static EventGroupHandle_t s_ev;
 static SemaphoreHandle_t s_radio;     /* scan and connect attempts exclude each other */
 static esp_netif_t *s_sta, *s_ap;
+static esp_netif_t *s_extra_nif;   /* USB network: mDNS is driven by hand there */
 static bool s_started, s_services;
 static bool s_ap_by_auto;             /* hotspot was started by the fallback, not the user */
 
@@ -469,12 +470,14 @@ void pf_net_add_interface(esp_netif_t *nif)
         ESP_LOGE(TAG, "mDNS on extra interface: %s", esp_err_to_name(err));
         return;
     }
+    s_extra_nif = nif;
     pf_net_interface_up(nif);
 }
 
 void pf_net_interface_up(esp_netif_t *nif)
 {
     mdns_netif_action(nif, MDNS_EVENT_ENABLE_IP4 | MDNS_EVENT_ANNOUNCE_IP4);
+    esp_netif_create_ip6_linklocal(nif);     /* mDNS answers AAAA once it is valid (IP_EVENT_GOT_IP6) */
 }
 
 /* ---------- hotspot ---------- */
@@ -582,7 +585,16 @@ esp_err_t pf_net_set_ap_auto(bool on)
 
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
-    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
+        /* An IPv6 link-local address lets mDNS answer AAAA queries too; without it
+         * macOS/iOS wait 5 s for that answer before using the IPv4 one. */
+        esp_netif_create_ip6_linklocal(s_sta);
+    } else if (base == IP_EVENT && id == IP_EVENT_GOT_IP6) {
+        ip_event_got_ip6_t *e = data;
+        if (s_extra_nif && e->esp_netif == s_extra_nif) {
+            mdns_netif_action(s_extra_nif, MDNS_EVENT_ENABLE_IP6 | MDNS_EVENT_ANNOUNCE_IP6);
+        }
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         wifi_event_sta_disconnected_t *d = data;
         LOCK();
         s_st.last_reason = d->reason;
@@ -982,6 +994,7 @@ esp_err_t pf_net_start(void)
     ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
     ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL));
+    ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_GOT_IP6, on_event, NULL));
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_start());
     /* Modem power save adds latency to every HTTP request; dev tool, so off. */
