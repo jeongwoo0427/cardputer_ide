@@ -8,26 +8,104 @@
 <link rel="icon" href="data:,">
 </head>
 <body>
-<header>
-  <b class="logo">CPX</b>
-  <select id="app" title="App"></select><span id="lang" class="lang"></span><span id="dirty"></span>
-  <button id="save" title="Save (Ctrl/Cmd+S, Vim :w)">Save</button>
-  <button id="build" title="Build (Ctrl/Cmd+B)">Build</button>
-  <button id="run" class="primary" title="Save, build, upload and run (Ctrl/Cmd+Enter)">▶ Run</button>
-  <button id="stop" disabled title="Stop the running app">■ Stop</button>
-  <button id="reboot" hidden class="danger">Reboot</button>
+<div id="titlebar">
+  <span class="brand">CPX</span>
+  <div id="runbar">
+    <select id="appsel" title="App to build and run"></select>
+    <button id="build" class="tb" title="Build (⌘B)"><svg viewBox="0 0 16 16"><path d="M3 2h7l3 3v9H3z M10 2v3h3" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M5.5 9.5l1.5 1.5 3-3.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></button>
+    <button id="run" class="tb run" title="Run (⌘Enter)"><svg viewBox="0 0 16 16"><path d="M4 2.5v11l9-5.5z" fill="currentColor"/></svg></button>
+    <button id="stop" class="tb stop" title="Stop" disabled><svg viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9" fill="currentColor"/></svg></button>
+  </div>
+  <button id="cmdcenter" title="Command palette (⌘⇧P)">⌕ Search files and commands</button>
   <span class="grow"></span>
-  <label class="vim"><input type="checkbox" id="vim"> Vim</label>
-  <a href="/wifi" target="_blank">Wi-Fi</a>
-  <span id="device">●</span>
-</header>
-<main>
-  <div id="editor"></div>
-  <section id="bottom">
-    <div class="bar"><span id="status"></span><span class="grow"></span><button id="clear" class="small">Clear</button></div>
-    <pre id="console"></pre>
+  <span id="titleinfo"></span>
+</div>
+
+<div id="main">
+  <nav id="activity">
+    <button data-view="explorer" class="active" title="Explorer (⌘⇧E)"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z M14 3v5h5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+    <button data-view="apps" title="Apps (⌘⇧D)"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M14.5 13.5v6l5-3z" fill="currentColor"/></svg></button>
+    <button data-view="device" title="Device"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" stroke="currentColor" stroke-width="1.5"/></svg></button>
+    <span class="grow"></span>
+    <button id="settingsbtn" title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" stroke="currentColor" stroke-width="1.5"/></svg></button>
+  </nav>
+
+  <aside id="sidebar">
+    <section id="view-explorer" class="view">
+      <div class="viewhead"><span>EXPLORER</span><span class="grow"></span>
+        <button class="ib" id="newfile" title="New File…">+📄</button>
+        <button class="ib" id="newfolder" title="New Folder…">+📁</button>
+        <button class="ib" id="uploadbtn" title="Upload files…">⤒</button>
+        <button class="ib" id="refresh" title="Refresh">⟳</button>
+        <button class="ib" id="collapse" title="Collapse All">⊟</button>
+      </div>
+      <div class="sectionhead">SD CARD <span id="sdinfo"></span></div>
+      <div id="tree" tabindex="0"></div>
+      <input type="file" id="filepick" multiple hidden>
+    </section>
+    <section id="view-apps" class="view" hidden>
+      <div class="viewhead"><span>APPS</span><span class="grow"></span><button class="ib" id="newapp2" title="New App…">＋</button></div>
+      <div class="sectionhead">SOURCES <span class="dim">cpx/src</span></div>
+      <div id="applist"></div>
+      <div class="sectionhead">BUILT <span class="dim">cpx/apps</span></div>
+      <div id="builtlist"></div>
+    </section>
+    <section id="view-device" class="view" hidden>
+      <div class="viewhead"><span>DEVICE</span></div>
+      <div id="devinfo"></div>
+    </section>
+  </aside>
+  <div id="sash"></div>
+
+  <section id="center">
+    <div id="tabs"></div>
+    <div id="editorwrap">
+      <div id="editor"></div>
+      <div id="welcome">
+        <h1>CPX</h1>
+        <p>Code on the Cardputer. Sources live in <code>cpx/src/&lt;app&gt;</code>, builds go to <code>cpx/apps</code>.</p>
+        <ul>
+          <li><a data-cmd="newApp">New App…</a></li>
+          <li><a data-cmd="palette">Show All Commands</a> <kbd>⌘⇧P</kbd></li>
+          <li><a data-cmd="quickOpen">Go to File…</a> <kbd>⌘P</kbd></li>
+        </ul>
+      </div>
+      <div id="viewer" hidden></div>
+    </div>
+    <div id="psash"></div>
+    <section id="panel">
+      <div id="ptabs">
+        <button data-p="output" class="active">OUTPUT</button>
+        <button data-p="problems">PROBLEMS <span id="pcount" class="badge" hidden>0</span></button>
+        <button data-p="devlog">DEVICE LOG</button>
+        <span class="grow"></span>
+        <button class="ib" id="clear" title="Clear">⌫</button>
+        <button class="ib" id="hidepanel" title="Close Panel (⌘J)">✕</button>
+      </div>
+      <pre id="p-output" class="pbody"></pre>
+      <div id="p-problems" class="pbody" hidden></div>
+      <pre id="p-devlog" class="pbody" hidden></pre>
+    </section>
   </section>
-</main>
+</div>
+
+<footer id="statusbar">
+  <span id="sb-device" class="sbi">● connecting…</span>
+  <span id="sb-app" class="sbi"></span>
+  <span id="sb-problems" class="sbi">⊗ 0 ⚠ 0</span>
+  <span id="sb-run" class="sbi"></span>
+  <span class="grow"></span>
+  <span id="sb-pos" class="sbi"></span>
+  <span id="sb-lang" class="sbi"></span>
+  <span id="sb-vim" class="sbi" title="Toggle Vim mode"></span>
+</footer>
+
+<div id="palette" hidden><input id="pal-input" autocomplete="off" spellcheck="false"><div id="pal-list"></div></div>
+<div id="ctxmenu" hidden></div>
+<div id="modal" hidden><div class="box"><div id="m-title"></div><div id="m-body"></div><div class="mbtns"><button id="m-cancel">Cancel</button><button id="m-ok" class="primary">OK</button></div></div></div>
+<div id="login" hidden><form class="box" id="loginform"><div class="brand big">CPX</div><p>Enter the web password set on the Cardputer (WebUI menu).</p>
+  <input type="password" id="loginpw" placeholder="Password" autocomplete="current-password"><div id="loginerr"></div><button class="primary">Sign in</button></form></div>
+<div id="dropmask" hidden>Drop files to upload to <b id="droptarget"></b></div>
 <script src="app.js"></script>
 </body>
 </html>

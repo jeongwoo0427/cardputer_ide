@@ -21,7 +21,7 @@ self.onmessage = async (e) => {
     if (type === 'init') {
       self.postMessage({ id, ok: true, loadMs });
     } else if (type === 'compile') {
-      const r = await compiler.compile(e.data.app, e.data.source);
+      const r = await compiler.compile(e.data.app, e.data.sources);
       self.postMessage({ id, ...r }, r.wasm ? [r.wasm.buffer] : []);
     }
   } catch (err) {

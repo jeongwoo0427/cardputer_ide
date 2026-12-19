@@ -4,8 +4,10 @@
 #include "esp_err.h"
 #include "esp_http_server.h"
 
-/* API token ("" = no auth). From NVS "cpx"/token (or the imported wifi.txt). */
-extern char g_pf_net_token[65];
+/* Web password (pf_auth.c) */
+void pf_auth_init(const char *legacy_token);
+bool pf_auth_request_ok(httpd_req_t *req);
+void pf_auth_register(httpd_handle_t srv);
 
 esp_err_t pf_http_start(void);
 
@@ -13,7 +15,7 @@ esp_err_t pf_http_start(void);
  * Started with the hotspot; idempotent. */
 void pf_dns_start(void);
 
-/* API token check: X-CPX-Token header or ?token= query. Sends 401 itself. */
+/* Web password check (session cookie or X-CPX-Token). Sends 401 itself. */
 bool pf_http_authorized(httpd_req_t *req);
 
 /* Setup page, /wifi endpoints and the captive-portal redirect. */

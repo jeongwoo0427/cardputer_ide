@@ -1,12 +1,14 @@
 /*
  * Generic file access for the web side (P6+). The web IDE and its future
  * features live on the SD card and use only this API, so they can grow
- * without new firmware. Root: SD card cpx/.
+ * without new firmware. Root: the whole SD card (the IDE asks before it
+ * deletes anything outside cpx/).
  *
  *   GET    /fs/<path>             file content, or a folder listing (JSON):
  *                                 [{"name":..,"dir":true|false,"size":N}]
- *   GET    /fs                    listing of cpx/ itself
+ *   GET    /fs                    listing of the SD card root
  *   PUT    /fs/<path>             write a file (folders are created)
+ *   PUT    /fs/<path>?mkdir=1     create a folder
  *   DELETE /fs/<path>             delete a file, or an empty folder
  *                                 (?recursive=1 for a whole folder)
  *   POST   /fs/<path>?to=<path>   rename / move
@@ -14,7 +16,8 @@
  *   GET    /<path>                static file from cpx/www (index.html for
  *                                 "/"); <path>.gz is sent gzip-encoded
  *
- * Paths: segments of [A-Za-z0-9._-], not starting with '.', at most 6 deep.
+ * /fs paths are URL-encoded; any name FAT allows (spaces, UTF-8) except
+ * "." / ".." segments. Static IDE files keep the strict rule below.
  */
 #include <dirent.h>
 #include <errno.h>
@@ -32,12 +35,13 @@
 
 static const char *TAG = "pf_files";
 
-#define FS_ROOT   "/sdcard/cpx"
+#define FS_ROOT   "/sdcard"
 #define WWW_DIR   "/sdcard/cpx/www"
 #define CHUNK     4096
 #define FILE_MAX  (2 * 1024 * 1024)
-#define FS_DEPTH  6
-#define PATH_MAX_ 160
+#define FS_DEPTH  12
+#define REL_MAX   200
+#define PATH_MAX_ 220
 
 static esp_err_t send_err(httpd_req_t *req, const char *status, const char *msg)
 {
@@ -69,6 +73,74 @@ static bool rel_path_ok(const char *p, int max_depth)
             return false;
         }
     }
+}
+
+/* %XX and '+' decoding, in place. false on a bad escape or a NUL byte. */
+static bool url_decode(char *s)
+{
+    char *o = s;
+    for (; *s; s++) {
+        if (*s == '%') {
+            int hi, lo;
+            if (sscanf(s + 1, "%1x%1x", &hi, &lo) != 2) {
+                return false;
+            }
+            char c = (char)(hi * 16 + lo);
+            if (c == '\0') {
+                return false;
+            }
+            *o++ = c;
+            s += 2;
+        } else {
+            *o++ = *s == '+' ? ' ' : *s;
+        }
+    }
+    *o = '\0';
+    return true;
+}
+
+/* A decoded /fs path: segments FAT accepts, no "." / ".." */
+static bool fs_rel_ok(const char *p)
+{
+    size_t n = strlen(p);
+    if (n == 0 || n > REL_MAX) {
+        return false;
+    }
+    int depth = 0;
+    const char *seg = p;
+    for (const char *c = p;; c++) {
+        if (*c == '/' || *c == '\0') {
+            size_t len = c - seg;
+            if (len == 0 || (len == 1 && seg[0] == '.') || (len == 2 && seg[0] == '.' && seg[1] == '.') ||
+                ++depth > FS_DEPTH) {
+                return false;
+            }
+            if (*c == '\0') {
+                return true;
+            }
+            seg = c + 1;
+        } else if ((unsigned char)*c < 0x20 || strchr("\\:*?\"<>|", *c)) {
+            return false;
+        }
+    }
+}
+
+/* Append s as a JSON string body (no quotes) to out. */
+static void json_esc(char *out, size_t max, const char *s)
+{
+    size_t n = strlen(out);
+    for (; *s && n + 7 < max; s++) {
+        unsigned char c = (unsigned char)*s;
+        if (c == '"' || c == '\\') {
+            out[n++] = '\\';
+            out[n++] = c;
+        } else if (c < 0x20) {
+            n += snprintf(out + n, max - n, "\\u%04x", c);
+        } else {
+            out[n++] = c;
+        }
+    }
+    out[n] = '\0';
 }
 
 /* uri after prefix, without the query string */
@@ -259,17 +331,17 @@ static esp_err_t h_static(httpd_req_t *req)
 /* "/fs/<rel>" -> absolute path; rel "" = the root. */
 static bool fs_path(httpd_req_t *req, char *out, size_t max, char *rel_out, size_t rel_max)
 {
-    char rel[100];
+    char rel[REL_MAX * 3 + 1];
     if (strcmp(req->uri, "/fs") == 0 || strncmp(req->uri, "/fs?", 4) == 0) {
         rel[0] = '\0';
-    } else if (!uri_rest(req->uri, "/fs/", rel, sizeof(rel))) {
+    } else if (!uri_rest(req->uri, "/fs/", rel, sizeof(rel)) || !url_decode(rel)) {
         return false;
     }
     size_t n = strlen(rel);
     if (n && rel[n - 1] == '/') {
         rel[--n] = '\0';
     }
-    if (n && !rel_path_ok(rel, FS_DEPTH)) {
+    if (n && !fs_rel_ok(rel)) {
         return false;
     }
     snprintf(out, max, n ? FS_ROOT "/%s" : FS_ROOT, rel);
@@ -281,9 +353,9 @@ static bool fs_path(httpd_req_t *req, char *out, size_t max, char *rel_out, size
 
 static bool query_flag(httpd_req_t *req, const char *key, char *val, size_t max)
 {
-    char q[128];
+    char q[REL_MAX * 3 + 16];
     return httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK &&
-           httpd_query_key_value(q, key, val, max) == ESP_OK;
+           httpd_query_key_value(q, key, val, max) == ESP_OK && url_decode(val);
 }
 
 static esp_err_t send_listing(httpd_req_t *req, const char *dir)
@@ -298,16 +370,18 @@ static esp_err_t send_listing(httpd_req_t *req, const char *dir)
     bool first = true;
     struct dirent *e;
     while ((e = readdir(d)) != NULL) {
-        if (e->d_name[0] == '.' || strlen(e->d_name) > 64) {
+        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) {
             continue;
         }
-        char full[PATH_MAX_ + 70], item[128];
+        char full[PATH_MAX_ + 260], item[600];
         snprintf(full, sizeof(full), "%s/%s", dir, e->d_name);
         struct stat st;
         bool is_dir = e->d_type == DT_DIR;
         long size = (!is_dir && stat(full, &st) == 0) ? (long)st.st_size : 0;
-        snprintf(item, sizeof(item), "%s{\"name\":\"%s\",\"dir\":%s,\"size\":%ld}", first ? "" : ",",
-                 e->d_name, is_dir ? "true" : "false", size);
+        snprintf(item, sizeof(item), "%s{\"name\":\"", first ? "" : ",");
+        json_esc(item, sizeof(item), e->d_name);
+        snprintf(item + strlen(item), sizeof(item) - strlen(item), "\",\"dir\":%s,\"size\":%ld}",
+                 is_dir ? "true" : "false", size);
         httpd_resp_sendstr_chunk(req, item);
         first = false;
     }
@@ -345,9 +419,16 @@ static esp_err_t h_fs_put(httpd_req_t *req)
     if (!pf_http_authorized(req)) {
         return ESP_OK;
     }
-    char path[PATH_MAX_], rel[100];
+    char path[PATH_MAX_], rel[REL_MAX + 1], mk[4] = "";
     if (!fs_path(req, path, sizeof(path), rel, sizeof(rel)) || !rel[0]) {
         return send_err(req, "400 Bad Request", "bad path\n");
+    }
+    if (query_flag(req, "mkdir", mk, sizeof(mk)) && mk[0] == '1') {   /* PUT /fs/<dir>?mkdir=1 */
+        char tmp[PATH_MAX_ + 2];
+        snprintf(tmp, sizeof(tmp), "%s/x", path);
+        mkdirs_for(tmp);
+        httpd_resp_set_type(req, "application/json");
+        return httpd_resp_sendstr(req, "{\"ok\":true}\n");
     }
     return receive_file(req, path, FILE_MAX);
 }
@@ -383,7 +464,7 @@ static esp_err_t h_fs_delete(httpd_req_t *req)
     if (!pf_http_authorized(req)) {
         return ESP_OK;
     }
-    char path[PATH_MAX_], rel[100], rec[4] = "";
+    char path[PATH_MAX_], rel[REL_MAX + 1], rec[4] = "";
     if (!fs_path(req, path, sizeof(path), rel, sizeof(rel)) || !rel[0]) {
         return send_err(req, "400 Bad Request", "bad path (the root cannot be deleted)\n");
     }
@@ -411,9 +492,9 @@ static esp_err_t h_fs_post(httpd_req_t *req)
     if (!pf_http_authorized(req)) {
         return ESP_OK;
     }
-    char path[PATH_MAX_], rel[100], to[100], dst[PATH_MAX_];
+    char path[PATH_MAX_], rel[REL_MAX + 1], to[REL_MAX * 3 + 1], dst[PATH_MAX_];
     if (!fs_path(req, path, sizeof(path), rel, sizeof(rel)) || !rel[0] ||
-        !query_flag(req, "to", to, sizeof(to)) || !rel_path_ok(to, FS_DEPTH)) {
+        !query_flag(req, "to", to, sizeof(to)) || !fs_rel_ok(to)) {
         return send_err(req, "400 Bad Request", "use POST /fs/<path>?to=<new path>\n");
     }
     snprintf(dst, sizeof(dst), FS_ROOT "/%s", to);

@@ -52,14 +52,12 @@ export function wasmImports(bytes) {
 }
 
 // "file(line): warning: msg" / "file(line): msg" (+ caret lines) -> diagnostics
-export function parseDiagnostics(text, file) {
+//   file is the path given to the compiler; map(path) turns it into ours
+export function parseDiagnostics(text, map) {
   const diags = [];
-  const lines = text.split('\n');
-  for (let k = 0; k < lines.length; k++) {
-    const m = /^(.+?)\((\d+)\): (warning: )?(.*)$/.exec(lines[k]);
-    if (m && m[1].endsWith(file)) {
-      diags.push({ line: +m[2], severity: m[3] ? 'warning' : 'error', message: m[4] });
-    }
+  for (const l of text.split('\n')) {
+    const m = /^(.+?)\((\d+)\): (warning: )?(.*)$/.exec(l);
+    if (m) diags.push({ file: map(m[1]), line: +m[2], severity: m[3] ? 'warning' : 'error', message: m[4] });
   }
   return diags;
 }
@@ -72,39 +70,54 @@ export class Compiler {
   async ready() {
     if (!this.module) this.module = await WebAssembly.compile(this.files.get('/usr/bin/cc.wasm'));
   }
-  // -> { ok, wasm, diagnostics, log, ms }
-  async compile(app, source) {
+  // sources: { 'main.c': text, 'util.c': text, 'util.h': text, ... }
+  // -> { ok, wasm, diagnostics: [{file, line, severity, message}], log, ms }
+  async compile(app, sources) {
     await this.ready();
     const t0 = performance.now();
     const fs = new MemFS();
     for (const [p, d] of this.files) if (p !== '/usr/bin/cc.wasm') fs.files.set(p, d);
-    const file = `/src/${app}/main.c`;
-    fs.write(file, source);
+    const dir = `/src/${app}`;
+    const cfiles = [];
+    for (const [name, text] of Object.entries(sources)) {
+      fs.write(`${dir}/${name}`, text);
+      if (name.endsWith('.c')) cfiles.push(`${dir}/${name}`);
+    }
+    const map = (p) => (p.startsWith(dir + '/') ? p.slice(dir.length + 1) : p);
+    if (!cfiles.length) {
+      return { ok: false, diagnostics: [{ file: '', line: 0, severity: 'error', message: 'no .c files in this app' }], log: '', ms: 0 };
+    }
     const out = `/out/${app}.wasm`;
-    const args = ['cc', '-I', '/cpx/include', '-Wl,--allow-undefined', '-o', out, file];
+    const args = ['cc', '-I', '/cpx/include', '-I', dir, '-Wl,--allow-undefined', '-o', out, ...cfiles.sort()];
     const r = await runWasi(this.module, { args, fs });
     const log = (r.stdout + r.stderr).trim();
-    const diagnostics = parseDiagnostics(log, 'main.c');
+    const diagnostics = parseDiagnostics(log, map);
     const wasm = fs.read(out);
     if (r.code !== 0 || !wasm) {
-      if (!diagnostics.length) diagnostics.push({ line: 0, severity: 'error', message: log || `compiler exited with ${r.code}` });
+      if (!diagnostics.some((d) => d.severity === 'error')) {
+        diagnostics.push({ file: '', line: 0, severity: 'error', message: log || `compiler exited with ${r.code}` });
+      }
       return { ok: false, diagnostics, log, ms: performance.now() - t0 };
     }
-    // calls to functions the device does not have
-    const lines = source.split('\n');
+    // calls to functions the device does not have: point at the first call
     for (const imp of wasmImports(wasm)) {
       const allowed = DEVICE_IMPORTS[imp.module];
       if (allowed && allowed.includes(imp.name)) continue;
-      // the first call, not a prototype like "void foo(void);"
       const call = new RegExp(`\\b${imp.name}\\s*\\(`);
       const proto = new RegExp(`^\\s*[A-Za-z_][\\w\\s\\*]*\\b${imp.name}\\s*\\([^)]*\\)\\s*;`);
-      let idx = lines.findIndex((l) => call.test(l) && !proto.test(l));
-      if (idx < 0) idx = lines.findIndex((l) => call.test(l));
-      const line = idx + 1;
+      let where = null;
+      for (const pass of [true, false]) {
+        for (const [name, text] of Object.entries(sources)) {
+          if (!name.endsWith('.c')) continue;
+          const lines = text.split('\n');
+          const i = lines.findIndex((l) => call.test(l) && (!pass || !proto.test(l)));
+          if (i >= 0) { where = { file: name, line: i + 1 }; break; }
+        }
+        if (where) break;
+      }
       diagnostics.push({
-        line, severity: 'error',
-        message: `'${imp.name}' is not available on the device` +
-          (imp.module === 'env' ? '' : ` (${imp.module})`),
+        file: where ? where.file : '', line: where ? where.line : 0, severity: 'error',
+        message: `'${imp.name}' is not available on the device` + (imp.module === 'env' ? '' : ` (${imp.module})`),
       });
     }
     const ok = !diagnostics.some((d) => d.severity === 'error');

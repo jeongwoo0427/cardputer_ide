@@ -11,7 +11,8 @@
  *   ws<i>     str  ssid, most recently used first
  *   wp<i>     str  password
  *   host      str  mDNS name
- *   token     str  API token ("" = none)
+ *   webpass   str  web password, salted hash (pf_auth.c)
+ *   token     str  (P2-P5) old API token, turned into webpass once
  *   ap_pass   str  hotspot password (random, kept so the QR code stays valid)
  *   ap_auto   u8   start hotspot when no saved network connects (default 1)
  *
@@ -66,7 +67,7 @@ static int s_nsaved;
 static cred_t s_join;
 static uint32_t s_join_req, s_join_taken;
 
-char g_pf_net_token[65];
+static char s_legacy_token[65];   /* P2-P5 API token: becomes the web password */
 
 /* ---------- status ---------- */
 
@@ -151,8 +152,8 @@ static void nvs_load(void)
     }
     size_t len = sizeof(s_st.host);
     nvs_get_str(h, "host", s_st.host, &len);
-    len = sizeof(g_pf_net_token);
-    nvs_get_str(h, "token", g_pf_net_token, &len);
+    len = sizeof(s_legacy_token);
+    nvs_get_str(h, "token", s_legacy_token, &len);
     len = sizeof(s_st.ap_pass);
     nvs_get_str(h, "ap_pass", s_st.ap_pass, &len);
     nvs_get_u8(h, "ap_auto", &ap_auto);
@@ -353,8 +354,7 @@ static void import_sd_file(void)
         nvs_put_str("host", host);
     }
     if (has_token) {
-        strlcpy(g_pf_net_token, token, sizeof(g_pf_net_token));
-        nvs_put_str("token", token);
+        strlcpy(s_legacy_token, token, sizeof(s_legacy_token));
     }
     if (s_st.nvs_ok) {
         remove(PF_NET_CONFIG_PATH ".imported");
@@ -857,8 +857,9 @@ esp_err_t pf_net_start(void)
         ESP_LOGE(TAG, "NVS unavailable (%s): Wi-Fi settings will not be saved", esp_err_to_name(err));
     }
     import_sd_file();
-    ESP_LOGI(TAG, "%d saved network(s), host %s.local, token %s, auto hotspot %s", s_nsaved,
-             s_st.host, g_pf_net_token[0] ? "set" : "none", s_st.ap_auto ? "on" : "off");
+    pf_auth_init(s_legacy_token);
+    ESP_LOGI(TAG, "%d saved network(s), host %s.local, auto hotspot %s", s_nsaved,
+             s_st.host, s_st.ap_auto ? "on" : "off");
 
     s_ev = xEventGroupCreate();
     s_radio = xSemaphoreCreateMutex();

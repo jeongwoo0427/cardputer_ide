@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 #include "esp_err.h"
+#include "pf_font.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -21,8 +22,13 @@ extern "C" {
 #define PF_DKGRAY  0x31A6
 #define PF_BAR     0x10A2
 
-#define PF_UI_COLS 30   /* 240 / 8 */
-#define PF_UI_ROWS 16   /* 135 / 8 */
+#define PF_RGB(r, g, b) ((uint16_t)((((r) >> 3) << 11) | (((g) >> 2) << 5) | ((b) >> 3)))
+
+#define PF_UI_W    240
+#define PF_UI_H    135
+#define PF_UI_COLS 30   /* 240 / 8  (pf_font_s) */
+#define PF_UI_ROWS 11   /* 135 / 12 (pf_font_s), 3 px left at the bottom */
+#define PF_UI_ROW_H 12
 
 /** Bring up the LCD (SPI bus, panel, backlight). */
 esp_err_t pf_ui_init(void);
@@ -36,8 +42,29 @@ void pf_ui_set_gap(int gap_x, int gap_y);
 /** Draw text at pixel position with integer scale (1 = 8x8 glyphs). */
 void pf_ui_text(int x, int y, int scale, uint16_t fg, uint16_t bg, const char *s);
 
-/** Draw a whole text row (0..PF_UI_COLS chars, rest blank) in one transfer. */
+/** Draw a whole text row (0..PF_UI_COLS chars, rest blank) in one transfer.
+ *  Rows are PF_UI_ROW_H pixels, anti-aliased pf_font_s. */
 void pf_ui_line(int row, uint16_t fg, uint16_t bg, const char *text);
+
+/** Anti-aliased text at a pixel position (background filled per glyph). */
+void pf_ui_text_aa(int x, int y, const pf_font_t *f, uint16_t fg, uint16_t bg, const char *s);
+
+/** Same, centred horizontally on the screen inside a band cleared to bg. */
+void pf_ui_text_center(int y, const pf_font_t *f, uint16_t fg, uint16_t bg, const char *s);
+
+/**
+ * Render a horizontal band [y, y+h) with a callback, in chunks: draw() fills
+ * `buf` (PF_UI_W x lines pixels, RGB565 big-endian as the panel wants) for
+ * screen rows y0..y0+lines-1. Used for animation frames.
+ */
+typedef void (*pf_ui_draw_fn)(uint16_t *buf, int y0, int lines, void *ctx);
+void pf_ui_render(int y, int h, pf_ui_draw_fn draw, void *ctx);
+
+/** RGB565 -> the byte order pf_ui_render buffers use. */
+static inline uint16_t pf_ui_px(uint16_t c) { return (uint16_t)((c >> 8) | (c << 8)); }
+
+/** Blend two RGB565 colours, a = 0..15 (0 = bg, 15 = fg). */
+uint16_t pf_ui_blend(uint16_t bg, uint16_t fg, int a);
 
 /** printf into a text row (0..PF_UI_ROWS-1); the rest of the row is cleared. */
 void pf_ui_rowf(int row, uint16_t fg, uint16_t bg, const char *fmt, ...)

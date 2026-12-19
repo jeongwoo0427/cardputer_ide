@@ -1,0 +1,6 @@
+#pragma once
+#include <stdint.h>
+
+/* 16x16 RGB565 colour pixel art (tools/gen-icons.py); 0xF81F = transparent */
+#define ICON_KEY 0xF81F
+extern const uint16_t icon_apps[256], icon_webui[256], icon_wifi[256], icon_settings[256], icon_about[256];

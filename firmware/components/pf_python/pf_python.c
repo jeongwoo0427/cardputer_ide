@@ -5,6 +5,17 @@
  *
  * Errors print a normal traceback ("File "main.py", line N") to the log,
  * which the web IDE uses to mark the line. Stop = KeyboardInterrupt.
+ *
+ * An app is one file in cpx/apps. The IDE's build step bundles main.py and
+ * the local modules it imports into it:
+ *     #@cpx-bundle 1
+ *     #@cpx-module main.py
+ *     ...
+ *     #@cpx-module util.py
+ *     ...
+ * "import util" then loads that part (mp_import_stat / mp_lexer_new_from_file
+ * below), so tracebacks name the original file and line. A plain .py file
+ * without the header is a one-module app.
  */
 #include <errno.h>
 #include <stdio.h>
@@ -28,12 +39,25 @@
 #include "py/nlr.h"
 #include "py/runtime.h"
 #include "py/stackctrl.h"
+#include "py/builtin.h"
+#include "py/reader.h"
 
 static const char *TAG = "pf_python";
 
 #define SRC_MAX        (64 * 1024)
 #define STACK_LIMIT    (10 * 1024)     /* runner stack is 16 KB; keep a margin for C calls */
 #define STOP_MSG       "stopped by user"
+
+#define MAX_MODULES 24
+
+typedef struct {
+    char name[33];          /* "util.py" */
+    const char *src;
+    size_t len;
+} bundle_mod_t;
+
+static bundle_mod_t s_mods[MAX_MODULES];
+static int s_nmods;
 
 static volatile bool s_running;
 static volatile bool s_stop;
@@ -80,6 +104,72 @@ void pf_python_request_stop(void)
     if (s_running) {
         mp_sched_keyboard_interrupt();
     }
+}
+
+/* ---- bundle ---- */
+
+/* Split a bundle into modules (in place: the text stays in the source buffer). */
+static void parse_bundle(const char *buf, size_t len)
+{
+    s_nmods = 0;
+    static const char HDR[] = "#@cpx-bundle";
+    static const char MOD[] = "#@cpx-module ";
+    if (len < sizeof(HDR) - 1 || strncmp(buf, HDR, sizeof(HDR) - 1) != 0) {
+        strlcpy(s_mods[0].name, "main.py", sizeof(s_mods[0].name));
+        s_mods[0].src = buf;
+        s_mods[0].len = len;
+        s_nmods = 1;
+        return;
+    }
+    const char *end = buf + len, *p = buf;
+    while (p < end) {
+        const char *nl = memchr(p, '\n', end - p);
+        const char *next = nl ? nl + 1 : end;
+        if ((size_t)(end - p) > sizeof(MOD) - 1 && strncmp(p, MOD, sizeof(MOD) - 1) == 0 && s_nmods < MAX_MODULES) {
+            bundle_mod_t *m = &s_mods[s_nmods++];
+            size_t nl_len = (nl ? nl : end) - (p + sizeof(MOD) - 1);
+            while (nl_len && (p[sizeof(MOD) - 1 + nl_len - 1] == '\r' || p[sizeof(MOD) - 1 + nl_len - 1] == ' ')) {
+                nl_len--;
+            }
+            snprintf(m->name, sizeof(m->name), "%.*s", (int)nl_len, p + sizeof(MOD) - 1);
+            m->src = next;
+            m->len = 0;
+        } else if (s_nmods) {
+            s_mods[s_nmods - 1].len = next - s_mods[s_nmods - 1].src;
+        }
+        p = next;
+    }
+}
+
+static const bundle_mod_t *find_module(const char *path)
+{
+    while (path[0] == '.' && path[1] == '/') {
+        path += 2;
+    }
+    while (*path == '/') {
+        path++;
+    }
+    for (int i = 0; i < s_nmods; i++) {
+        if (strcmp(s_mods[i].name, path) == 0) {
+            return &s_mods[i];
+        }
+    }
+    return NULL;
+}
+
+/* MicroPython asks "is <path> a file/dir?" for each import candidate */
+mp_import_stat_t mp_import_stat(const char *path)
+{
+    return find_module(path) ? MP_IMPORT_STAT_FILE : MP_IMPORT_STAT_NO_EXIST;
+}
+
+mp_lexer_t *mp_lexer_new_from_file(qstr filename)
+{
+    const bundle_mod_t *m = find_module(qstr_str(filename));
+    if (!m) {
+        mp_raise_OSError(MP_ENOENT);
+    }
+    return mp_lexer_new_from_str_len(filename, m->src, m->len, 0);
 }
 
 /* ---- running ---- */
@@ -166,6 +256,14 @@ void pf_python_run(const char *path, int argc, char *argv[], pf_run_result_t *re
     gc_init(heap, (uint8_t *)heap + heap_size);
     mp_init();
     set_argv(argc, argv);
+#if MICROPY_PY_SYS_PATH
+    mp_obj_list_append(mp_sys_path, MP_OBJ_NEW_QSTR(MP_QSTR_));   /* "" = the bundle */
+#endif
+    parse_bundle(src, len);
+    const bundle_mod_t *main_mod = find_module("main.py");
+    if (!main_mod) {
+        main_mod = &s_mods[0];   /* bundle without main.py: run the first module */
+    }
     res->heap_loaded = free_internal();
     ESP_LOGI(TAG, "python heap %u KB, free %u -> %u", (unsigned)(heap_size / 1024),
              (unsigned)res->heap_before, (unsigned)res->heap_loaded);
@@ -178,7 +276,8 @@ void pf_python_run(const char *path, int argc, char *argv[], pf_run_result_t *re
 
     nlr_buf_t nlr;
     if (nlr_push(&nlr) == 0) {
-        mp_lexer_t *lex = mp_lexer_new_from_str_len(qstr_from_str("main.py"), src, len, 0);
+        mp_lexer_t *lex = mp_lexer_new_from_str_len(qstr_from_str(main_mod->name), main_mod->src,
+                                                    main_mod->len, 0);
         qstr source_name = lex->source_name;
         mp_parse_tree_t tree = mp_parse(lex, MP_PARSE_FILE_INPUT);
         mp_obj_t fun = mp_compile(&tree, source_name, false);

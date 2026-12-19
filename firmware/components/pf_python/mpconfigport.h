@@ -25,7 +25,10 @@
 
 #define MICROPY_PY_SYS                      (1)
 #define MICROPY_PY_SYS_EXIT                 (1)
-#define MICROPY_ENABLE_EXTERNAL_IMPORT      (0)   /* single-file apps */
+/* imports resolve inside the app bundle (pf_python.c: mp_import_stat) */
+#define MICROPY_ENABLE_EXTERNAL_IMPORT      (1)
+#define MICROPY_READER_POSIX                (0)
+#define MICROPY_READER_VFS                  (0)
 #define MICROPY_HELPER_REPL                 (0)
 
 /* Every ~1000 bytecodes: let the idle task run (task watchdog) */

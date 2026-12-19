@@ -82,6 +82,11 @@ esp_err_t pf_net_hotspot(bool on);
 /** Setting: start the hotspot automatically when no saved network connects. */
 esp_err_t pf_net_set_ap_auto(bool on);
 
+/** Web password: required once set (NVS "cpx"/webpass, salted SHA-256). */
+bool pf_auth_required(void);
+/** Set (pw) or remove (NULL / "") the web password; signs out all sessions. */
+esp_err_t pf_auth_set_password(const char *pw);
+
 /** Short human text for a wifi_err_reason_t. */
 const char *pf_net_reason_str(int reason);
 

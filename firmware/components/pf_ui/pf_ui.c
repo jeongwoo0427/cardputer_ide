@@ -207,26 +207,91 @@ void pf_ui_text(int x, int y, int scale, uint16_t fg, uint16_t bg, const char *s
     }
 }
 
-void pf_ui_line(int row, uint16_t fg, uint16_t bg, const char *text)
+uint16_t pf_ui_blend(uint16_t bg, uint16_t fg, int a)
 {
-    /* render one full 240x8 text row into the DMA buffer, send it once */
-    const int w = BOARD_LCD_WIDTH;
-    uint16_t f = be16(fg), b = be16(bg);
-    for (int col = 0; col < PF_UI_COLS; col++) {
-        char ch = *text ? *text++ : ' ';
-        if (ch < 0x20 || ch > 0x7E) {
-            ch = ch ? '?' : ' ';
-        }
-        const uint8_t *g = pf_font8x8[ch - 0x20];
-        for (int y = 0; y < 8; y++) {
-            uint16_t *dst = s_buf + y * w + col * 8;
-            uint8_t bits = g[y];
-            for (int x = 0; x < 8; x++) {
-                dst[x] = (bits >> x) & 1 ? f : b;
-            }
+    int rb = (bg >> 11) & 31, gb = (bg >> 5) & 63, bb = bg & 31;
+    int rf = (fg >> 11) & 31, gf = (fg >> 5) & 63, bf = fg & 31;
+    int r = rb + (rf - rb) * a / 15, g = gb + (gf - gb) * a / 15, b = bb + (bf - bb) * a / 15;
+    return (uint16_t)((r << 11) | (g << 5) | b);
+}
+
+/* 16-step palette fg/bg -> panel byte order */
+static void make_pal(uint16_t pal[16], uint16_t fg, uint16_t bg)
+{
+    for (int i = 0; i < 16; i++) {
+        pal[i] = be16(pf_ui_blend(bg, fg, i));
+    }
+}
+
+/* Draw glyph ch of font f into dst (row stride `stride` pixels). */
+static void put_glyph(uint16_t *dst, int stride, const pf_font_t *f, char ch, const uint16_t pal[16])
+{
+    if (ch < 0x20 || ch > 0x7E) {
+        ch = ch ? '?' : ' ';
+    }
+    const uint8_t *g = f->data + (ch - 0x20) * (f->w * f->h / 2);
+    for (int y = 0; y < f->h; y++) {
+        uint16_t *d = dst + y * stride;
+        for (int x = 0; x < f->w; x += 2) {
+            uint8_t b = *g++;
+            d[x] = pal[b >> 4];
+            d[x + 1] = pal[b & 15];
         }
     }
-    blit(0, row * 8, w, 8);
+}
+
+void pf_ui_line(int row, uint16_t fg, uint16_t bg, const char *text)
+{
+    /* one full 240 x 12 row into the DMA buffer, sent once */
+    const int w = BOARD_LCD_WIDTH;
+    const pf_font_t *f = &pf_font_s;
+    uint16_t pal[16];
+    make_pal(pal, fg, bg);
+    for (int col = 0; col < PF_UI_COLS; col++) {
+        char ch = *text ? *text++ : ' ';
+        put_glyph(s_buf + col * f->w, w, f, ch, pal);
+    }
+    blit(0, row * PF_UI_ROW_H, w, PF_UI_ROW_H);
+}
+
+void pf_ui_text_aa(int x, int y, const pf_font_t *f, uint16_t fg, uint16_t bg, const char *s)
+{
+    uint16_t pal[16];
+    make_pal(pal, fg, bg);
+    int n = 0;
+    for (const char *c = s; *c && x + (n + 1) * f->w <= BOARD_LCD_WIDTH; c++) {
+        n++;
+    }
+    if (n == 0 || y < 0 || y + f->h > BOARD_LCD_HEIGHT || n * f->w * f->h > BUF_PIXELS) {
+        return;
+    }
+    for (int i = 0; i < n; i++) {
+        put_glyph(s_buf + i * f->w, n * f->w, f, s[i], pal);
+    }
+    blit(x, y, n * f->w, f->h);
+}
+
+void pf_ui_text_center(int y, const pf_font_t *f, uint16_t fg, uint16_t bg, const char *s)
+{
+    int n = (int)strlen(s);
+    if (n > BOARD_LCD_WIDTH / f->w) {
+        n = BOARD_LCD_WIDTH / f->w;
+    }
+    int x = (BOARD_LCD_WIDTH - n * f->w) / 2;
+    pf_ui_fill(0, y, x, f->h, bg);
+    pf_ui_fill(x + n * f->w, y, BOARD_LCD_WIDTH - x - n * f->w, f->h, bg);
+    char tmp[64];
+    snprintf(tmp, sizeof(tmp), "%.*s", n, s);
+    pf_ui_text_aa(x, y, f, fg, bg, tmp);
+}
+
+void pf_ui_render(int y, int h, pf_ui_draw_fn draw, void *ctx)
+{
+    for (int row = 0; row < h; row += BUF_LINES) {
+        int n = h - row < BUF_LINES ? h - row : BUF_LINES;
+        draw(s_buf, y + row, n, ctx);
+        blit(0, y + row, BOARD_LCD_WIDTH, n);
+    }
 }
 
 void pf_ui_rowf(int row, uint16_t fg, uint16_t bg, const char *fmt, ...)

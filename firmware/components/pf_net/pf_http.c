@@ -37,25 +37,16 @@ static const char *TAG = "pf_http";
 
 /* ---- helpers ---- */
 
-/* Token in the X-CPX-Token header (cpx tool) or ?token= (browser pages). */
+/* Web password (pf_auth.c): session cookie, or the password itself in the
+ * X-CPX-Token header (cpx tool). Sends 401 itself. */
 bool pf_http_authorized(httpd_req_t *req)
 {
-    if (!g_pf_net_token[0]) {
-        return true;
-    }
-    char got[sizeof(g_pf_net_token)] = "";
-    if (httpd_req_get_hdr_value_str(req, "X-CPX-Token", got, sizeof(got)) == ESP_OK &&
-        strcmp(got, g_pf_net_token) == 0) {
-        return true;
-    }
-    char query[96];
-    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
-        httpd_query_key_value(query, "token", got, sizeof(got)) == ESP_OK &&
-        strcmp(got, g_pf_net_token) == 0) {
+    if (pf_auth_request_ok(req)) {
         return true;
     }
     httpd_resp_set_status(req, "401 Unauthorized");
-    httpd_resp_sendstr(req, "missing or wrong X-CPX-Token\n");
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_sendstr(req, "{\"error\":\"login required\"}\n");
     return false;
 }
 
@@ -333,7 +324,7 @@ esp_err_t pf_http_start(void)
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.uri_match_fn = httpd_uri_match_wildcard;
     cfg.stack_size = 6144;
-    cfg.max_uri_handlers = 22;
+    cfg.max_uri_handlers = 26;
     cfg.recv_wait_timeout = 10;
     cfg.lru_purge_enable = true;
 
@@ -353,6 +344,7 @@ esp_err_t pf_http_start(void)
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) {
         httpd_register_uri_handler(srv, &uris[i]);
     }
+    pf_auth_register(srv);
     pf_web_register(srv);
     pf_files_register(srv);   /* has the catch-all GET: keep last */
     ESP_LOGI(TAG, "HTTP API on port %d", cfg.server_port);

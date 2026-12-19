@@ -1,17 +1,20 @@
 /*
  * On-device menu. The main task owns the LCD; everything here runs in it.
  *
- * Layout (30 x 16 text cells):
+ * Home: animated icon carousel (home_screen). Other screens use text rows of
+ * the anti-aliased 8x12 font (30 x 11 cells):
  *   row 0      title bar
- *   rows 2-13  content (12 lines)
- *   row 14     status line
- *   row 15     key hints
+ *   rows 1-8   content (8 lines)
+ *   row 9      status line
+ *   row 10     key hints
  *
  * Keys: up = ; (or fn+;)  down = . (or fn+.)  select = Enter
  *       back / stop = Esc (fn+`), ` , Backspace or the G0 button
  *       text fields: type normally; Esc (fn+`) or G0 cancels, Tab shows/hides
  */
 #include <dirent.h>
+#include <math.h>
+#include <unistd.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -29,13 +32,14 @@
 #include "pf_runner.h"
 #include "pf_ui.h"
 #include "qrcode.h"
+#include "icons.h"
 #include "ui.h"
 
 #define ROW_TITLE  0
-#define ROW_FIRST  2
-#define LIST_ROWS  12
-#define ROW_STATUS 14
-#define ROW_HINT   15
+#define ROW_FIRST  1
+#define LIST_ROWS  8
+#define ROW_STATUS 9
+#define ROW_HINT   10
 
 #define C_BG       PF_BLACK
 #define C_FG       PF_WHITE
@@ -70,6 +74,7 @@ static void title(const char *t)
 static void hint(const char *t)
 {
     pf_ui_line(ROW_HINT, C_DIM, C_BG, t);
+    pf_ui_fill(0, PF_UI_ROWS * PF_UI_ROW_H, PF_UI_W, PF_UI_H - PF_UI_ROWS * PF_UI_ROW_H, C_BG);
 }
 
 static void status(uint16_t color, const char *t)
@@ -103,13 +108,6 @@ static void net_line(char *out, size_t n)
     }
 }
 
-static void home_status(void)
-{
-    char net[24], line[PF_UI_COLS + 1];
-    net_line(net, sizeof(net));
-    snprintf(line, sizeof(line), "%-21.21s %4uK", net, (unsigned)heap_kb());
-    status(C_DIM, line);
-}
 
 /* Show a message until any key. */
 static void message(const char *ttl, const char *const lines[], int n, uint16_t color)
@@ -315,6 +313,8 @@ again:
 
 /* ---------- screens ---------- */
 
+static bool confirm(const char *ttl, const char *q1, const char *q2);
+
 #define MAX_APPS 40
 
 static void apps_screen(void)
@@ -365,30 +365,59 @@ static void apps_screen(void)
             message("Apps", l, 4, PF_YELLOW);
             return;
         }
-        int pick = list_menu("Apps", items, n, &sel, " Enter: run  Esc: back", NULL);
+        int pick = list_menu("Apps", items, n, &sel, " Enter: options  Esc: back", NULL);
         if (pick < 0) {
             return;
         }
-        run_app(names[pick]);
+        static const char *const ops[] = {"Run", "Delete"};
+        int op_sel = 0;
+        char ttl[PF_UI_COLS];
+        snprintf(ttl, sizeof(ttl), "Apps: %.23s", names[pick]);
+        int op = list_menu(ttl, ops, 2, &op_sel, " Enter: select  Esc: back", NULL);
+        if (op == 0) {
+            run_app(names[pick]);
+        } else if (op == 1 && confirm(ttl, "delete this app?", "(source in cpx/src is kept)")) {
+            static const char *const ext[] = {"wasm", "py", "elf"};
+            int gone = 0;
+            for (int e = 0; e < 3; e++) {
+                char path[96];
+                snprintf(path, sizeof(path), "%s/%s.%s", PF_APP_DIR, names[pick], ext[e]);
+                gone += unlink(path) == 0;
+            }
+            status(gone ? PF_GREEN : PF_RED, gone ? "deleted" : "delete failed");
+            vTaskDelay(pdMS_TO_TICKS(600));
+        }
     }
 }
 
+#define INFO_MAX 16
 static void info_screen(const char *ttl, void (*fill)(char lines[][PF_UI_COLS + 1], int *n))
 {
     title(ttl);
     clear_body();
-    hint(" Esc: back");
     pf_kbd_flush();
+    int top = 0;
     while (1) {
-        char lines[LIST_ROWS][PF_UI_COLS + 1];
+        char lines[INFO_MAX][PF_UI_COLS + 1];
         int n = 0;
         fill(lines, &n);
-        for (int i = 0; i < LIST_ROWS; i++) {
-            pf_ui_line(ROW_FIRST + i, C_FG, C_BG, i < n ? lines[i] : "");
+        if (top > n - LIST_ROWS) {
+            top = n > LIST_ROWS ? n - LIST_ROWS : 0;
         }
+        for (int i = 0; i < LIST_ROWS; i++) {
+            pf_ui_line(ROW_FIRST + i, C_FG, C_BG, top + i < n ? lines[top + i] : "");
+        }
+        hint(n > LIST_ROWS ? " ;. scroll  Esc: back" : " Esc: back");
         pf_key_t k;
-        if (pf_kbd_get(&k, pdMS_TO_TICKS(1000)) && k_back(&k)) {
+        if (!pf_kbd_get(&k, pdMS_TO_TICKS(1000))) {
+            continue;
+        }
+        if (k_back(&k)) {
             return;
+        } else if (k_up(&k) && top > 0) {
+            top--;
+        } else if (k_down(&k) && top + LIST_ROWS < n) {
+            top++;
         }
     }
 }
@@ -823,7 +852,7 @@ static void qr_screen(void)
     title("WebUI: QR codes");
     clear_body();
     hint(" any key: back");
-    const int box = 96, top = 10;
+    const int box = 92, top = 14;
     char text[160];
     if (st.ap_on) {
         char es[70], ep[140];
@@ -832,8 +861,8 @@ static void qr_screen(void)
         snprintf(text, sizeof(text), "WIFI:T:WPA;S:%s;P:%s;;", es, ep);
         qr_draw(14, top, box, text);
         qr_draw(130, top, box, "http://" PF_NET_AP_IP "/");
-        pf_ui_text(14, top + box + 3, 1, C_FG, C_BG, "1 join wifi");
-        pf_ui_text(130, top + box + 3, 1, C_FG, C_BG, "2 open page");
+        pf_ui_text(14, top + box + 2, 1, C_FG, C_BG, "1 join wifi");
+        pf_ui_text(130, top + box + 2, 1, C_FG, C_BG, "2 open page");
         char line[PF_UI_COLS + 1];
         snprintf(line, sizeof(line), "%s / %s", st.ap_ssid, st.ap_pass);
         pf_ui_line(ROW_HINT, PF_YELLOW, C_BG, line);
@@ -875,8 +904,10 @@ static void webui_screen(void)
     while (1) {
         pf_net_status_t st;
         pf_net_get_status(&st);
-        const char *items[] = {"Addresses", "QR codes", st.ap_on ? "Hotspot: ON  (turn off)" : "Hotspot: OFF (turn on)"};
-        int pick = list_menu("WebUI", items, 3, &sel, " Enter: select  Esc: back", webui_status_refresh);
+        bool locked = pf_auth_required();
+        const char *items[] = {"Addresses", "QR codes", st.ap_on ? "Hotspot: ON  (turn off)" : "Hotspot: OFF (turn on)",
+                               locked ? "Web password: change" : "Web password: set", "Web password: remove"};
+        int pick = list_menu("WebUI", items, locked ? 5 : 4, &sel, " Enter: select  Esc: back", webui_status_refresh);
         switch (pick) {
         case 0: info_screen("WebUI: addresses", fill_webui); break;
         case 1: qr_screen(); break;
@@ -884,6 +915,38 @@ static void webui_screen(void)
             status(PF_YELLOW, st.ap_on ? "stopping hotspot..." : "starting hotspot...");
             if (pf_net_hotspot(!st.ap_on) == ESP_OK && !st.ap_on) {
                 qr_screen();
+            }
+            break;
+        case 3: {
+            static char pw[33], pw2[33];
+            pw[0] = pw2[0] = '\0';
+            if (!text_input("WebUI: password", "new web IDE password", pw, sizeof(pw), true)) {
+                break;
+            }
+            if (strlen(pw) < 4) {
+                const char *l[] = {"too short", "", "use at least 4 characters"};
+                message("WebUI: password", l, 3, PF_RED);
+                break;
+            }
+            if (!text_input("WebUI: password", "type it again", pw2, sizeof(pw2), true)) {
+                break;
+            }
+            if (strcmp(pw, pw2) != 0) {
+                const char *l[] = {"the two do not match", "", "nothing changed"};
+                message("WebUI: password", l, 3, PF_RED);
+                break;
+            }
+            esp_err_t err = pf_auth_set_password(pw);
+            const char *ok[] = {"password set", "", "the web IDE asks for it now;", "open sessions were signed out"};
+            const char *bad[] = {"could not save", "", "(settings storage unavailable)"};
+            message("WebUI: password", err == ESP_OK ? ok : bad, err == ESP_OK ? 4 : 3, err == ESP_OK ? PF_GREEN : PF_RED);
+            memset(pw, 0, sizeof(pw));
+            memset(pw2, 0, sizeof(pw2));
+            break;
+        }
+        case 4:
+            if (confirm("WebUI: password", "remove the web password?", "(anyone on the network can edit)")) {
+                pf_auth_set_password(NULL);
             }
             break;
         default: return;
@@ -948,6 +1011,245 @@ static void settings_screen(void)
     }
 }
 
+
+/* ---------- home: icon carousel ---------- */
+
+typedef struct {
+    const uint16_t *icon;
+    const char *name;
+} home_item_t;
+
+static const home_item_t HOME[] = {
+    {icon_apps, "Apps"}, {icon_webui, "WebUI"}, {icon_wifi, "Wi-Fi"},
+    {icon_settings, "Settings"}, {icon_about, "About"},
+};
+#define HOME_N    5
+#define BAND_Y    13         /* icon band */
+#define BAND_H    76
+#define LABEL_Y   90         /* big name (pf_font_l, 20 px) */
+#define SUB_Y     110        /* one line of detail (pf_font_s) */
+#define HINT_Y    123
+#define SPACING   78.0f      /* px between icon centres */
+
+static const uint16_t C_HOME_BG = PF_RGB(16, 18, 26);
+static const uint16_t C_PLATE   = PF_RGB(232, 117, 24);
+
+/* draw callback for pf_ui_render: background, highlight plate, icons */
+static void carousel_draw(uint16_t *buf, int y0, int lines, void *ctx)
+{
+    float pos = *(const float *)ctx;
+    for (int y = 0; y < lines; y++) {
+        /* subtle vertical gradient */
+        int t = (y0 + y - BAND_Y) * 6 / BAND_H;
+        uint16_t c = pf_ui_px(pf_ui_blend(C_HOME_BG, PF_RGB(30, 34, 48), t < 0 ? 0 : t > 15 ? 15 : t));
+        uint16_t *row = buf + y * PF_UI_W;
+        for (int x = 0; x < PF_UI_W; x++) {
+            row[x] = c;
+        }
+    }
+    const int cy = BAND_Y + BAND_H / 2;
+    for (int i = 0; i < HOME_N; i++) {
+        float rel = (float)i - pos;
+        while (rel > HOME_N / 2.0f) {
+            rel -= HOME_N;
+        }
+        while (rel < -HOME_N / 2.0f) {
+            rel += HOME_N;
+        }
+        float a = fabsf(rel);
+        if (a > 2.2f) {
+            continue;
+        }
+        /* 48 px in the middle, 32 px next to it, 24 px further out */
+        float sizef = a < 1.0f ? 48.0f - 16.0f * a : 32.0f - 8.0f * (a - 1.0f);
+        int size = (int)(sizef + 0.5f);
+        int cx = (int)(PF_UI_W / 2 + rel * SPACING + 0.5f);
+        int left = cx - size / 2, top = cy - size / 2;
+        int dim = a < 1.0f ? (int)(a * 7.0f) : 7 + (int)((a - 1.0f) * 5.0f);   /* 0 = full colour */
+
+        /* plate behind the selected icon, fading as it moves away */
+        if (a < 0.6f) {
+            int pl = 60, px0 = cx - pl / 2, py0 = cy - pl / 2;
+            int alpha = (int)((0.6f - a) / 0.6f * 5.0f);   /* up to 5/15 */
+            for (int y = 0; y < lines; y++) {
+                int sy = y0 + y - py0;
+                if (sy < 0 || sy >= pl) {
+                    continue;
+                }
+                uint16_t *row = buf + y * PF_UI_W;
+                for (int sx = 0; sx < pl; sx++) {
+                    int x = px0 + sx;
+                    if (x < 0 || x >= PF_UI_W) {
+                        continue;
+                    }
+                    /* rounded corners, radius 8; 2 px outline + faint fill */
+                    int dx = sx < 8 ? 8 - sx : sx > pl - 9 ? sx - (pl - 9) : 0;
+                    int dy = sy < 8 ? 8 - sy : sy > pl - 9 ? sy - (pl - 9) : 0;
+                    int d2 = dx * dx + dy * dy;
+                    if (d2 > 64) {
+                        continue;
+                    }
+                    bool edge = sx < 2 || sy < 2 || sx >= pl - 2 || sy >= pl - 2 || d2 > 36;
+                    int al = edge ? alpha * 3 : alpha / 2;
+                    uint16_t under = pf_ui_px(row[x]);   /* back to native order */
+                    row[x] = pf_ui_px(pf_ui_blend(under, C_PLATE, al > 15 ? 15 : al));
+                }
+            }
+        }
+        /* icon, nearest-neighbour scaled */
+        for (int y = 0; y < lines; y++) {
+            int sy = y0 + y - top;
+            if (sy < 0 || sy >= size) {
+                continue;
+            }
+            const uint16_t *src = HOME[i].icon + (sy * 16 / size) * 16;
+            uint16_t *row = buf + y * PF_UI_W;
+            for (int sx = 0; sx < size; sx++) {
+                int x = left + sx;
+                if (x < 0 || x >= PF_UI_W) {
+                    continue;
+                }
+                uint16_t c = src[sx * 16 / size];
+                if (c == ICON_KEY) {
+                    continue;
+                }
+                if (dim) {
+                    c = pf_ui_blend(c, C_HOME_BG, dim > 15 ? 15 : dim);
+                }
+                row[x] = pf_ui_px(c);
+            }
+        }
+    }
+}
+
+static int count_apps(void)
+{
+    int n = 0;
+    DIR *d = opendir(PF_APP_DIR);
+    if (d) {
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL) {
+            size_t l = strlen(e->d_name);
+            n += (l > 5 && strcasecmp(e->d_name + l - 5, ".wasm") == 0) ||
+                 (l > 3 && strcasecmp(e->d_name + l - 3, ".py") == 0) ||
+                 (l > 4 && strcasecmp(e->d_name + l - 4, ".elf") == 0);
+        }
+        closedir(d);
+    }
+    return n;
+}
+
+static void home_detail(int sel, char *out, size_t n)
+{
+    pf_net_status_t net;
+    pf_net_get_status(&net);
+    switch (sel) {
+    case 0: snprintf(out, n, "%d apps on the SD card", count_apps()); break;
+    case 1:
+        if (net.state == PF_NET_CONNECTED) {
+            snprintf(out, n, "http://%s", net.ip);
+        } else if (net.ap_on) {
+            snprintf(out, n, "hotspot %s", net.ap_ssid);
+        } else {
+            snprintf(out, n, "offline");
+        }
+        break;
+    case 2:
+        if (net.state == PF_NET_CONNECTED) {
+            snprintf(out, n, "%.20s  %ddBm", net.ssid, net.rssi);
+        } else {
+            snprintf(out, n, net.saved_count ? "searching..." : "not set up");
+        }
+        break;
+    case 3: snprintf(out, n, "hotspot, password, reboot"); break;
+    default: snprintf(out, n, "v%s  heap %uK", esp_app_get_description()->version, (unsigned)heap_kb()); break;
+    }
+}
+
+static void home_title(void)
+{
+    char net[24], line[PF_UI_COLS + 1];
+    net_line(net, sizeof(net));
+    snprintf(line, sizeof(line), " CPX %24.24s", net);
+    pf_ui_line(ROW_TITLE, C_FG, C_BAR, line);
+}
+
+static void home_text(int sel)
+{
+    pf_ui_text_center(LABEL_Y, &pf_font_l, PF_WHITE, C_HOME_BG, HOME[sel].name);
+    char d[PF_UI_COLS + 1];
+    home_detail(sel, d, sizeof(d));
+    pf_ui_text_center(SUB_Y, &pf_font_s, C_DIM, C_HOME_BG, d);
+}
+
+static void home_hint(void)
+{
+    pf_ui_fill(0, HINT_Y, PF_UI_W, PF_UI_H - HINT_Y, C_HOME_BG);
+    pf_ui_text_aa(0, HINT_Y, &pf_font_s, PF_RGB(110, 116, 132), C_HOME_BG, "  ,/ or fn+arrows    Enter");
+}
+
+static float ease_out(float t)
+{
+    return 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
+}
+
+/* Returns the chosen item (0..HOME_N-1). *sel keeps the position. */
+static int home_screen(int *sel)
+{
+    float pos = (float)*sel;
+    home_title();
+    pf_ui_render(BAND_Y - 1, BAND_H + 1, carousel_draw, &pos);
+    home_text(*sel);
+    home_hint();
+    pf_kbd_flush();
+    int64_t next_refresh = esp_timer_get_time() + 1000000;
+    while (1) {
+        pf_key_t k;
+        if (!pf_kbd_get(&k, pdMS_TO_TICKS(200))) {
+            if (esp_timer_get_time() >= next_refresh) {
+                home_title();
+                char d[PF_UI_COLS + 1];
+                home_detail(*sel, d, sizeof(d));
+                pf_ui_text_center(SUB_Y, &pf_font_s, C_DIM, C_HOME_BG, d);
+                next_refresh = esp_timer_get_time() + 1000000;
+            }
+            continue;
+        }
+        int dir = 0;
+        if (k.key == PF_KEY_LEFT || k.key == ',' || k_up(&k)) {
+            dir = -1;
+        } else if (k.key == PF_KEY_RIGHT || k.key == '/' || k_down(&k)) {
+            dir = 1;
+        } else if (k_enter(&k)) {
+            return *sel;
+        } else if (k.key >= '1' && k.key < '1' + HOME_N) {
+            *sel = k.key - '1';
+            return *sel;
+        }
+        if (!dir) {
+            continue;
+        }
+        /* slide: ~170 ms, eased */
+        float from = pos, to = pos + dir;
+        int64_t t0 = esp_timer_get_time();
+        const float dur = 170000.0f;
+        while (1) {
+            float t = (esp_timer_get_time() - t0) / dur;
+            if (t > 1.0f) {
+                t = 1.0f;
+            }
+            pos = from + (to - from) * ease_out(t);
+            pf_ui_render(BAND_Y - 1, BAND_H + 1, carousel_draw, &pos);
+            if (t >= 1.0f) {
+                break;
+            }
+        }
+        *sel = ((int)lroundf(to) % HOME_N + HOME_N) % HOME_N;
+        pos = (float)*sel;
+        home_text(*sel);
+    }
+}
+
 void ui_run(const ui_ctx_t *ctx)
 {
     s_ctx = ctx;
@@ -959,12 +1261,11 @@ void ui_run(const ui_ctx_t *ctx)
         message("CPX", l, 5, PF_RED);
     }
 
-    static const char *const items[] = {"Apps", "WebUI", "Wi-Fi", "Settings", "About"};
     int sel = 0;
     while (1) {
-        char ttl[PF_UI_COLS];
-        snprintf(ttl, sizeof(ttl), "CPX          %s", esp_app_get_description()->version);
-        int pick = list_menu(ttl, items, 5, &sel, " ;. move  Enter: open", home_status);
+        pf_ui_clear(C_HOME_BG);
+        int pick = home_screen(&sel);
+        pf_ui_clear(C_BG);
         switch (pick) {
         case 0: apps_screen(); break;
         case 1: webui_screen(); break;
