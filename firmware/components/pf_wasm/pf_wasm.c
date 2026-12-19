@@ -465,6 +465,57 @@ static void *wa_realloc(void *ptr, unsigned int size)
     return mem;
 }
 
+/*
+ * WAMR's ESP-IDF port allocates linear memory with os_mmap() (heap_caps_malloc), not
+ * through the allocator above. Wrapped at link time (-Wl,--wrap=os_mmap etc.): a big
+ * non-executable mapping gets the block reserved at boot (pf_arena), so a split heap
+ * no longer stops an app from starting.
+ */
+#define WA_PROT_EXEC 4
+void *__real_os_mmap(void *hint, size_t size, int prot, int flags, int file);
+void __real_os_munmap(void *addr, size_t size);
+void *__real_os_mremap(void *old_addr, size_t old_size, size_t new_size);
+
+void *__wrap_os_mmap(void *hint, size_t size, int prot, int flags, int file)
+{
+    if (!(prot & WA_PROT_EXEC) && size >= 60 * 1024) {
+        void *p = pf_arena_take(size);
+        if (p) {
+            memset(p, 0, size);
+            return p;
+        }
+    }
+    return __real_os_mmap(hint, size, prot, flags, file);
+}
+
+void __wrap_os_munmap(void *addr, size_t size)
+{
+    if (pf_arena_owns(addr)) {
+        pf_arena_give(addr);
+        return;
+    }
+    __real_os_munmap(addr, size);
+}
+
+void *__wrap_os_mremap(void *old_addr, size_t old_size, size_t new_size)
+{
+    if (!pf_arena_owns(old_addr)) {
+        return __real_os_mremap(old_addr, old_size, new_size);
+    }
+    if (new_size <= PF_ARENA_SIZE) {               /* memory.grow inside the block */
+        if (new_size > old_size) {
+            memset((uint8_t *)old_addr + old_size, 0, new_size - old_size);
+        }
+        return old_addr;
+    }
+    void *p = __real_os_mmap(NULL, new_size, 0, 0, -1);
+    if (p) {
+        memcpy(p, old_addr, old_size);
+        pf_arena_give(old_addr);
+    }
+    return p;
+}
+
 void pf_wasm_init(void)
 {
     pf_arena_init();

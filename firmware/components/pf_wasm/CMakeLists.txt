@@ -4,3 +4,6 @@ idf_component_register(
     REQUIRES pf_loader
     PRIV_REQUIRES pf_board espressif__wasm-micro-runtime esp_driver_gpio esp_timer esp_hw_support soc
 )
+
+# linear memory comes from the block reserved at boot (pf_arena), see pf_wasm.c
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=os_mmap" "-Wl,--wrap=os_munmap" "-Wl,--wrap=os_mremap")

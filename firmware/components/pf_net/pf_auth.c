@@ -3,8 +3,8 @@
  * the web API is open, as before.
  *
  * NVS "cide"/webpass = "<salt hex>:<sha256(salt + password) hex>"
- * Browser: POST /auth/login (body = password) -> cookie cide_s (session,
- * kept in RAM, lost at reboot). CLI tools send the password itself in the
+ * Browser: POST /auth/login (body = password) -> cookie cide_s (session, kept
+ * in RTC memory: it survives a reboot or update, not a power-off). CLI tools send the password itself in the
  * X-CIDE-Token header.
  *
  *   GET  /auth          {"required":bool,"ok":bool}
@@ -12,7 +12,9 @@
  *   POST /auth/logout
  */
 #include <stdio.h>
+#include <stddef.h>
 #include <string.h>
+#include "esp_attr.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_http_server.h"
@@ -26,9 +28,28 @@
 static const char *TAG = "pf_auth";
 
 #define SESSIONS 6
+#define SESS_MAGIC 0x43494453u   /* "CIDS" */
 static char s_rec[16 * 2 + 1 + 64 + 1];         /* salt:hash, "" = no password */
-static char s_sessions[SESSIONS][33];
-static int s_next_slot;
+typedef struct {
+    uint32_t magic;
+    int next;
+    char s[SESSIONS][33];
+    uint32_t sum;
+} sess_store_t;
+static RTC_NOINIT_ATTR sess_store_t s_store;     /* survives software resets (OTA, reboot) */
+#define s_sessions  s_store.s
+#define s_next_slot s_store.next
+
+static uint32_t sess_sum(void)
+{
+    uint32_t h = 2166136261u;
+    const uint8_t *p = (const uint8_t *)&s_store;
+    for (size_t i = 0; i < offsetof(sess_store_t, sum); i++) {
+        h = (h ^ p[i]) * 16777619u;
+    }
+    return h;
+}
+#define SESS_SEAL() (s_store.sum = sess_sum())
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 
 static void hex(const uint8_t *b, size_t n, char *out)
@@ -108,6 +129,7 @@ esp_err_t pf_auth_set_password(const char *pw)
     portENTER_CRITICAL(&s_mux);
     strlcpy(s_rec, rec, sizeof(s_rec));
     memset(s_sessions, 0, sizeof(s_sessions));   /* sign everyone out */
+    SESS_SEAL();
     portEXIT_CRITICAL(&s_mux);
     ESP_LOGI(TAG, "web password %s", rec[0] ? "set" : "removed");
     return ESP_OK;
@@ -115,6 +137,14 @@ esp_err_t pf_auth_set_password(const char *pw)
 
 void pf_auth_init(const char *legacy_token)
 {
+    if (s_store.magic != SESS_MAGIC || s_store.sum != sess_sum() || s_store.next < 0 || s_store.next >= SESSIONS) {
+        memset(&s_store, 0, sizeof(s_store));        /* power-on: RTC memory holds garbage */
+        s_store.magic = SESS_MAGIC;
+        SESS_SEAL();
+    }
+    for (int i = 0; i < SESSIONS; i++) {
+        s_store.s[i][32] = '\0';
+    }
     nvs_handle_t nh;
     if (nvs_open("cide", NVS_READONLY, &nh) == ESP_OK) {
         size_t len = sizeof(s_rec);
@@ -200,6 +230,7 @@ static esp_err_t h_login(httpd_req_t *req)
     portENTER_CRITICAL(&s_mux);
     strlcpy(s_sessions[s_next_slot], tok, sizeof(s_sessions[0]));
     s_next_slot = (s_next_slot + 1) % SESSIONS;
+    SESS_SEAL();
     portEXIT_CRITICAL(&s_mux);
     static char cookie[96];   /* must live until the response is sent */
     snprintf(cookie, sizeof(cookie), "cide_s=%s; Path=/; HttpOnly; SameSite=Strict", tok);
@@ -218,6 +249,7 @@ static esp_err_t h_logout(httpd_req_t *req)
                 s_sessions[i][0] = '\0';
             }
         }
+        SESS_SEAL();
         portEXIT_CRITICAL(&s_mux);
     }
     httpd_resp_set_hdr(req, "Set-Cookie", "cide_s=; Path=/; Max-Age=0");
