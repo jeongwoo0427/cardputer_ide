@@ -457,12 +457,15 @@ static esp_err_t h_update(httpd_req_t *req)
     return httpd_resp_sendstr(req, json);
 }
 
+static void (*s_extra_reg)(httpd_handle_t);
+void pf_http_set_extra(void (*reg)(httpd_handle_t)) { s_extra_reg = reg; }
+
 esp_err_t pf_http_start(void)
 {
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.uri_match_fn = httpd_uri_match_wildcard;
     cfg.stack_size = 6144;
-    cfg.max_uri_handlers = 30;
+    cfg.max_uri_handlers = 40;
     cfg.recv_wait_timeout = 10;
     cfg.lru_purge_enable = true;
 
@@ -487,6 +490,9 @@ esp_err_t pf_http_start(void)
     }
     pf_auth_register(srv);
     pf_web_register(srv);
+    if (s_extra_reg) {
+        s_extra_reg(srv);         /* handlers that live outside pf_net (main: /device) */
+    }
     pf_files_register(srv);   /* has the catch-all GET: keep last */
     ESP_LOGI(TAG, "HTTP API on port %d", cfg.server_port);
     return ESP_OK;

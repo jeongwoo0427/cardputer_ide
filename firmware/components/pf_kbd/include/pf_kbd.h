@@ -50,6 +50,9 @@ bool pf_kbd_get(pf_key_t *out, TickType_t wait);
 /** Drop any queued key presses. */
 void pf_kbd_flush(void);
 
+/** Before deep sleep: stop reading keys and clear the controller so its INT line idles high. */
+void pf_kbd_prepare_sleep(void);
+
 /** Is G0 currently held down? */
 bool pf_kbd_g0_down(void);
 

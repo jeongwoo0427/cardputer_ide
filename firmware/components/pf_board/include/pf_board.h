@@ -46,6 +46,33 @@ void pf_board_battery(pf_battery_t *out);
 /** How to tell whether a USB host is connected (set by the USB code). */
 void pf_board_set_usb_probe(bool (*fn)(void));
 
+/* ---- display backlight + idle (pf_idle.c) ---- */
+typedef struct {
+    uint8_t  bright;       /* backlight %, normal */
+    uint8_t  dim_bright;   /* backlight % when dimmed */
+    uint16_t t_dim;        /* seconds without a key until dim (0 = never) */
+    uint16_t t_off;        /* ... until the backlight goes off */
+    uint16_t t_sleep;      /* ... until deep sleep (a key or G0 wakes = reboot) */
+} pf_power_cfg_t;
+
+/** Take over the backlight (after NVS and the LCD are up) and start the idle timer. */
+void pf_power_start(void);
+/** A key was pressed. Returns true if the screen was off (that key only wakes it). */
+bool pf_power_activity(void);
+/** Screen on now (an app starts, or an app finished and may have taken GPIO38). */
+void pf_power_wake(void);
+void pf_power_get(pf_power_cfg_t *out);
+/** Save (NVS "cide") and apply. */
+void pf_power_set(const pf_power_cfg_t *cfg);
+/** Show a brightness for a moment without saving (slider preview). */
+void pf_power_preview(int pct);
+/** 0 on, 1 dimmed, 2 off */
+int pf_power_state(void);
+/** Called right before deep sleep (stop Wi-Fi, clear the keyboard, LCD off). */
+void pf_power_set_pre_sleep(void (*fn)(void));
+/** Deep sleep in about half a second. */
+void pf_power_sleep_now(void);
+
 #ifdef __cplusplus
 }
 #endif

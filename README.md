@@ -16,4 +16,4 @@ M5Stack Cardputer ADV에서 임베디드 기기 제어를 C(와 Python)로 배�
 USB 포트는 기본이 **네트워크 모드**(CDC-ECM: macOS·Linux·iPadOS·Android)라 esptool이 안 붙는다. USB로 구워야 하면 카드퓨터 Settings → "Reboot for flashing (USB serial)" (flash-usb.command는 접속되면 이걸 자동으로 요청한다).
 
 - 계획서: [docs/PLAN.md](docs/PLAN.md) · 환경 준비: [docs/SETUP-macos.md](docs/SETUP-macos.md)
-- 현재: **0.9.1** — 아이콘 앱 그리드, 배터리·와이파이 표시, USB 네트워크, OTA, IDE 단축키/설정/읽기전용
+- 현재: **0.9.3** — 화면 밝기·자동 어둡게/끄기/잠자기, IDE 설정창(모든 설정·기기 제어), 다크/라이트 테마, 인터넷 업데이트, 아이콘 앱 그리드, USB 네트워크, OTA

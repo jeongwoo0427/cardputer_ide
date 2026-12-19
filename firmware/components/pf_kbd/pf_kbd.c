@@ -16,6 +16,7 @@
 #include "driver/gpio.h"
 #include "esp_log.h"
 #include "board_pins.h"
+#include "pf_board.h"
 #include "pf_kbd.h"
 
 static const char *TAG = "pf_kbd";
@@ -105,11 +106,13 @@ static void handle_event(uint8_t ev)
     uint8_t mod = kv->normal == K_SHIFT ? PF_MOD_SHIFT : kv->normal == K_FN ? PF_MOD_FN
                 : kv->normal == K_CTRL ? PF_MOD_CTRL : kv->normal == K_ALT ? PF_MOD_ALT
                 : kv->normal == K_OPT ? PF_MOD_OPT : 0;
+    /* any press is activity; the press that turns the screen back on does nothing else */
+    bool waking = pressed && pf_power_activity();
     if (mod) {
         s_mods = pressed ? (s_mods | mod) : (s_mods & ~mod);
         return;
     }
-    if (!pressed) {
+    if (!pressed || waking) {
         return;
     }
     uint16_t key = kv->normal;
@@ -139,7 +142,7 @@ static void kbd_task(void *arg)
         wr(REG_INT_STAT, INT_K_INT);   /* clear; stays set if more events arrived */
 
         bool g0 = gpio_get_level(BOARD_BTN_G0) == 0;
-        if (g0 && !g0_prev) {
+        if (g0 && !g0_prev && !pf_power_activity()) {
             push(PF_KEY_G0, 0xFF, 0xFF);
         }
         g0_prev = g0;
@@ -187,6 +190,19 @@ esp_err_t pf_kbd_init(i2c_master_bus_handle_t bus)
     gpio_isr_handler_add(BOARD_KBD_INT, on_int, NULL);
     ESP_LOGI(TAG, "keyboard ready");
     return ESP_OK;
+}
+
+void pf_kbd_prepare_sleep(void)
+{
+    gpio_isr_handler_remove(BOARD_KBD_INT);
+    if (s_task) {
+        vTaskSuspend(s_task);
+    }
+    uint8_t ev, ec;
+    for (int i = 0; i < 32 && rd(REG_KEY_LCK_EC, &ec) == ESP_OK && (ec & 0x0F); i++) {
+        rd(REG_KEY_EVENT_A, &ev);
+    }
+    wr(REG_INT_STAT, 0x03);     /* INT back high, so only a new key pulls it low */
 }
 
 bool pf_kbd_get(pf_key_t *out, TickType_t wait)

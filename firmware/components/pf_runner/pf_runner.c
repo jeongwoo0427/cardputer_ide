@@ -16,6 +16,7 @@
 #include "pf_wasm.h"
 #include "pf_python.h"
 #include "pf_crumb.h"
+#include "pf_board.h"
 
 static const char *TAG = "pf_runner";
 
@@ -146,6 +147,7 @@ static void *runner_thread(void *arg)
     run_req_t req;
     while (1) {
         xQueueReceive(s_queue, &req, portMAX_DELAY);
+        pf_power_wake();            /* screen on for the app (also when started from the IDE) */
 
         char path[64];
         pf_app_kind_t kind = pf_app_find(req.app, path, sizeof(path));
@@ -179,6 +181,7 @@ static void *runner_thread(void *arg)
                    (int)res.heap_before - (int)res.heap_after);
         }
         fflush(stdout);
+        pf_power_wake();            /* the app may have used GPIO38 (backlight) itself */
 
         portENTER_CRITICAL(&s_mux);
         s_status.last = res;

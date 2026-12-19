@@ -36,6 +36,9 @@ esp_err_t pf_ui_init(void);
 void pf_ui_fill(int x, int y, int w, int h, uint16_t color);
 void pf_ui_clear(uint16_t color);
 
+/** Panel off + sleep (before deep sleep). */
+void pf_ui_display_off(void);
+
 /** Change the panel RAM offset at runtime (used by the orientation test). */
 void pf_ui_set_gap(int gap_x, int gap_y);
 

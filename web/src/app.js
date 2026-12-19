@@ -170,10 +170,11 @@ const compilerReady = askWorker({ type: 'init' }).then((r) => {
 
 const vimMode = new Compartment();
 const prefsComp = new Compartment();
+const themeComp = new Compartment();
 const roComp = new Compartment();
 
 /* ---- IDE settings: SD card CardputerIDE/ide/settings.json (cached in localStorage for a fast start) ---- */
-const DEFAULT_SETTINGS = { vim: false, fontSize: 13.5, tabSize: 4, wordWrap: false,
+const DEFAULT_SETTINGS = { theme: 'dark', vim: false, fontSize: 13.5, tabSize: 4, wordWrap: false,
   readOnly: ['CardputerIDE/www', 'CardputerIDE/apps'], keybindings: {} };
 let settings = { ...DEFAULT_SETTINGS };
 try { settings = parseSettings(localStorage.getItem('cide.settings') || '{}'); } catch { /* ignore */ }
@@ -217,16 +218,48 @@ const prefsExt = () => [
   settings.wordWrap ? EditorView.lineWrapping : [],
   EditorView.theme({ '&': { fontSize: `${Math.max(8, Math.min(32, +settings.fontSize || 13.5))}px` } }),
 ];
+/* ---- theme: dark / light / system ---- */
+const darkMq = matchMedia('(prefers-color-scheme: dark)');
+const resolvedTheme = () => (settings.theme === 'system' ? (darkMq.matches ? 'dark' : 'light') : settings.theme === 'light' ? 'light' : 'dark');
+const lightEditor = EditorView.theme({
+  '&': { backgroundColor: '#ffffff', color: '#1f1f1f' },
+  '.cm-gutters': { backgroundColor: '#ffffff', color: '#6e7681', border: 'none' },
+  '.cm-activeLine': { backgroundColor: '#f3f6fb' }, '.cm-activeLineGutter': { backgroundColor: '#f3f6fb' },
+  '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': { backgroundColor: '#add6ff !important' },
+  '.cm-cursor': { borderLeftColor: '#1f1f1f' },
+}, { dark: false });
+const darkEditor = [oneDark, EditorView.theme({ '&': { backgroundColor: '#1f1f1f' }, '.cm-gutters': { backgroundColor: '#1f1f1f' } }, { dark: true })];
+const themeExt = () => (resolvedTheme() === 'light' ? lightEditor : darkEditor);
+const THEME_ICON = {
+  dark: '<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
+  light: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+  system: '<svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 4.5h7.5a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5H12z" fill="currentColor" opacity=".45"/><path d="M8 20h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+};
+function applyTheme() {
+  document.documentElement.dataset.theme = resolvedTheme();
+  const th = ['dark', 'light', 'system'].includes(settings.theme) ? settings.theme : 'dark';
+  $('themebtn').innerHTML = THEME_ICON[th];
+  $('themebtn').title = `Theme: ${th} — click for ${({ dark: 'light', light: 'system', system: 'dark' })[th]}`;
+}
+darkMq.addEventListener('change', () => { if (settings.theme === 'system') applySettings(); });
+function cycleTheme() {
+  const order = ['dark', 'light', 'system'];
+  settings.theme = order[(order.indexOf(settings.theme) + 1) % 3];
+  applySettings(); saveSettings();
+  setRun(`theme: ${settings.theme}`);
+}
+
 function applySettings() {
   keymapReady && keys.setOverrides(settings.keybindings);
   useVim = !!settings.vim;
+  applyTheme();
   for (const t of tabs) if (t.kind === 'text') {
-    t.state = t.state.update({ effects: [vimMode.reconfigure(useVim ? vim() : []), prefsComp.reconfigure(prefsExt())] }).state;
+    t.state = t.state.update({ effects: [vimMode.reconfigure(useVim ? vim() : []), prefsComp.reconfigure(prefsExt()), themeComp.reconfigure(themeExt())] }).state;
   }
   const t = activeTab();
   if (t && t.kind === 'text') view.setState(t.state);
   $('sb-vim').textContent = useVim ? 'VIM' : 'vim off';
-  if (t && t.kind === 'settings') renderSettings();
+  if (!$('settings-dlg').hidden && sdTab === 'editor') renderSettingsDlg();
 }
 const langOf = (path) => {
   const ext = path.split('.').pop().toLowerCase();
@@ -249,8 +282,7 @@ function extensions(lang, ro = false) {
     autocompletion(), highlightActiveLine(), highlightSelectionMatches(),
     syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
     lang === 'c' ? cpp() : lang === 'py' ? python() : [],
-    oneDark,
-    EditorView.theme({ '&': { backgroundColor: '#1f1f1f' }, '.cm-gutters': { backgroundColor: '#1f1f1f' } }, { dark: true }),
+    themeComp.of(themeExt()),
     keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, indentWithTab]),
     EditorView.updateListener.of((u) => {
       const t = activeTab();
@@ -377,7 +409,6 @@ function showViewer(t) {
   const v = $('viewer');
   v.innerHTML = '';
   v.className = '';
-  if (t.kind === 'settings') { renderSettings(); return; }
   v.append(el('h3', null, baseName(t.path)), el('p', null, `${t.path} · ${fmtSize(t.size)}`));
   if (t.kind === 'image') {
     const img = el('img');
@@ -1216,12 +1247,8 @@ for (const b of document.querySelectorAll('#activity button[data-view]')) {
     else showView(b.dataset.view);
   };
 }
-$('settingsbtn').onclick = (e) => {
-  const r = e.currentTarget.getBoundingClientRect();
-  ctxMenu([['Command Palette…', () => openPalette('>'), keyHint('palette')], ['Settings', () => openSettings(), keyHint('prefs.settings')],
-    ['Keyboard Shortcuts', () => openSettings('keys'), keyHint('prefs.keys')], ['Toggle Vim Mode', () => setVim(!useVim)], '-',
-    ['Wi-Fi Settings', () => window.open('/wifi', '_blank')], ['Sign Out', signOut]], r.right + 4, r.top - 150);
-};
+$('settingsbtn').onclick = () => openSettings();
+$('themebtn').onclick = () => cycleTheme();
 function drag(sash, onMove) {
   sash.onmousedown = (e) => {
     e.preventDefault();
@@ -1233,16 +1260,124 @@ function drag(sash, onMove) {
 drag($('sash'), (e) => { $('sidebar').style.width = Math.max(160, Math.min(600, e.clientX - 48)) + 'px'; });
 drag($('psash'), (e) => { $('panel').style.height = Math.max(80, Math.min(innerHeight - 200, innerHeight - e.clientY - 22)) + 'px'; });
 
-/* ================= settings page ================= */
+/* ================= settings dialog ================= */
+// Everything in one place: IDE settings, shortcuts, files, and the Cardputer itself (/device, /wifi/*).
 
 let recording = null;      // {id, parts: [], replace}
 let kbFilter = '';
-function openSettings(section) {
-  let i = tabs.findIndex((t) => t.kind === 'settings');
-  if (i < 0) { tabs.push({ path: 'cide://settings', kind: 'settings', dirty: false }); i = tabs.length - 1; }
-  switchTab(i);
-  if (section === 'keys') setTimeout(() => { const f = $('kb-filter'); if (f) { f.scrollIntoView(); f.focus(); } }, 0);
+let sdTab = 'editor';
+let dev = null;            // last GET /device
+const ICO = (d) => `<svg viewBox="0 0 24 24"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const SD_TABS = [
+  ['editor', 'Editor', ICO('M4 5h16v14H4zM8 9l-2 3 2 3M16 9l2 3-2 3M13 8l-2 8')],
+  ['keys', 'Keyboard Shortcuts', ICO('M3 7h18v10H3zM6 10h1M9 10h1M12 10h1M15 10h1M18 10h0M7 14h10')],
+  ['files', 'Files', ICO('M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 14l2 2 4-4')],
+  ['display', 'Display & Power', ICO('M12 3v2M12 19v2M5 12H3M21 12h-2M6.3 6.3 5 5M19 19l-1.3-1.3M6.3 17.7 5 19M19 5l-1.3 1.3M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z')],
+  ['network', 'Wi-Fi & Network', ICO('M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h0')],
+  ['security', 'Password', ICO('M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3')],
+  ['system', 'Device & Updates', ICO('M7 3h10v18H7zM10 6h4M11 18h2')],
+];
+const TIMES = [[0, 'Never'], [30, '30 seconds'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes'], [600, '10 minutes'], [1800, '30 minutes'], [3600, '1 hour']];
+
+function openSettings(tab) {
+  if (tab) sdTab = tab;
+  $('settings-dlg').hidden = false;
+  renderSettingsDlg();
+  if (['display', 'network', 'security', 'system'].includes(sdTab)) loadDevice();
 }
+function closeSettings() {
+  $('settings-dlg').hidden = true;
+  recording = null;
+  focusEditor();
+}
+$('sd-close').onclick = closeSettings;
+$('settings-dlg').addEventListener('mousedown', (e) => { if (e.target === $('settings-dlg')) closeSettings(); });
+
+async function loadDevice() {
+  try { dev = await apiJson('/device'); } catch (e) { dev = { error: e.message }; }
+  if (!$('settings-dlg').hidden) renderSettingsDlg();
+}
+async function putDevice(patch) {
+  try {
+    dev = await apiJson('/device', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
+    return true;
+  } catch (e) { line(`device settings: ${e.message}`, 'err'); return false; }
+}
+
+function renderSettingsDlg() {
+  const nav = $('sd-nav');
+  nav.innerHTML = '';
+  nav.append(el('div', 't', 'SETTINGS'));
+  for (const [id, label, icon] of SD_TABS) {
+    const b = el('button', id === sdTab ? 'on' : '');
+    b.innerHTML = icon;
+    b.append(el('span', null, label));
+    b.onclick = () => { sdTab = id; recording = null; renderSettingsDlg(); if (['display', 'network', 'security', 'system'].includes(id)) loadDevice(); };
+    nav.append(b);
+  }
+  $('sd-title').textContent = SD_TABS.find((t) => t[0] === sdTab)[1];
+  const body = $('sd-body');
+  const keep = body.querySelector('#kb-filter') === document.activeElement;
+  const scroll = body.scrollTop;
+  body.innerHTML = '';
+  ({ editor: tabEditor, keys: tabKeys, files: tabFiles, display: tabDisplay, network: tabNetwork,
+    security: tabSecurity, system: tabSystem })[sdTab](body);
+  body.scrollTop = scroll;
+  if (keep) { const ff = $('kb-filter'); ff.focus(); ff.setSelectionRange(ff.value.length, ff.value.length); }
+}
+
+/* ---- small builders ---- */
+function field(label, desc, ...inputs) {
+  const r = el('div', 'set-row');
+  const l = el('div', 'set-l');
+  l.append(el('div', 'set-name', label), el('div', 'set-desc', desc));
+  r.append(l, ...inputs);
+  return r;
+}
+function btn(text, fn, cls = '') { const b = el('button', 'b ' + cls, text); b.onclick = fn; return b; }
+function select(options, value, onchange) {
+  const s = el('select');
+  for (const [v, t] of options) { const o = el('option', null, t); o.value = String(v); s.append(o); }
+  s.value = String(value);
+  if (s.value !== String(value)) { const o = el('option', null, String(value)); o.value = String(value); s.append(o); s.value = String(value); }
+  s.onchange = () => onchange(s.value);
+  return s;
+}
+function check(value, onchange) { const c = el('input'); c.type = 'checkbox'; c.checked = !!value; c.onchange = () => onchange(c.checked); return c; }
+function needDevice(body) {
+  if (dev && !dev.error) return true;
+  body.append(el('p', 'note', dev && dev.error ? `Cannot reach the Cardputer: ${dev.error}` : 'Loading from the Cardputer…'));
+  if (dev && dev.error) body.append(el('div', 'btns'), btn('Retry', loadDevice));
+  return false;
+}
+const setIde = (k, v) => { settings[k] = v; applySettings(); saveSettings(); };
+
+/* ---- Editor ---- */
+function tabEditor(body) {
+  body.append(el('p', 'note', `Saved on the SD card: ${SETTINGS_PATH.slice(1)}`));
+  body.append(
+    field('Theme', 'Dark, light, or follow the computer. Also the button above the gear.',
+      select([['dark', 'Dark'], ['light', 'Light'], ['system', 'System']], settings.theme || 'dark', (v) => setIde('theme', v))),
+    field('Vim mode', 'Vim keys in the editor. Ctrl+h/j/k/l move between explorer, editor and panel; Shift+H/L switch tabs; Shift+T closes.',
+      check(settings.vim, (v) => setIde('vim', v))),
+    field('Font size', 'Editor font size in px (⌘= / ⌘- too).', (() => {
+      const n = el('input'); n.type = 'number'; n.min = 9; n.max = 28; n.step = 0.5; n.value = settings.fontSize;
+      n.onchange = () => { const x = +n.value; if (x >= 9 && x <= 28) setIde('fontSize', x); };
+      return n;
+    })()),
+    field('Tab size', 'Spaces per indent level (also used by Format Document).', (() => {
+      const n = el('input'); n.type = 'number'; n.min = 1; n.max = 8; n.value = settings.tabSize;
+      n.onchange = () => { const x = +n.value; if (x >= 1 && x <= 8) setIde('tabSize', x); };
+      return n;
+    })()),
+    field('Word wrap', 'Wrap long lines in the editor.', check(settings.wordWrap, (v) => setIde('wordWrap', v))),
+  );
+  const b = el('div', 'btns');
+  b.append(btn('Open settings.json', () => { closeSettings(); openFile(SETTINGS_PATH); }));
+  body.append(b);
+}
+
+/* ---- Keyboard shortcuts ---- */
 function setKeys(id, list) {
   const c = keys.byId.get(id);
   const def = (c.keys || []).map(normalize).join('|');
@@ -1251,51 +1386,14 @@ function setKeys(id, list) {
   settings.keybindings = kb;
   keys.setOverrides(kb);
   saveSettings();
-  renderSettings();
+  renderSettingsDlg();
 }
-function field(label, desc, input) {
-  const r = el('div', 'set-row');
-  const l = el('div', 'set-l');
-  l.append(el('div', 'set-name', label), el('div', 'set-desc', desc));
-  r.append(l, input);
-  return r;
-}
-function renderSettings() {
-  const v = $('viewer');
-  if (activeTab()?.kind !== 'settings') return;
-  const keep = v.querySelector('#kb-filter') === document.activeElement;
-  const scroll = v.scrollTop;
-  v.innerHTML = '';
-  v.className = 'settings';
-  const head = el('div', 'set-head');
-  head.append(el('h2', null, 'Settings'), el('span', 'dim', `saved on the SD card: ${SETTINGS_PATH.slice(1)}`));
-  const json = el('button', null, 'Open settings.json');
-  json.onclick = () => openFile(SETTINGS_PATH);
-  head.append(json);
-  v.append(head, el('h3', null, 'Editor'));
-
-  const chk = (key, label, desc) => {
-    const c = el('input'); c.type = 'checkbox'; c.checked = !!settings[key];
-    c.onchange = () => { settings[key] = c.checked; applySettings(); saveSettings(); };
-    return field(label, desc, c);
-  };
-  const num = (key, label, desc, min, max, step) => {
-    const n = el('input'); n.type = 'number'; n.min = min; n.max = max; n.step = step; n.value = settings[key];
-    n.onchange = () => { const x = +n.value; if (x >= min && x <= max) { settings[key] = x; applySettings(); saveSettings(); } };
-    return field(label, desc, n);
-  };
-  v.append(chk('vim', 'Vim mode', 'Vim keys in the editor. Ctrl+h/j/k/l move between explorer, editor and panel; Shift+H/L switch tabs.'),
-    num('fontSize', 'Font size', 'Editor font size in px.', 9, 28, 0.5),
-    num('tabSize', 'Tab size', 'Spaces per indent level (also used by Format Document).', 1, 8, 1),
-    chk('wordWrap', 'Word wrap', 'Wrap long lines in the editor.'));
-
-  const kh = el('div', 'set-head');
-  kh.append(el('h3', null, 'Keyboard Shortcuts'), el('span', 'dim', 'click ✎ and press the keys (two presses = chord), Enter to save, Esc to cancel'));
-  v.append(kh);
+function tabKeys(body) {
+  body.append(el('p', 'note', 'Click ✎ and press the keys (two presses = chord), Enter to save, Esc to cancel. ＋ adds another key, ↺ resets.'));
   const f = el('input', 'kb-filter');
   f.id = 'kb-filter'; f.placeholder = 'Search commands or keys'; f.value = kbFilter;
-  f.oninput = () => { kbFilter = f.value; renderSettings(); };
-  v.append(f);
+  f.oninput = () => { kbFilter = f.value; renderSettingsDlg(); };
+  body.append(f);
   const table = el('table', 'kb');
   const hr = el('tr');
   for (const h of ['Command', 'Keybinding', 'When', '']) hr.append(el('th', null, h));
@@ -1319,7 +1417,7 @@ function renderSettings() {
         e.preventDefault(); e.stopPropagation();
         const k = eventKey(e);
         if (!k) return;
-        if (k === 'escape') { recording = null; renderSettings(); return; }
+        if (k === 'escape') { recording = null; renderSettingsDlg(); return; }
         if (k === 'enter' && recording.parts.length) {
           const b = portable(recording.parts.join(' '));
           const clash = keys.conflicts(c.id, b);
@@ -1332,7 +1430,7 @@ function renderSettings() {
         recording.parts = recording.parts.length >= 2 ? [k] : [...recording.parts, k];
         box.value = recording.parts.map(formatKey).join(' ');
       };
-      box.onblur = () => setTimeout(() => { if (recording && recording.id === c.id) { recording = null; renderSettings(); } }, 150);
+      box.onblur = () => setTimeout(() => { if (recording && recording.id === c.id) { recording = null; renderSettingsDlg(); } }, 150);
     } else {
       for (const k of list) {
         const chip = el('kbd', null, formatKey(k));
@@ -1343,20 +1441,237 @@ function renderSettings() {
       if (!list.length) kt.append(el('span', 'dim', '—'));
     }
     const acts = el('td', 'acts');
-    const btn = (txt, title, fn) => { const b = el('button', 'ib', txt); b.title = title; b.onclick = fn; acts.append(b); };
-    btn('✎', 'Change keybinding', () => { recording = { id: c.id, parts: [], replace: true }; renderSettings(); });
-    btn('＋', 'Add another keybinding', () => { recording = { id: c.id, parts: [], replace: false }; renderSettings(); });
-    if (list.length) btn('✕', 'Remove keybinding', () => setKeys(c.id, []));
-    if (keys.isCustom(c.id)) btn('↺', 'Reset to default', () => setKeys(c.id, null));
+    const ib = (txt, title, fn) => { const b = el('button', 'ib', txt); b.title = title; b.onclick = fn; acts.append(b); };
+    ib('✎', 'Change keybinding', () => { recording = { id: c.id, parts: [], replace: true }; renderSettingsDlg(); });
+    ib('＋', 'Add another keybinding', () => { recording = { id: c.id, parts: [], replace: false }; renderSettingsDlg(); });
+    if (list.length) ib('✕', 'Remove keybinding', () => setKeys(c.id, []));
+    if (keys.isCustom(c.id)) ib('↺', 'Reset to default', () => setKeys(c.id, null));
     tr.append(name, kt, el('td', 'when', WHEN_LABEL[c.when] || c.when), acts);
     table.append(tr);
   }
-  v.append(table);
-  const reset = el('button', null, 'Reset all shortcuts');
-  reset.onclick = async () => { if (await confirmDlg('Reset shortcuts', 'Reset every keyboard shortcut to the default?', 'Reset')) { settings.keybindings = {}; keys.setOverrides({}); saveSettings(); renderSettings(); } };
-  v.append(reset);
-  v.scrollTop = scroll;
-  if (keep) { const ff = $('kb-filter'); ff.focus(); ff.setSelectionRange(ff.value.length, ff.value.length); }
+  body.append(table);
+  const b = el('div', 'btns');
+  b.append(btn('Reset all shortcuts', async () => {
+    if (await confirmDlg('Reset shortcuts', 'Reset every keyboard shortcut to the default?', 'Reset')) {
+      settings.keybindings = {}; keys.setOverrides({}); saveSettings(); renderSettingsDlg();
+    }
+  }));
+  body.append(b);
+}
+
+/* ---- Files ---- */
+function tabFiles(body) {
+  body.append(el('h3', null, 'Read-only files'),
+    el('p', 'note', 'One SD card path per line (files or folders). They show dimmed at the bottom of their folder; editing, renaming, moving or deleting them asks once more.'));
+  const ta = el('textarea');
+  ta.value = roList().map((p) => p.slice(1)).join('\n');
+  const msg = el('div', 'msg');
+  const b = el('div', 'btns');
+  b.append(btn('Save', () => {
+    settings.readOnly = ta.value.split('\n').map((x) => x.trim().replace(/^\/+|\/+$/g, '')).filter(Boolean);
+    applySettings(); saveSettings(); renderTree();
+    msg.textContent = 'saved'; msg.className = 'msg ok';
+  }, 'primary'), btn('Restore default', () => { ta.value = DEFAULT_SETTINGS.readOnly.join('\n'); }));
+  body.append(ta, b, msg);
+  body.append(el('h3', null, 'Folders on the SD card'));
+  const kv = el('div', 'kv');
+  for (const [k, v] of [['App sources', `${SRC.slice(1)}/<app>/`], ['Built apps', `${APPS.slice(1)}/`], ['Web IDE', 'CardputerIDE/www/'], ['IDE settings', SETTINGS_PATH.slice(1)]]) {
+    kv.append(el('span', 'k', k), el('span', null, v));
+  }
+  body.append(kv);
+}
+
+/* ---- Display & power (Cardputer) ---- */
+let previewTimer = 0;
+function slider(min, max, value, onPreview, onSave) {
+  const wrap = el('span');
+  wrap.style.display = 'inline-flex'; wrap.style.alignItems = 'center'; wrap.style.gap = '10px';
+  const r = el('input'); r.type = 'range'; r.min = min; r.max = max; r.value = value;
+  const v = el('span', 'val', `${value}%`);
+  r.oninput = () => {
+    v.textContent = `${r.value}%`;
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(() => onPreview(+r.value), 60);
+  };
+  r.onchange = () => onSave(+r.value);
+  wrap.append(r, v);
+  return wrap;
+}
+const preview = (pct) => api('/device/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brightness: pct }) }).catch(() => {});
+function tabDisplay(body) {
+  if (!needDevice(body)) return;
+  body.append(el('p', 'note', 'Only key presses on the Cardputer count as activity. Running an app (also from the IDE) turns the screen back on.'));
+  body.append(el('h3', null, 'Brightness'),
+    field('Screen brightness', 'Normal backlight level.',
+      slider(5, 100, dev.brightness, preview, (x) => putDevice({ brightness: x }))),
+    field('Dimmed brightness', 'Backlight level after "Dim after".',
+      slider(1, 100, dev.dim_brightness, preview, async (x) => { await putDevice({ dim_brightness: x }); })),
+    el('h3', null, 'When idle'),
+    field('Dim after', 'No key pressed for this long: dim the screen.',
+      select(TIMES, dev.dim_after, (v) => putDevice({ dim_after: +v }))),
+    field('Screen off after', 'Backlight off. The next key turns it on (that key does nothing else).',
+      select(TIMES, dev.off_after, (v) => putDevice({ off_after: +v }))),
+    field('Sleep after', 'Deep sleep: Wi-Fi off, almost no power. Any key or the G0 button wakes it (it starts again).',
+      select(TIMES, dev.sleep_after, (v) => putDevice({ sleep_after: +v }))),
+  );
+  const b = el('div', 'btns');
+  b.append(btn('Sleep now', async () => {
+    if (!(await confirmDlg('Sleep now', 'Put the Cardputer into deep sleep now? The IDE loses the connection until you press a key on it.', 'Sleep'))) return;
+    await api('/device/sleep', { method: 'POST' }).catch(() => {});
+    line('Cardputer is going to sleep — press any key on it to wake it', 'dim');
+  }));
+  body.append(b);
+}
+
+/* ---- Wi-Fi & network ---- */
+let wifi = null, scanResult = null, scanning = false, wifiMsg = '';
+async function loadWifi() {
+  try { wifi = await apiJson('/wifi/status'); } catch (e) { wifi = { error: e.message }; }
+  if (!$('settings-dlg').hidden && sdTab === 'network') renderSettingsDlg();
+}
+const form = (o) => Object.entries(o).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
+const postForm = (url, o) => api(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form(o) });
+function bars(rssi) {
+  const n = rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : rssi ? 1 : 0;
+  const b = el('span', 'bars');
+  for (let i = 0; i < 4; i++) { const x = el('i', i < n ? 'on' : ''); x.style.height = `${4 + i * 3}px`; b.append(x); }
+  return b;
+}
+async function joinWifi(ssid, open, saved) {
+  let pass = '';
+  if (!open && !saved) {
+    pass = await ask(`Join ${ssid}`, 'Password', '');
+    if (pass === null) return;
+  }
+  if (!(await modal({ title: 'Join network', body: `Join "${ssid}"?\n\nIf this computer reaches the Cardputer over the current Wi-Fi, the IDE may lose the connection until both are on the same network.`, ok: 'Join' }))) return;
+  wifiMsg = `joining ${ssid}…`;
+  renderSettingsDlg();
+  try {
+    const r = await apiJson('/wifi/join', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form(saved && !pass ? { ssid } : { ssid, pass }) });
+    for (let i = 0; i < 40; i++) {
+      await new Promise((res) => setTimeout(res, 1000));
+      const st = await apiJson('/wifi/status').catch(() => null);
+      if (st && st.join_done_id >= r.id) { wifi = st; wifiMsg = st.join_ok ? `connected to ${ssid}` : `could not join ${ssid}: ${st.reason}`; break; }
+    }
+  } catch (e) { wifiMsg = `join failed: ${e.message}`; }
+  renderSettingsDlg();
+}
+function tabNetwork(body) {
+  if (!needDevice(body)) return;
+  if (!wifi) { loadWifi(); body.append(el('p', 'note', 'Loading…')); return; }
+  if (wifi.error) { body.append(el('p', 'note', wifi.error)); return; }
+  body.append(el('h3', null, 'Wi-Fi'));
+  const kv = el('div', 'kv');
+  const st = el('span');
+  st.append(`${wifi.state}${wifi.ssid ? ' · ' + wifi.ssid : ''} `, wifi.state === 'connected' ? bars(wifi.rssi) : '');
+  kv.append(el('span', 'k', 'Status'), st, el('span', 'k', 'Address'), el('span', null, wifi.ip ? `${wifi.ip}  ·  ${wifi.host}.local` : '—'));
+  body.append(kv);
+  if (wifiMsg) body.append(el('div', 'msg' + (/could not|failed/.test(wifiMsg) ? ' err' : ' ok'), wifiMsg));
+  body.append(el('h3', null, 'Saved networks'));
+  const saved = el('div', 'list');
+  if (!wifi.saved.length) saved.append(el('div', 'li dim', 'none yet'));
+  for (const s of wifi.saved) {
+    const li = el('div', 'li');
+    li.append(el('span', 'grow', s));
+    if (s === wifi.ssid && wifi.state === 'connected') li.append(el('span', 'pill ok', 'connected'));
+    else li.append(btn('Connect', () => joinWifi(s, false, true)));
+    li.append(btn('Forget', async () => {
+      if (!(await confirmDlg('Forget network', `Forget "${s}"? The Cardputer stops joining it.`, 'Forget'))) return;
+      await postForm('/wifi/forget', { ssid: s }).catch((e) => line(e.message, 'err'));
+      loadWifi();
+    }));
+    saved.append(li);
+  }
+  body.append(saved);
+  const h = el('h3', null, 'Networks nearby ');
+  body.append(h);
+  const sb = el('div', 'btns');
+  sb.append(btn(scanning ? 'Scanning…' : 'Scan', async () => {
+    if (scanning) return;
+    scanning = true; renderSettingsDlg();
+    try { scanResult = await apiJson('/wifi/scan'); } catch (e) { scanResult = []; wifiMsg = `scan failed: ${e.message}`; }
+    scanning = false; renderSettingsDlg();
+  }));
+  body.append(sb);
+  if (scanResult) {
+    const list = el('div', 'list');
+    if (!scanResult.length) list.append(el('div', 'li dim', 'no networks found'));
+    for (const n of scanResult) {
+      const li = el('div', 'li');
+      li.append(bars(n.rssi), el('span', 'grow', n.ssid), el('span', 'pill', n.open ? 'open' : '🔒'));
+      if (n.saved) li.append(el('span', 'pill', 'saved'));
+      li.append(btn('Join', () => joinWifi(n.ssid, n.open, n.saved)));
+      list.append(li);
+    }
+    body.append(list);
+  }
+  body.append(el('h3', null, 'Hotspot'),
+    field('Start a hotspot when no Wi-Fi works', `The Cardputer opens its own network (${dev.hotspot_ssid || 'CardputerIDE-xxxx'}); its password and a QR code are in WebUI on the Cardputer.`,
+      check(dev.auto_hotspot, (v) => putDevice({ auto_hotspot: v }))),
+    el('h3', null, 'USB'),
+    field('USB port', `Network: the cable is a wired network (http://192.168.7.1/). Serial: for esptool and the serial log. Now: ${dev.usb_mode_now}${dev.usb_link ? ' (connected)' : ''}. Takes effect after a reboot.`,
+      select([['network', 'Network'], ['serial', 'Serial']], dev.usb_mode, (v) => putDevice({ usb_mode: v }).then(() => renderSettingsDlg()))),
+  );
+}
+
+/* ---- Password ---- */
+function tabSecurity(body) {
+  if (!needDevice(body)) return;
+  body.append(el('p', 'note', dev.password_set
+    ? 'The IDE asks for a password. It can also be changed on the Cardputer (WebUI menu).'
+    : 'No password: anyone on the same network can open the IDE.'));
+  const a = el('input'); a.type = 'password'; a.placeholder = 'New password (4-64 characters)'; a.autocomplete = 'new-password';
+  const b2 = el('input'); b2.type = 'password'; b2.placeholder = 'Repeat it'; b2.autocomplete = 'new-password';
+  const msg = el('div', 'msg');
+  const set = async (pw) => {
+    try {
+      dev = await apiJson('/device/password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw }) });
+      msg.className = 'msg ok'; msg.textContent = pw ? 'password saved — sign in again' : 'password removed';
+      setTimeout(() => (pw ? location.reload() : renderSettingsDlg()), 900);
+    } catch (e) { msg.className = 'msg err'; msg.textContent = e.message; }
+  };
+  body.append(el('h3', null, dev.password_set ? 'Change password' : 'Set a password'),
+    field('New password', 'Signs out every browser.', a), field('Repeat', '', b2));
+  const bt = el('div', 'btns');
+  bt.append(btn(dev.password_set ? 'Change' : 'Set password', () => {
+    if (a.value.length < 4) { msg.className = 'msg err'; msg.textContent = 'at least 4 characters'; return; }
+    if (a.value !== b2.value) { msg.className = 'msg err'; msg.textContent = 'the two passwords differ'; return; }
+    set(a.value);
+  }, 'primary'));
+  if (dev.password_set) {
+    bt.append(btn('Remove password', async () => {
+      if (await confirmDlg('Remove password', 'Anyone on the same network will be able to open the IDE. Remove the password?', 'Remove')) set('');
+    }, 'danger'), btn('Sign out', () => signOut()));
+  }
+  body.append(bt, msg);
+}
+
+/* ---- Device & updates ---- */
+function tabSystem(body) {
+  if (!needDevice(body)) return;
+  const kv = el('div', 'kv');
+  const bat = dev.battery >= 0 ? `${dev.battery}%  (${(dev.battery_mv / 1000).toFixed(2)} V${dev.charging ? ', charging' : dev.usb_power ? ', on USB' : ''})` : (dev.usb_power ? 'no battery (USB power)' : '—');
+  for (const [k, v] of [['Firmware', `v${dev.version}`], ['Battery', bat], ['Name', `${dev.host}.local`], ['USB', `${dev.usb_mode_now}${dev.usb_link ? ', connected' : ''}`]]) {
+    kv.append(el('span', 'k', k), el('span', null, v));
+  }
+  body.append(kv);
+  body.append(el('h3', null, 'Updates'), el('p', 'note', 'Downloads the newest firmware and web IDE from the internet (the Cardputer needs Wi-Fi with internet). A firmware that does not start goes back to the current one by itself.'));
+  const u = el('div', 'btns');
+  u.append(btn('Check for updates', () => { closeSettings(); checkUpdates(); }, 'primary'), btn('Install firmware from a file…', () => { closeSettings(); updateFirmware(); }));
+  body.append(u);
+  body.append(el('h3', null, 'Restart'));
+  const r = el('div', 'btns');
+  r.append(btn('Stop the running app', () => stop()), btn('Reboot', () => { closeSettings(); reboot(); }),
+    btn('Reboot for flashing (USB serial)', async () => {
+      if (!(await confirmDlg('Reboot for flashing', 'Restart once with the USB port as a serial port (for the web installer or esptool)?', 'Reboot'))) return;
+      await api('/reboot?usb=serial', { method: 'POST', raw: true }).catch(() => {});
+      line('restarting with USB serial for one boot', 'dim');
+    }));
+  body.append(r);
+  body.append(el('h3', null, 'Other'));
+  const o = el('div', 'btns');
+  o.append(btn('Command palette', () => { closeSettings(); openPalette('>'); }), btn('Open Wi-Fi page', () => window.open('/wifi', '_blank')));
+  body.append(o);
 }
 
 /* ================= command palette / quick open ================= */
@@ -1609,6 +1924,10 @@ const COMMANDS = [
   C('prefs.keys', 'Preferences: Keyboard Shortcuts', () => openSettings('keys'), ['mod+k mod+s']),
   C('prefs.settingsJson', 'Preferences: Open settings.json', () => openFile(SETTINGS_PATH)),
   C('prefs.vim', 'Preferences: Toggle Vim Mode', () => setVim(!useVim)),
+  C('prefs.theme', 'Preferences: Change Theme (dark / light / system)', () => cycleTheme()),
+  C('prefs.display', 'Device: Display & Power…', () => openSettings('display')),
+  C('prefs.wifi', 'Device: Wi-Fi & Network…', () => openSettings('network')),
+  C('prefs.password', 'Device: Web Password…', () => openSettings('security')),
   C('prefs.wrap', 'Preferences: Toggle Word Wrap', () => { settings.wordWrap = !settings.wordWrap; applySettings(); saveSettings(); }, ['alt+z']),
   C('device.reboot', 'Device: Reboot', () => reboot()),
   C('device.checkUpdates', 'Device: Check for Updates', () => checkUpdates()),
@@ -1641,6 +1960,10 @@ function contextActive(when, e) {
 }
 document.addEventListener('keydown', (e) => {
   if (!$('modal').hidden || !$('login').hidden || recording) return;
+  if (!$('settings-dlg').hidden) {
+    if (e.key === 'Escape') { e.preventDefault(); closeSettings(); }
+    return;
+  }
   if (!$('palette').hidden && e.target === $('pal-input')) {
     const k = eventKey(e);
     if (!k || !/\b(cmd|ctrl)\+|^f\d/.test(k)) return;   // palette keeps its own keys

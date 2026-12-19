@@ -1,0 +1,202 @@
+/*
+ * Backlight (PWM on GPIO38) and idle handling:
+ *   no key for t_dim  -> backlight at dim level
+ *   no key for t_off  -> backlight off (the picture is kept; a key turns it back on)
+ *   no key for t_sleep-> deep sleep; any key or G0 wakes it (it boots again)
+ * 0 = never. Settings live in NVS "cide" (bl, bl_dim, t_dim, t_off, t_sleep).
+ * Only key presses count as activity; an app started from the IDE also wakes the screen.
+ */
+#include <string.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "driver/gpio.h"
+#include "driver/ledc.h"
+#include "driver/rtc_io.h"
+#include "esp_sleep.h"
+#include "esp_timer.h"
+#include "esp_log.h"
+#include "nvs.h"
+#include "board_pins.h"
+#include "pf_board.h"
+
+static const char *TAG = "pf_idle";
+#define NVS_NS "cide"
+
+static pf_power_cfg_t s_cfg = {.bright = 80, .dim_bright = 15, .t_dim = 120, .t_off = 600, .t_sleep = 1800};
+static volatile int64_t s_last_us;
+static volatile int s_state = -1;          /* 0 on, 1 dim, 2 off */
+static volatile int64_t s_sleep_req;       /* "sleep now" asked at this time */
+static void (*s_pre_sleep)(void);
+static bool s_ledc;
+
+static void ledc_attach(void)
+{
+    ledc_timer_config_t t = {
+        .speed_mode = LEDC_LOW_SPEED_MODE,
+        .duty_resolution = LEDC_TIMER_10_BIT,
+        .timer_num = LEDC_TIMER_1,
+        .freq_hz = 5000,
+        .clk_cfg = LEDC_AUTO_CLK,
+    };
+    ledc_timer_config(&t);
+    ledc_channel_config_t c = {
+        .gpio_num = BOARD_LCD_BL,
+        .speed_mode = LEDC_LOW_SPEED_MODE,
+        .channel = LEDC_CHANNEL_1,
+        .timer_sel = LEDC_TIMER_1,
+        .duty = 0,
+    };
+    s_ledc = ledc_channel_config(&c) == ESP_OK;
+}
+
+/* percent -> duty with a rough gamma so steps look even */
+static void set_level(int pct)
+{
+    if (!s_ledc) {
+        return;
+    }
+    pct = pct < 0 ? 0 : pct > 100 ? 100 : pct;
+    uint32_t duty = (uint32_t)(pct * pct * 1023 / 10000);
+    if (pct && !duty) {
+        duty = 1;
+    }
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, duty);
+    ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1);
+}
+
+static void apply_state(int st)
+{
+    s_state = st;
+    set_level(st == 0 ? s_cfg.bright : st == 1 ? s_cfg.dim_bright : 0);
+}
+
+static void load(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) {
+        return;
+    }
+    uint8_t u8;
+    uint16_t u16;
+    if (nvs_get_u8(h, "bl", &u8) == ESP_OK) s_cfg.bright = u8;
+    if (nvs_get_u8(h, "bl_dim", &u8) == ESP_OK) s_cfg.dim_bright = u8;
+    if (nvs_get_u16(h, "t_dim", &u16) == ESP_OK) s_cfg.t_dim = u16;
+    if (nvs_get_u16(h, "t_off", &u16) == ESP_OK) s_cfg.t_off = u16;
+    if (nvs_get_u16(h, "t_sleep", &u16) == ESP_OK) s_cfg.t_sleep = u16;
+    nvs_close(h);
+}
+
+static void enter_sleep(void)
+{
+    ESP_LOGW(TAG, "deep sleep (any key or G0 wakes)");
+    if (s_pre_sleep) {
+        s_pre_sleep();              /* keyboard FIFO cleared, Wi-Fi off, LCD off */
+    }
+    set_level(0);
+    ledc_stop(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, 0);
+    gpio_set_level(BOARD_LCD_BL, 0);
+    gpio_hold_en(BOARD_LCD_BL);
+    gpio_deep_sleep_hold_en();
+    const uint64_t mask = (1ULL << BOARD_BTN_G0) | (1ULL << BOARD_KBD_INT);
+    rtc_gpio_pullup_en(BOARD_BTN_G0);
+    rtc_gpio_pulldown_dis(BOARD_BTN_G0);
+    rtc_gpio_pullup_en(BOARD_KBD_INT);
+    rtc_gpio_pulldown_dis(BOARD_KBD_INT);
+    esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);   /* keep the pull-ups */
+    esp_sleep_enable_ext1_wakeup_io(mask, ESP_EXT1_WAKEUP_ANY_LOW);
+    vTaskDelay(pdMS_TO_TICKS(50));
+    esp_deep_sleep_start();
+}
+
+static void idle_task(void *arg)
+{
+    while (1) {
+        vTaskDelay(pdMS_TO_TICKS(250));
+        int64_t now = esp_timer_get_time();
+        if (s_sleep_req && now - s_sleep_req > 600000) {
+            enter_sleep();
+        }
+        int64_t idle_s = (now - s_last_us) / 1000000;
+        if (s_cfg.t_sleep && idle_s >= s_cfg.t_sleep) {
+            enter_sleep();
+        }
+        int want = (s_cfg.t_off && idle_s >= s_cfg.t_off) ? 2 : (s_cfg.t_dim && idle_s >= s_cfg.t_dim) ? 1 : 0;
+        if (want != s_state) {
+            apply_state(want);
+        }
+    }
+}
+
+void pf_power_start(void)
+{
+    gpio_hold_dis(BOARD_LCD_BL);
+    load();
+    ledc_attach();
+    s_last_us = esp_timer_get_time();
+    apply_state(0);
+    xTaskCreate(idle_task, "pf_idle", 3072, NULL, 2, NULL);
+    esp_sleep_wakeup_cause_t c = esp_sleep_get_wakeup_cause();
+    ESP_LOGI(TAG, "backlight %d%%, dim %ds, off %ds, sleep %ds%s", s_cfg.bright, s_cfg.t_dim, s_cfg.t_off,
+             s_cfg.t_sleep, c == ESP_SLEEP_WAKEUP_EXT1 ? " (woke from sleep)" : "");
+}
+
+bool pf_power_activity(void)
+{
+    bool was_off = s_state == 2;
+    s_last_us = esp_timer_get_time();
+    if (s_state != 0) {
+        apply_state(0);
+    }
+    return was_off;
+}
+
+void pf_power_wake(void)
+{
+    s_last_us = esp_timer_get_time();
+    if (!s_ledc) {
+        return;
+    }
+    ledc_attach();                  /* an app may have taken GPIO38 as a plain output */
+    apply_state(0);
+}
+
+void pf_power_get(pf_power_cfg_t *out)
+{
+    *out = s_cfg;
+}
+
+static uint8_t clamp_pct(int v, int lo) { return v < lo ? lo : v > 100 ? 100 : v; }
+
+void pf_power_set(const pf_power_cfg_t *c)
+{
+    s_cfg.bright = clamp_pct(c->bright, 5);
+    s_cfg.dim_bright = clamp_pct(c->dim_bright, 1);
+    s_cfg.t_dim = c->t_dim;
+    s_cfg.t_off = c->t_off;
+    s_cfg.t_sleep = c->t_sleep;
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_u8(h, "bl", s_cfg.bright);
+        nvs_set_u8(h, "bl_dim", s_cfg.dim_bright);
+        nvs_set_u16(h, "t_dim", s_cfg.t_dim);
+        nvs_set_u16(h, "t_off", s_cfg.t_off);
+        nvs_set_u16(h, "t_sleep", s_cfg.t_sleep);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    s_last_us = esp_timer_get_time();
+    apply_state(0);                 /* show the new brightness right away */
+}
+
+void pf_power_preview(int pct)
+{
+    s_last_us = esp_timer_get_time();
+    s_state = 0;
+    set_level(pct);
+}
+
+int pf_power_state(void) { return s_state; }
+
+void pf_power_set_pre_sleep(void (*fn)(void)) { s_pre_sleep = fn; }
+
+void pf_power_sleep_now(void) { s_sleep_req = esp_timer_get_time(); }

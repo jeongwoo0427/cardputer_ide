@@ -53,3 +53,19 @@ Defaults (⌘ = mod):
 | vim mode | ⌃h explorer · ⌃l editor · ⌃j panel · ⌃k back up (also ⌃w h/j/k/l) · ⇧H / ⇧L previous / next tab · ⇧T close tab · `gt` `gT` · `:w :wa :make :run :stop :format :q` |
 | explorer focused | j/k move · l/Enter/o open · h close · Tab open keep focus · a new (end with `/` = folder) · r rename · d delete · y / ⇧Y copy name / path · ⇧R refresh · ⇧W collapse · gg / ⇧G · ⇧Enter run app · q back to editor |
 | panel focused | j/k · Enter open problem · ] / [ next / previous tab · c clear · q close |
+
+## Settings dialog (0.9.3)
+
+The gear at the bottom left opens one dialog for everything (⌘, ; the moon/sun button above it switches dark / light / system):
+
+| Tab | What |
+|---|---|
+| Editor | theme, vim, font size, tab size, word wrap |
+| Keyboard Shortcuts | every command; record keys, reset |
+| Files | read-only list (`readOnly` in settings.json) |
+| Display & Power | Cardputer brightness (live preview), dimmed brightness, dim / screen off / deep sleep after (default 2 / 10 / 30 min) |
+| Wi-Fi & Network | status, saved networks (connect / forget), scan + join, auto hotspot, USB port mode |
+| Password | set / change / remove the web password, sign out |
+| Device & Updates | firmware, battery, check for updates, install from file, reboot, reboot for flashing |
+
+Device API behind it: `GET/PUT /device`, `POST /device/preview|password|sleep`, `/wifi/status|scan|join|forget`.

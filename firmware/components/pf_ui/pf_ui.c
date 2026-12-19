@@ -156,6 +156,14 @@ void pf_ui_fill(int x, int y, int w, int h, uint16_t color)
     }
 }
 
+void pf_ui_display_off(void)
+{
+    if (s_panel) {
+        esp_lcd_panel_disp_on_off(s_panel, false);
+        esp_lcd_panel_disp_sleep(s_panel, true);
+    }
+}
+
 void pf_ui_clear(uint16_t color)
 {
     pf_ui_fill(0, 0, BOARD_LCD_WIDTH, BOARD_LCD_HEIGHT, color);

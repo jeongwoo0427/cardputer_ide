@@ -78,6 +78,12 @@ int pf_net_saved(char ssids[][33], int max);
 esp_err_t pf_net_forget(const char *ssid);
 bool pf_net_is_saved(const char *ssid);
 
+/** Register more HTTP handlers when the server starts (call before pf_net_start). */
+#include "esp_http_server.h"
+void pf_http_set_extra(void (*reg)(httpd_handle_t));
+/** Password / session check for a handler; on false it has already sent 401. */
+bool pf_http_authorized(httpd_req_t *req);
+
 /** Serve the HTTP API and mDNS on an extra interface too (e.g. USB network). */
 void pf_net_add_interface(esp_netif_t *nif);
 

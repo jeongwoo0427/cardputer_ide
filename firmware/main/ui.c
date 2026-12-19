@@ -1483,6 +1483,84 @@ static void updates_screen(void)
     }
 }
 
+/* ---------- Settings > Display & power ---------- */
+
+static const uint16_t TIMES[] = {0, 30, 60, 120, 300, 600, 1800, 3600};
+#define NTIMES (sizeof(TIMES) / sizeof(TIMES[0]))
+
+static void fmt_time(char *out, size_t n, uint16_t s)
+{
+    if (!s) {
+        snprintf(out, n, "never");
+    } else if (s < 60) {
+        snprintf(out, n, "%u s", s);
+    } else if (s < 3600) {
+        snprintf(out, n, "%u min", s / 60);
+    } else {
+        snprintf(out, n, "%u h", s / 3600);
+    }
+}
+
+static uint16_t next_time(uint16_t cur)
+{
+    for (size_t i = 0; i < NTIMES; i++) {
+        if (TIMES[i] > cur) {
+            return TIMES[i];
+        }
+    }
+    return TIMES[0];
+}
+
+static void display_screen(void)
+{
+    static const uint8_t DIMS[] = {5, 10, 15, 20, 30, 50};
+    int sel = 0;
+    while (1) {
+        pf_power_cfg_t c;
+        pf_power_get(&c);
+        char l[6][PF_UI_COLS + 1], t[16];
+        snprintf(l[0], sizeof(l[0]), "Brightness: %u%%", c.bright);
+        snprintf(l[1], sizeof(l[1]), "Dim brightness: %u%%", c.dim_bright);
+        fmt_time(t, sizeof(t), c.t_dim);
+        snprintf(l[2], sizeof(l[2]), "Dim after: %s", t);
+        fmt_time(t, sizeof(t), c.t_off);
+        snprintf(l[3], sizeof(l[3]), "Screen off after: %s", t);
+        fmt_time(t, sizeof(t), c.t_sleep);
+        snprintf(l[4], sizeof(l[4]), "Sleep after: %s", t);
+        snprintf(l[5], sizeof(l[5]), "Sleep now");
+        const char *items[] = {l[0], l[1], l[2], l[3], l[4], l[5]};
+        int pick = list_menu("Display & power", items, 6, &sel, " Enter: change  Esc: back", NULL);
+        if (pick < 0) {
+            return;
+        }
+        switch (pick) {
+        case 0: c.bright = c.bright >= 100 ? 10 : (c.bright / 10 + 1) * 10; break;
+        case 1: {
+            size_t i = 0;
+            while (i < sizeof(DIMS) && DIMS[i] <= c.dim_bright) {
+                i++;
+            }
+            c.dim_bright = i < sizeof(DIMS) ? DIMS[i] : DIMS[0];
+            break;
+        }
+        case 2: c.t_dim = next_time(c.t_dim); break;
+        case 3: c.t_off = next_time(c.t_off); break;
+        case 4: c.t_sleep = next_time(c.t_sleep); break;
+        default: {
+            const char *m[] = {"going to sleep", "", "any key or G0 wakes it up"};
+            title("Display & power");
+            clear_body();
+            for (int i = 0; i < 3; i++) {
+                pf_ui_line(ROW_FIRST + i, i ? C_FG : PF_YELLOW, C_BG, m[i]);
+            }
+            pf_power_sleep_now();
+            vTaskDelay(portMAX_DELAY);
+        }
+        }
+        pf_power_set(&c);
+    }
+}
+
 static void settings_screen(void)
 {
     int sel = 0;
@@ -1495,6 +1573,7 @@ static void settings_screen(void)
         snprintf(usbl, sizeof(usbl), "USB: %s%s", usb.saved == PF_USB_NETWORK ? "network" : "serial",
                  usb.saved != usb.mode ? " (reboot)" : "");
         const char *items[] = {
+            "Display & power",
             st.ap_auto ? "Auto hotspot: ON" : "Auto hotspot: OFF",
             usbl,
             "Run self-test",
@@ -1502,10 +1581,15 @@ static void settings_screen(void)
             "Reboot for flashing (USB serial)",
             "Check for updates",
         };
-        int pick = list_menu("Settings", items, 6, &sel, " Enter: select  Esc: back", NULL);
+        int pick = list_menu("Settings", items, 7, &sel, " Enter: select  Esc: back", NULL);
         if (pick < 0) {
             return;
         }
+        if (pick == 0) {
+            display_screen();
+            continue;
+        }
+        pick--;
         if (pick == 0) {
             pf_net_set_ap_auto(!st.ap_auto);
         } else if (pick == 1) {

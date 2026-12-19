@@ -23,6 +23,8 @@
 #include "pf_net.h"
 #include "pf_usb.h"
 #include "pf_update.h"
+#include "esp_wifi.h"
+#include "device_api.h"
 #include "pf_runner.h"
 #include "pf_ui.h"
 #include "pf_wasm.h"
@@ -61,6 +63,13 @@ static void mark_valid(void *arg)
         esp_ota_mark_app_valid_cancel_rollback();
         ESP_LOGI(TAG, "update confirmed: %s is now the good slot", run->label);
     }
+}
+
+static void before_sleep(void)
+{
+    pf_kbd_prepare_sleep();
+    esp_wifi_stop();
+    pf_ui_display_off();
 }
 
 static void splash(const char *line)
@@ -128,7 +137,10 @@ void app_main(void)
     if (!ctx.sd_ok) {
         ESP_LOGE(TAG, "no SD card: apps live on the SD card (Wi-Fi still works)");
     }
+    pf_http_set_extra(device_api_register);   /* /device: settings for the web IDE */
     pf_net_start();   /* settings in NVS "cide"; imports an old SD wifi.txt once */
+    pf_power_set_pre_sleep(before_sleep);
+    pf_power_start(); /* backlight PWM + dim / off / sleep timers (NVS "cide") */
     pf_usb_start();   /* USB port: serial or network (Settings > USB) */
     if (ctx.sd_ok) {
         pf_update_start();   /* SD skeleton; fetches the web IDE when it is missing */
