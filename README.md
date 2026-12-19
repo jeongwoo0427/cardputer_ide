@@ -10,4 +10,4 @@ M5Stack Cardputer ADV에서 임베디드 기기 제어를 C로 배우기 위한 
 
 - 계획서: [docs/PLAN.md](docs/PLAN.md)
 - 환경 준비: [docs/SETUP-macos.md](docs/SETUP-macos.md)
-- 현재 단계: **P5 네트워크 빌드 완료** ([실기 테스트](docs/P5-TEST.md)) — 기기에서 Wi‑Fi 검색·비밀번호 입력, 자동 연결, 핫스팟 + QR, 캡티브 포털 · 다음 P6 웹 IDE
+- 현재 단계: **P6 웹 IDE v1** ([결과](docs/notes/P6-results.md)) — `http://cardputer.local/`에서 C 앱 편집·브라우저 컴파일·실행·출력 확인. 설치: [web/README.md](web/README.md) · 다음 P7 Python 앱

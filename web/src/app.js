@@ -269,8 +269,13 @@ async function run() {
       if (done >= run_id) {
         const exit = +lr.headers.get('X-Exit');
         const st = await apiJson('/info');
-        const failed = st.last_err !== 0;
-        setStatus(failed ? `${current} failed (see console)` : `${current} exited with ${exit}`, failed ? 'err' : exit ? 'warn' : 'ok');
+        if (follow.stopAsked || st.last_err === -140) {        // -ECANCELED: stopped by user
+          setStatus(`${current} stopped`, 'warn');
+        } else if (st.last_err !== 0) {
+          setStatus(`${current} failed (see console)`, 'err');
+        } else {
+          setStatus(`${current} exited with ${exit}`, exit ? 'warn' : 'ok');
+        }
         break;
       }
       if (follow.stopAsked && Date.now() - follow.stopAsked > 4000) {
