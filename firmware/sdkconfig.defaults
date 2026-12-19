@@ -36,3 +36,6 @@ CONFIG_WAMR_ENABLE_LIBC_WASI=n
 CONFIG_WAMR_ENABLE_APP_FRAMEWORK=n
 # xcc emits call_indirect in the reference-types encoding (P3 on-device finding)
 CONFIG_WAMR_ENABLE_REF_TYPES=y
+
+# Keep the image small: Launcher sizes the CPX partition to the installed image
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y

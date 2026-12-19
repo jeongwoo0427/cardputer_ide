@@ -11,8 +11,13 @@
 
 static const char *TAG = "pf_board";
 
-int pf_board_i2c_scan(uint8_t *found, int max)
+static i2c_master_bus_handle_t s_i2c;
+
+i2c_master_bus_handle_t pf_board_i2c_bus(void)
 {
+    if (s_i2c) {
+        return s_i2c;
+    }
     i2c_master_bus_config_t cfg = {
         .i2c_port = I2C_NUM_0,
         .sda_io_num = BOARD_I2C_SDA,
@@ -21,13 +26,20 @@ int pf_board_i2c_scan(uint8_t *found, int max)
         .glitch_ignore_cnt = 7,
         .flags.enable_internal_pullup = true,
     };
-    i2c_master_bus_handle_t bus;
-    esp_err_t err = i2c_new_master_bus(&cfg, &bus);
+    esp_err_t err = i2c_new_master_bus(&cfg, &s_i2c);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "i2c_new_master_bus failed: %s", esp_err_to_name(err));
+        s_i2c = NULL;
+    }
+    return s_i2c;
+}
+
+int pf_board_i2c_scan(uint8_t *found, int max)
+{
+    i2c_master_bus_handle_t bus = pf_board_i2c_bus();
+    if (!bus) {
         return -1;
     }
-
     int n = 0;
     for (uint8_t addr = 0x08; addr <= 0x77; addr++) {
         if (i2c_master_probe(bus, addr, 20) == ESP_OK) {
@@ -38,7 +50,6 @@ int pf_board_i2c_scan(uint8_t *found, int max)
             n++;
         }
     }
-    i2c_del_master_bus(bus);
     return n;
 }
 

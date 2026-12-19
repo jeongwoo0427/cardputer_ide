@@ -19,6 +19,9 @@ extern "C" {
  */
 void pf_wasm_init(void);
 
+/** Ask the running app to stop (it ends at its next platform call). */
+void pf_wasm_request_stop(void);
+
 /** Load and run a .wasm app in the calling task. Blocking. */
 void pf_wasm_run(const char *path, int argc, char *argv[], pf_run_result_t *res);
 

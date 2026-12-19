@@ -39,6 +39,24 @@ static struct {
     bool   exited;
 } s_run;
 
+/* Stop requests come from the UI task while the app runs in the runner. */
+static portMUX_TYPE s_inst_mux = portMUX_INITIALIZER_UNLOCKED;
+static wasm_module_inst_t s_cur_inst;
+static volatile bool s_stop;
+#define STOP_MSG "stopped by user"
+
+void pf_wasm_request_stop(void)
+{
+    s_stop = true;
+    portENTER_CRITICAL(&s_inst_mux);
+    wasm_module_inst_t inst = s_cur_inst;
+    portEXIT_CRITICAL(&s_inst_mux);
+    if (inst) {
+        /* sets an exception the interpreter checks after every native call */
+        wasm_runtime_terminate(inst);
+    }
+}
+
 static size_t free_internal(void)
 {
     return heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
@@ -117,7 +135,15 @@ static int32_t w_gpio_get_level(wasm_exec_env_t env, int32_t gpio)
 static void w_vTaskDelay(wasm_exec_env_t env, uint32_t ticks)
 {
     CRUMB("vTaskDelay");
-    vTaskDelay(ticks);
+    /* sleep in slices so a stop request ends long delays quickly */
+    while (ticks > 0 && !s_stop) {
+        uint32_t step = ticks > 10 ? 10 : ticks;
+        vTaskDelay(step);
+        ticks -= step;
+    }
+    if (s_stop) {
+        trap(env, STOP_MSG);
+    }
 }
 
 static uint32_t w_xTaskGetTickCount(wasm_exec_env_t env)
@@ -504,16 +530,25 @@ void pf_wasm_run(const char *path, int argc, char *argv[], pf_run_result_t *res)
     memset(&s_run, 0, sizeof(s_run));
     s_run.argc = argc;
     s_run.argv = argv;
+    s_stop = false;
+    portENTER_CRITICAL(&s_inst_mux);
+    s_cur_inst = inst;
+    portEXIT_CRITICAL(&s_inst_mux);
 
     t0 = esp_timer_get_time();
     pf_crumb_set("wasm:run");
     bool ok = wasm_runtime_call_wasm(exec, start, 0, NULL);
     res->run_us = esp_timer_get_time() - t0;
     fflush(stdout);
+    portENTER_CRITICAL(&s_inst_mux);
+    s_cur_inst = NULL;
+    portEXIT_CRITICAL(&s_inst_mux);
 
     const char *exc = wasm_runtime_get_exception(inst);
     if (s_run.exited) {
         res->exit_code = s_run.exit_code;      /* normal exit via proc_exit */
+    } else if (s_stop) {
+        set_error(res, -ECANCELED, STOP_MSG);
     } else if (!ok && exc) {
         /* WAMR prefixes messages with "Exception: " */
         const char *msg = strncmp(exc, "Exception: ", 11) == 0 ? exc + 11 : exc;

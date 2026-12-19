@@ -207,6 +207,28 @@ void pf_ui_text(int x, int y, int scale, uint16_t fg, uint16_t bg, const char *s
     }
 }
 
+void pf_ui_line(int row, uint16_t fg, uint16_t bg, const char *text)
+{
+    /* render one full 240x8 text row into the DMA buffer, send it once */
+    const int w = BOARD_LCD_WIDTH;
+    uint16_t f = be16(fg), b = be16(bg);
+    for (int col = 0; col < PF_UI_COLS; col++) {
+        char ch = *text ? *text++ : ' ';
+        if (ch < 0x20 || ch > 0x7E) {
+            ch = ch ? '?' : ' ';
+        }
+        const uint8_t *g = pf_font8x8[ch - 0x20];
+        for (int y = 0; y < 8; y++) {
+            uint16_t *dst = s_buf + y * w + col * 8;
+            uint8_t bits = g[y];
+            for (int x = 0; x < 8; x++) {
+                dst[x] = (bits >> x) & 1 ? f : b;
+            }
+        }
+    }
+    blit(0, row * 8, w, 8);
+}
+
 void pf_ui_rowf(int row, uint16_t fg, uint16_t bg, const char *fmt, ...)
 {
     char line[PF_UI_COLS + 1];
@@ -214,11 +236,5 @@ void pf_ui_rowf(int row, uint16_t fg, uint16_t bg, const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(line, sizeof(line), fmt, ap);
     va_end(ap);
-
-    /* pad so leftovers from a previous, longer line are erased */
-    size_t len = strlen(line);
-    memset(line + len, ' ', PF_UI_COLS - len);
-    line[PF_UI_COLS] = '\0';
-
-    pf_ui_text(0, row * 8, 1, fg, bg, line);
+    pf_ui_line(row, fg, bg, line);
 }

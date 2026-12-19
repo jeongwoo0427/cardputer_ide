@@ -1,0 +1,58 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+#include "freertos/FreeRTOS.h"
+#include "driver/i2c_master.h"
+#include "esp_err.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Key codes: printable ASCII as is, plus these. */
+enum {
+    PF_KEY_NONE      = 0,
+    PF_KEY_BACKSPACE = 0x08,
+    PF_KEY_TAB       = 0x09,
+    PF_KEY_ENTER     = 0x0A,
+    PF_KEY_ESC       = 0x1B,
+    PF_KEY_DELETE    = 0x7F,
+    PF_KEY_UP        = 0x100,
+    PF_KEY_DOWN,
+    PF_KEY_LEFT,
+    PF_KEY_RIGHT,
+    PF_KEY_F1        = 0x110,   /* .. PF_KEY_F12 = 0x11B */
+    PF_KEY_G0        = 0x120,   /* the G0 side button */
+};
+
+#define PF_MOD_SHIFT 0x01
+#define PF_MOD_FN    0x02
+#define PF_MOD_CTRL  0x04
+#define PF_MOD_ALT   0x08
+#define PF_MOD_OPT   0x10
+
+typedef struct {
+    uint16_t key;      /* PF_KEY_* or ASCII */
+    uint8_t  mods;     /* PF_MOD_* held when the key went down */
+    uint8_t  row, col; /* position on the 4x14 Cardputer grid */
+} pf_key_t;
+
+/**
+ * Start the keyboard: TCA8418 on the internal I2C bus (0x34), interrupt on
+ * G11, plus the G0 button. Key presses are queued; releases are not.
+ */
+esp_err_t pf_kbd_init(i2c_master_bus_handle_t bus);
+
+/** Wait up to @p wait ticks for the next key press. */
+bool pf_kbd_get(pf_key_t *out, TickType_t wait);
+
+/** Drop any queued key presses. */
+void pf_kbd_flush(void);
+
+/** Is G0 currently held down? */
+bool pf_kbd_g0_down(void);
+
+#ifdef __cplusplus
+}
+#endif

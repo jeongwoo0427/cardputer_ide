@@ -50,6 +50,16 @@ bool pf_app_name_valid(const char *name)
     return true;
 }
 
+void pf_runner_request_stop(void)
+{
+    pf_runner_status_t st;
+    pf_runner_get_status(&st);
+    if (st.state == PF_RUN_RUNNING) {
+        ESP_LOGW(TAG, "stop requested for %s", st.app);
+        pf_wasm_request_stop();   /* ELF apps can't be stopped; caller falls back to reboot */
+    }
+}
+
 pf_app_kind_t pf_app_find(const char *name, char *path, size_t len)
 {
     struct stat st;

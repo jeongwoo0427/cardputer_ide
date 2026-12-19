@@ -245,13 +245,24 @@ $('bFlash').onclick = async () => {
   await stopMonitor();
   const t = new Transport(port, false);
   const term = { clean() {}, writeLine: l => logAppend(l + '\n'), write: l => logAppend(l) };
+  let loader = null;
   try {
-    const loader = new ESPLoader({ transport: t, baudrate: 921600, romBaudrate: 115200, terminal: term });
+    loader = new ESPLoader({ transport: t, baudrate: 921600, romBaudrate: 115200, terminal: term });
     msg('부트로더 연결 중...');
     const chip = await loader.main('default_reset');
     if (!/ESP32-S3/i.test(chip)) throw new Error('not an ESP32-S3: ' + chip);
 
-    if (!target) throw new Error('CPX 부팅 로그에서 파티션 정보를 못 찾음');
+    /* Partition table (0x8000, 3 KB): its MD5 ties a remembered target to this exact layout. */
+    const ptMd5 = (await loader.flashMd5sum(0x8000, 0xC00)).toLowerCase();
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem('cpxTarget') || 'null'); } catch {}
+    if (target) {
+      try { localStorage.setItem('cpxTarget', JSON.stringify({ target, ptMd5 })); } catch {}
+    } else if (saved && saved.ptMd5 === ptMd5) {
+      target = saved.target;
+      sys(`부팅 로그 없음: 이전에 확인한 '${target.label}' @0x${target.offset.toString(16)} 사용 (파티션 테이블 동일)`);
+    }
+    if (!target) throw new Error('CPX 부팅 로그에서 파티션 정보를 못 찾음 (기기 리셋 후 다시)');
     if (target.offset < 0x10000) throw new Error('refusing to write below 0x10000');
     if (fwBytes.length > target.size) throw new Error(`firmware ${fwBytes.length} B > partition ${target.size} B — Launcher로 재설치 필요`);
     /* double-check on the flash itself: an app image (0xE9) must start there */
@@ -271,6 +282,8 @@ $('bFlash').onclick = async () => {
     await loader.after('hard_reset');
   } catch (e) {
     $('flashMsg').className = 'bad'; msg('실패: ' + (e.message || e));
+    /* nothing was written: boot the platform normally so the next try sees its boot log */
+    if (loader) { try { await loader.after('hard_reset'); } catch {} }
   }
   try { await t.disconnect(); } catch {}
   $('prog').value = 0;

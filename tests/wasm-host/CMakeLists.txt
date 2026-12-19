@@ -30,3 +30,9 @@ target_include_directories(simhost PRIVATE shim
     ${REPO}/firmware/components/pf_loader/include
     ${WAMR_ROOT_DIR}/core/iwasm/include)
 target_link_libraries(simhost vmlib m dl pthread)
+
+# stop test: runs an app and requests a stop after N seconds
+add_executable(stoptest stoptest.c ${REPO}/firmware/components/pf_wasm/pf_wasm.c)
+get_target_property(_inc simhost INCLUDE_DIRECTORIES)
+target_include_directories(stoptest PRIVATE ${_inc})
+target_link_libraries(stoptest vmlib m dl pthread)

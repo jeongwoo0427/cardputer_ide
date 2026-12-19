@@ -42,6 +42,10 @@ esp_err_t pf_runner_submit(const char *app, const char *args, uint32_t *run_id);
 
 void pf_runner_get_status(pf_runner_status_t *out);
 
+/** Ask the running app to stop. If it is still running a few seconds later,
+ *  the caller should restart the platform (ELF apps, or a loop with no calls). */
+void pf_runner_request_stop(void);
+
 typedef enum { PF_APP_NONE = 0, PF_APP_WASM, PF_APP_ELF } pf_app_kind_t;
 
 /** Locate app @p name on the SD card (.wasm preferred, then .elf). */

@@ -17,6 +17,9 @@ extern "C" {
 #define PF_CYAN    0x07FF
 #define PF_GRAY    0x8410
 #define PF_NAVY    0x0010
+#define PF_ORANGE  0xE3A3
+#define PF_DKGRAY  0x31A6
+#define PF_BAR     0x10A2
 
 #define PF_UI_COLS 30   /* 240 / 8 */
 #define PF_UI_ROWS 16   /* 135 / 8 */
@@ -32,6 +35,9 @@ void pf_ui_set_gap(int gap_x, int gap_y);
 
 /** Draw text at pixel position with integer scale (1 = 8x8 glyphs). */
 void pf_ui_text(int x, int y, int scale, uint16_t fg, uint16_t bg, const char *s);
+
+/** Draw a whole text row (0..PF_UI_COLS chars, rest blank) in one transfer. */
+void pf_ui_line(int row, uint16_t fg, uint16_t bg, const char *text);
 
 /** printf into a text row (0..PF_UI_ROWS-1); the rest of the row is cleared. */
 void pf_ui_rowf(int row, uint16_t fg, uint16_t bg, const char *fmt, ...)

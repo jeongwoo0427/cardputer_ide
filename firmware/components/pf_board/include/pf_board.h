@@ -8,10 +8,13 @@
 extern "C" {
 #endif
 
+#include "driver/i2c_master.h"
+
+/** The internal I2C bus (keyboard, codec, IMU). Created on first use. */
+i2c_master_bus_handle_t pf_board_i2c_bus(void);
+
 /**
  * Probe every 7-bit address on the internal I2C bus.
- * The bus is created for the scan and deleted afterwards, so the hardware
- * is left free for whoever needs it next.
  *
  * @param found  output array of responding addresses
  * @param max    size of @p found
