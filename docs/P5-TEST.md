@@ -54,7 +54,7 @@ Wi-Fi → Saved networks → pick one → Connect now / Forget. Forget also dele
 
 ## 5. Hotspot
 
-1. WebIDE → Connection → `( ) Hotspot` → the join info screen appears (name, password, `http://192.168.4.1`)
+1. WebIDE → Hotspot → the WebIDE screen shows the name, password and `http://192.168.4.1`
 2. Join `CardputerIDE-xxxx` from a phone with that password
 3. The setup page should open by itself. If not, open `http://192.168.4.1`
 

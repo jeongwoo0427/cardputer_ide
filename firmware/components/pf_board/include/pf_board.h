@@ -66,8 +66,10 @@ void pf_power_get(pf_power_cfg_t *out);
 void pf_power_set(const pf_power_cfg_t *cfg);
 /** Show a brightness for a moment without saving (slider preview). */
 void pf_power_preview(int pct);
-/** The web IDE is open and visible: no deep sleep for the next 20 s. */
-void pf_power_keepalive(void);
+/** WebIDE mode runs: no deep sleep while held (the screen still dims). */
+void pf_power_hold(bool on);          /* true: no deep sleep (WebIDE mode) */
+/** esp_timer time of the last key press or IDE action. */
+int64_t pf_power_last_activity_us(void);
 /** 0 on, 1 dimmed, 2 off */
 int pf_power_state(void);
 /** Called right before deep sleep (stop Wi-Fi, clear the keyboard, LCD off). */

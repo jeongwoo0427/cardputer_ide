@@ -6,8 +6,8 @@
  * 0 = never. Settings live in NVS "cide" (bl, bl_dim, t_dim, t_off, t_sleep).
  * Activity: key presses, and actions from the web IDE (save, build, run, upload, settings).
  * The same rules on battery and on USB (defaults: dim 1 min, screen off 10 min, sleep 1 h).
- * Deep sleep only waits while the IDE is open in a visible browser tab (keep-alive); its
- * timer then starts from when that stopped.
+ * Deep sleep waits while WebIDE mode runs on the Cardputer (pf_power_hold); its timer
+ * then starts from when that ended.
  */
 #include <string.h>
 #include "freertos/FreeRTOS.h"
@@ -29,9 +29,8 @@ static pf_power_cfg_t s_cfg = {.bright = 70, .dim_bright = 25, .t_dim = 60, .t_o
 static volatile int64_t s_last_us;
 static volatile int s_state = -1;          /* 0 on, 1 dim, 2 off */
 static volatile int64_t s_sleep_req;       /* "sleep now" asked at this time */
-static volatile int64_t s_keep_until;      /* IDE keep-alive: no deep sleep before this */
+static volatile bool s_hold;               /* WebIDE mode: no deep sleep */
 static int64_t s_hold_last;                /* last time something held sleep off */
-#define KEEPALIVE_US (20 * 1000000LL)
 static void (*s_pre_sleep)(void);
 static bool s_ledc;
 
@@ -127,7 +126,7 @@ static void idle_task(void *arg)
         }
         int64_t idle_s = (now - s_last_us) / 1000000;
         if (s_cfg.t_sleep) {
-            if (now < s_keep_until) {
+            if (s_hold) {
                 s_hold_last = now;
             }
             int64_t since = s_last_us > s_hold_last ? s_last_us : s_hold_last;
@@ -215,7 +214,13 @@ void pf_power_preview(int pct)
 
 int pf_power_state(void) { return s_state; }
 
-void pf_power_keepalive(void) { s_keep_until = esp_timer_get_time() + KEEPALIVE_US; }
+void pf_power_hold(bool on)
+{
+    s_hold = on;
+    s_hold_last = esp_timer_get_time();
+}
+
+int64_t pf_power_last_activity_us(void) { return s_last_us; }
 
 void pf_power_set_pre_sleep(void (*fn)(void)) { s_pre_sleep = fn; }
 

@@ -45,8 +45,12 @@ static const char *TAG = "pf_http";
 
 /* Web password (pf_auth.c): session cookie, or the password itself in the
  * X-CIDE-Token header (cide tool). Sends 401 itself. */
+static volatile int64_t s_last_req;
+int64_t pf_http_last_request_us(void) { return s_last_req; }
+
 bool pf_http_authorized(httpd_req_t *req)
 {
+    s_last_req = esp_timer_get_time();
     if (pf_auth_request_ok(req)) {
         /* something done from the IDE (save, build, run, upload, settings) counts like a
          * key press for the idle timers; plain reads (polling, logs) do not */
@@ -127,11 +131,6 @@ static esp_err_t h_info(httpd_req_t *req)
     pf_runner_get_status(&run);
     pf_battery_t bat;
     pf_board_battery(&bat);
-    char q[24], v[4];
-    if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK &&
-        httpd_query_key_value(q, "ide", v, sizeof(v)) == ESP_OK && v[0] == '1') {
-        pf_power_keepalive();     /* the IDE is open and visible: hold off deep sleep */
-    }
     const esp_app_desc_t *app = esp_app_get_description();
 
     char ssid[33];
@@ -511,8 +510,22 @@ static esp_err_t h_update(httpd_req_t *req)
 static void (*s_extra_reg)(httpd_handle_t);
 void pf_http_set_extra(void (*reg)(httpd_handle_t)) { s_extra_reg = reg; }
 
+static httpd_handle_t s_srv;
+
+void pf_http_stop(void)
+{
+    if (s_srv) {
+        httpd_stop(s_srv);
+        s_srv = NULL;
+        ESP_LOGI(TAG, "HTTP API stopped");
+    }
+}
+
 esp_err_t pf_http_start(void)
 {
+    if (s_srv) {
+        return ESP_OK;
+    }
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.uri_match_fn = httpd_uri_match_wildcard;
     cfg.stack_size = 6144;
@@ -545,6 +558,7 @@ esp_err_t pf_http_start(void)
         s_extra_reg(srv);         /* handlers that live outside pf_net (main: /device) */
     }
     pf_files_register(srv);   /* has the catch-all GET: keep last */
+    s_srv = srv;
     ESP_LOGI(TAG, "HTTP API on port %d", cfg.server_port);
     return ESP_OK;
 }

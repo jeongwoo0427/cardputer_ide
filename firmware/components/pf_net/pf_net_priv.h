@@ -10,6 +10,7 @@ bool pf_auth_request_ok(httpd_req_t *req);
 void pf_auth_register(httpd_handle_t srv);
 
 esp_err_t pf_http_start(void);
+void pf_http_stop(void);
 
 /* Captive-portal DNS: answers every A query with the hotspot address.
  * Started with the hotspot; idempotent. */

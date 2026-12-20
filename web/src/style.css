@@ -295,3 +295,12 @@ table.kb td.when { color: var(--dim); font-size: 12px; white-space: nowrap; }
 table.kb td.acts { white-space: nowrap; text-align: right; width: 110px; }
 table.kb td.acts .ib { opacity: 0; } table.kb tr:hover td.acts .ib { opacity: 1; }
 .kb-rec { background: var(--input); color: var(--fg-strong); border: 1px solid var(--accent); border-radius: 3px; padding: 3px 8px; font: 12px var(--mono); width: 220px; outline: none; }
+
+/* WebIDE stopped on the Cardputer */
+#offline { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--bg) 70%, transparent); backdrop-filter: blur(2px); }
+#offline .box { max-width: 420px; margin: 16px; padding: 18px 22px; border-radius: 8px; background: var(--panel, var(--bg));
+  border: 1px solid var(--border, #444); box-shadow: 0 8px 30px rgba(0,0,0,.35); }
+#offline h2 { margin: 0 0 10px; font-size: 16px; color: var(--fg-strong, inherit); }
+#offline p { margin: 6px 0; line-height: 1.45; }
+#offline .sub { opacity: .6; font-size: 12px; margin-top: 12px; }

@@ -14,7 +14,8 @@
  *   webpass   str  web password, salted hash (pf_auth.c)
  *   token     str  (P2-P5) old API token, turned into webpass once
  *   ap_pass   str  hotspot password (random, kept so the QR code stays valid)
- *   net_mode  u8   pf_net_mode_t: 0 off, 1 Wi-Fi (default), 2 hotspot
+ *   net_mode  u8   pf_net_mode_t: 0 off, 1 Wi-Fi (default); the hotspot is only for WebIDE mode
+ *                  and is never saved (an old saved 2 reads as Off)
  *   (ap_auto  u8   before 0.9.11: auto hotspot; ignored now)
  *
  * One task (net_task) owns connecting. The UI and HTTP side only post
@@ -63,6 +64,8 @@ static SemaphoreHandle_t s_radio;     /* scan and connect attempts exclude each 
 static esp_netif_t *s_sta, *s_ap;
 static esp_netif_t *s_extra_nif;   /* USB network: mDNS is driven by hand there */
 static bool s_started, s_services;
+static volatile bool s_want_services;   /* WebIDE mode: HTTP + mDNS run only while it is on */
+static pf_net_mode_t s_saved_mode = PF_NET_MODE_WIFI;   /* Wi-Fi or Off (the hotspot is never saved) */
 static wifi_mode_t s_radio_mode = WIFI_MODE_NULL;   /* NULL = radio stopped; owned under s_radio */
 static int s_ps = -1;                 /* current wifi_ps_type_t */
 
@@ -229,7 +232,8 @@ static void nvs_load(void)
     len = sizeof(s_st.ap_pass);
     nvs_get_str(h, "ap_pass", s_st.ap_pass, &len);
     nvs_get_u8(h, "net_mode", &mode);
-    s_st.mode = mode <= PF_NET_MODE_HOTSPOT ? (pf_net_mode_t)mode : PF_NET_MODE_WIFI;
+    s_st.mode = mode == PF_NET_MODE_OFF ? PF_NET_MODE_OFF : mode == PF_NET_MODE_HOTSPOT ? PF_NET_MODE_OFF : PF_NET_MODE_WIFI;
+    s_saved_mode = s_st.mode;
     nvs_close(h);
 }
 
@@ -441,10 +445,13 @@ static void import_sd_file(void)
 static SemaphoreHandle_t s_svc_mu;
 static void start_services(void)
 {
+    if (!s_want_services) {
+        return;                        /* WebIDE mode is off */
+    }
     if (s_svc_mu) {
         xSemaphoreTake(s_svc_mu, portMAX_DELAY);
     }
-    if (s_services) {
+    if (s_services || !s_want_services) {
         if (s_svc_mu) {
             xSemaphoreGive(s_svc_mu);
         }
@@ -459,6 +466,15 @@ static void start_services(void)
     } else {
         ESP_LOGE(TAG, "mDNS init failed");
     }
+    if (s_extra_nif) {                 /* USB network */
+        esp_err_t err = mdns_register_netif(s_extra_nif);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "mDNS on extra interface: %s", esp_err_to_name(err));
+        } else {
+            mdns_netif_action(s_extra_nif, MDNS_EVENT_ENABLE_IP4 | MDNS_EVENT_ANNOUNCE_IP4 |
+                                           MDNS_EVENT_ENABLE_IP6 | MDNS_EVENT_ANNOUNCE_IP6);
+        }
+    }
     if (pf_http_start() != ESP_OK) {
         ESP_LOGE(TAG, "HTTP server failed to start");
     }
@@ -467,21 +483,58 @@ static void start_services(void)
     }
 }
 
-void pf_net_add_interface(esp_netif_t *nif)
+static void stop_services(void)
 {
-    start_services();
-    esp_err_t err = mdns_register_netif(nif);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "mDNS on extra interface: %s", esp_err_to_name(err));
+    if (s_svc_mu) {
+        xSemaphoreTake(s_svc_mu, portMAX_DELAY);
+    }
+    if (s_services) {
+        pf_http_stop();
+        mdns_free();
+        s_services = false;
+        ESP_LOGI(TAG, "WebIDE services stopped");
+    }
+    if (s_svc_mu) {
+        xSemaphoreGive(s_svc_mu);
+    }
+}
+
+void pf_net_set_services(bool on)
+{
+    s_want_services = on;
+    if (!on) {
+        stop_services();
         return;
     }
+    LOCK();
+    bool up = (s_st.mode == PF_NET_MODE_WIFI && s_st.state == PF_NET_CONNECTED) || s_st.ap_on;
+    UNLOCK();
+    if (up || s_extra_nif) {
+        start_services();
+    }
+}
+
+bool pf_net_services_on(void) { return s_services; }
+
+pf_net_mode_t pf_net_saved_mode(void) { return s_saved_mode; }
+
+void pf_net_add_interface(esp_netif_t *nif)
+{
     s_extra_nif = nif;
+    if (s_services) {
+        if (mdns_register_netif(nif) != ESP_OK) {
+            ESP_LOGE(TAG, "mDNS on extra interface failed");
+        }
+    }
     pf_net_interface_up(nif);
+    start_services();                  /* only if WebIDE mode is on */
 }
 
 void pf_net_interface_up(esp_netif_t *nif)
 {
-    mdns_netif_action(nif, MDNS_EVENT_ENABLE_IP4 | MDNS_EVENT_ANNOUNCE_IP4);
+    if (s_services) {
+        mdns_netif_action(nif, MDNS_EVENT_ENABLE_IP4 | MDNS_EVENT_ANNOUNCE_IP4);
+    }
     esp_netif_create_ip6_linklocal(nif);     /* mDNS answers AAAA once it is valid (IP_EVENT_GOT_IP6) */
 }
 
@@ -655,6 +708,10 @@ esp_err_t pf_net_set_mode(pf_net_mode_t m)
     if (s_ev) {
         xEventGroupSetBits(s_ev, BIT_CMD);   /* net_task applies it */
     }
+    if (m == PF_NET_MODE_HOTSPOT) {
+        return ESP_OK;                     /* WebIDE mode only: not kept across a reboot */
+    }
+    s_saved_mode = m;
     return nvs_put_u8("net_mode", (uint8_t)m);
 }
 
@@ -668,7 +725,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         esp_netif_create_ip6_linklocal(s_sta);
     } else if (base == IP_EVENT && id == IP_EVENT_GOT_IP6) {
         ip_event_got_ip6_t *e = data;
-        if (s_extra_nif && e->esp_netif == s_extra_nif) {
+        if (s_services && s_extra_nif && e->esp_netif == s_extra_nif) {
             mdns_netif_action(s_extra_nif, MDNS_EVENT_ENABLE_IP6 | MDNS_EVENT_ANNOUNCE_IP6);
         }
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
@@ -959,7 +1016,7 @@ static void run_hotspot(int64_t *idle_since)
     UNLOCK();
     if (left <= 0) {
         ESP_LOGI(TAG, "hotspot unused for %d min: off", PF_NET_HOTSPOT_IDLE_S / 60);
-        pf_net_set_mode(PF_NET_MODE_OFF);
+        pf_net_set_mode(s_saved_mode);     /* back to Wi-Fi or Off */
         return;
     }
     wait_cmd(pdMS_TO_TICKS(2000));

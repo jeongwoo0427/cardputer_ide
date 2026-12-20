@@ -1126,10 +1126,26 @@ $('stop').onclick = () => stop();
 /* ================= device ================= */
 
 let devLogSince = null;
+let offlineCount = 0;
+/* WebIDE mode ended on the Cardputer (or it is asleep): say how to get it back */
+function showOffline(on) {
+  let o = $('offline');
+  if (!on) { if (o) o.remove(); return; }
+  if (o) return;
+  o = el('div'); o.id = 'offline';
+  const box = el('div', 'box');
+  box.append(el('h2', null, 'WebIDE is off on the Cardputer'),
+    el('p', null, 'It runs only while the WebIDE screen is open on the Cardputer, and stops after 30 minutes without use.'),
+    el('p', null, 'On the Cardputer: WebIDE → pick Wi-Fi, Hotspot or USB cable. This page reconnects by itself (unsaved edits stay here).'),
+    el('p', 'sub', 'Waiting for the Cardputer…'));
+  o.append(box);
+  document.body.append(o);
+}
 async function pollDevice() {
   try {
-    // ?ide=1 while this tab is visible keeps the Cardputer out of deep sleep (screen may still dim)
-    const i = await apiJson(document.visibilityState === 'visible' ? '/info?ide=1' : '/info');
+    const i = await apiJson('/info');
+    offlineCount = 0;
+    showOffline(false);
     $('sb-device').textContent = `● ${i.host || 'cardputer-ide'} ${i.ip}`;
     $('sb-device').className = 'sbi';
     lastInfo = i;
@@ -1152,6 +1168,7 @@ async function pollDevice() {
   } catch {
     $('sb-device').textContent = '● offline';
     $('sb-device').className = 'sbi offline';
+    if (++offlineCount >= 2) showOffline(true);
   }
 }
 /* ---- status popover (title bar, right) ---- */
@@ -1557,7 +1574,7 @@ function slider(min, max, value, onPreview, onSave) {
 const preview = (pct) => api('/device/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brightness: pct }) }).catch(() => {});
 function tabDisplay(body) {
   if (!needDevice(body)) return;
-  body.append(el('p', 'note', 'Activity = a key on the Cardputer or something done in the IDE (save, build, run, upload, settings). The same on battery and on USB. While the IDE is open in a visible tab, the Cardputer does not go to deep sleep (the screen still dims and turns off). It charges only with its power switch on.'));
+  body.append(el('p', 'note', 'Activity = a key on the Cardputer or something done in the IDE (save, build, run, upload, settings). The same on battery and on USB. While WebIDE runs on the Cardputer it does not go to deep sleep (the screen still dims and turns off); WebIDE stops after 30 minutes without activity. It charges only with its power switch on.'));
   body.append(el('h3', null, 'Brightness'),
     field('Screen brightness', 'Normal backlight level.',
       slider(5, 100, dev.brightness, preview, (x) => putDevice({ brightness: x }))),
@@ -1619,8 +1636,10 @@ function tabNetwork(body) {
   if (wifi.error) { body.append(el('p', 'note', wifi.error)); return; }
   const mode = dev.net_mode || wifi.mode || 'wifi';
   body.append(el('h3', null, 'Mode'),
-    field('Radio', 'Wi-Fi joins a network, the hotspot is the Cardputer\'s own network (turns itself off after 10 minutes with nobody on it), Off saves battery. The USB cable works in every mode.',
-      select([['wifi', 'Wi-Fi'], ['hotspot', 'Hotspot'], ['off', 'Off']], mode, async (v) => {
+    field('Radio', mode === 'hotspot'
+      ? 'The hotspot is on for this WebIDE session. It goes off when WebIDE stops on the Cardputer, and the radio goes back to the saved mode.'
+      : 'Wi-Fi joins a network, Off saves battery. The hotspot is started from the Cardputer: WebIDE → Hotspot.',
+      select(mode === 'hotspot' ? [['hotspot', 'Hotspot (this session)'], ['wifi', 'Wi-Fi'], ['off', 'Off']] : [['wifi', 'Wi-Fi'], ['off', 'Off']], mode, async (v) => {
         if (v !== mode && mode !== 'off' && !(await confirmDlg('Network mode',
           'A browser connected through Wi-Fi or the hotspot loses the Cardputer when this changes. The USB cable keeps working.', 'Change'))) {
           renderSettingsDlg(); return;
@@ -1629,13 +1648,13 @@ function tabNetwork(body) {
         setTimeout(loadWifi, 1500);
       })));
   if (mode === 'off') {
-    body.append(el('p', 'note', 'Wi-Fi and the hotspot are off. Choose Wi-Fi or Hotspot above, or on the Cardputer: Network → Mode.'));
+    body.append(el('p', 'note', 'Wi-Fi is off. Choose Wi-Fi above, or on the Cardputer: Network → Mode.'));
   } else if (mode === 'hotspot') {
     const kv = el('div', 'kv');
     kv.append(el('span', 'k', 'Name'), el('span', null, wifi.ap_ssid || dev.hotspot_ssid || '—'),
       el('span', 'k', 'Devices'), el('span', null, String(wifi.ap_clients ?? 0)),
       el('span', 'k', 'Turns off'), el('span', null, wifi.ap_off_in >= 0 ? `in ${Math.ceil(wifi.ap_off_in / 60)} min if unused` : 'not while someone is on it'));
-    body.append(el('h3', null, 'Hotspot'), kv, el('p', 'note', 'Its password and QR codes are on the Cardputer: WebIDE or Network → Join info & QR.'));
+    body.append(el('h3', null, 'Hotspot'), kv, el('p', 'note', 'Its password is on the Cardputer\'s WebIDE screen.'));
   }
   if (mode !== 'wifi') {
     body.append(el('h3', null, 'USB'),

@@ -92,6 +92,14 @@ bool pf_net_is_saved(const char *ssid);
 
 /** Register more HTTP handlers when the server starts (call before pf_net_start). */
 #include "esp_http_server.h"
+/** WebIDE mode: start (true) or stop (false) the HTTP server and mDNS. Off by default:
+ *  nothing listens until the Cardputer's WebIDE screen turns it on. */
+void pf_net_set_services(bool on);
+bool pf_net_services_on(void);
+/** The mode kept in NVS (Wi-Fi or Off); the hotspot is never saved. */
+pf_net_mode_t pf_net_saved_mode(void);
+/** esp_timer time of the last request from a browser (0 = none yet). */
+int64_t pf_http_last_request_us(void);
 void pf_http_set_extra(void (*reg)(httpd_handle_t));
 /** Password / session check for a handler; on false it has already sent 401. */
 bool pf_http_authorized(httpd_req_t *req);

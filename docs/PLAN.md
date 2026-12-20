@@ -89,7 +89,7 @@ Saved apps also show up in the device's Apps menu and can be started from the ke
 | Menu | Contents |
 |---|---|
 | **Apps** | apps in SD `CardputerIDE/apps` (language and size shown) → Enter runs, output on the screen console. Esc/G0 stops |
-| **WebIDE** | Connection: pick Wi-Fi / Hotspot / USB (switches at once; Wi-Fi scans when not connected, USB shows a plug-in guide). Settings: address, password. The bottom line shows the address to open. No QR codes (removed in 0.9.30) |
+| **WebIDE** | WebIDE mode (0.9.31): the web server runs only while this screen is open. Start with Wi-Fi (joins or scans first), Hotspot (on for the session only) or USB cable (switches USB to network with a reboot if needed). The running screen shows the address and whether a browser is on; Esc stops it, 30 min without a key or an IDE action stops it, no deep sleep while it runs. Settings: address, password. No QR codes |
 | **Wi-Fi** | scan for access points → pick → type the password on the keyboard → connect and save. Manage saved networks |
 | **Settings** | auto hotspot at boot (when no access point connects), static IP, screen brightness, access token |
 | **About** | version, memory, I2C and SD status |
