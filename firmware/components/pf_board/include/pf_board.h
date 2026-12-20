@@ -87,6 +87,8 @@ void pf_power_set_pre_sleep(void (*fn)(void));
 void pf_power_sleep_now(void);
 /** Backlight off now (like the screen-off timeout); the next key turns it back on. */
 void pf_power_screen_off(void);
+/** Screen turned off with G0: keys are ignored until G0 turns it back on. */
+bool pf_power_locked(void);
 /** Called when the screen goes on (0), dim (1) or off (2). */
 void pf_power_set_state_cb(void (*fn)(int state));
 

@@ -2122,7 +2122,7 @@ static void display_screen(void)
         case 3: c.t_off = next_time(c.t_off); break;
         case 4: c.t_sleep = next_time(c.t_sleep); break;
         default: {
-            const char *m[] = {"Going to sleep", "", "Any key or G0 wakes it up"};
+            const char *m[] = {"Going to sleep", "", "Press G0 to wake it up"};
             title("Display & power");
             clear_body();
             for (int i = 0; i < 3; i++) {
@@ -2404,7 +2404,7 @@ static void home_hint(void)
 }
 
 /*
- * G0 on the home screen: a short press turns the screen off (any key brings it
+ * G0 on the home screen: a short press turns the screen off (only G0 brings it
  * back, everything keeps running); held for 1 s it puts the Cardputer into deep
  * sleep once G0 is let go (G0 also wakes it, so it must be up first).
  */
@@ -2437,7 +2437,7 @@ static void home_g0(void)
         return;
     }
     pf_ui_fill(0, HINT_Y, PF_UI_W, PF_UI_H - HINT_Y, C_HOME_BG);
-    pf_ui_text_center(HINT_Y, &pf_font_s, C_DIM, C_HOME_BG, "Sleeping. Any key or G0 wakes");
+    pf_ui_text_center(HINT_Y, &pf_font_s, C_DIM, C_HOME_BG, "Sleeping. G0 wakes it up");
     pf_power_sleep_now();
     vTaskDelay(portMAX_DELAY);
 }

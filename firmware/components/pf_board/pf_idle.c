@@ -2,7 +2,8 @@
  * Backlight (PWM on GPIO38) and idle handling:
  *   no key for t_dim  -> backlight at dim level
  *   no key for t_off  -> backlight off (the picture is kept; a key turns it back on)
- *   no key for t_sleep-> deep sleep; any key or G0 wakes it (it boots again)
+ *   no key for t_sleep-> deep sleep; only G0 wakes it (it boots again)
+ * G0 on the home screen: short press = screen off until G0 again, hold = deep sleep.
  * 0 = never. Settings live in NVS "cide" (bl, bl_dim, t_dim, t_off, t_sleep).
  * Activity: key presses, and actions from the web IDE (save, build, run, upload, settings).
  * The same rules on battery and on USB (defaults: dim 1 min, screen off 10 min, sleep 1 h).
@@ -104,7 +105,7 @@ static void load(void)
 
 static void enter_sleep(void)
 {
-    ESP_LOGW(TAG, "deep sleep (any key or G0 wakes)");
+    ESP_LOGW(TAG, "deep sleep (G0 wakes)");
     if (s_pre_sleep) {
         s_pre_sleep();              /* keyboard FIFO cleared, Wi-Fi off, LCD off */
     }
@@ -113,7 +114,7 @@ static void enter_sleep(void)
     gpio_set_level(BOARD_LCD_BL, 0);
     gpio_hold_en(BOARD_LCD_BL);
     gpio_deep_sleep_hold_en();
-    const uint64_t mask = (1ULL << BOARD_BTN_G0) | (1ULL << BOARD_KBD_INT);
+    const uint64_t mask = 1ULL << BOARD_BTN_G0;   /* only G0: keys in a bag must not wake it */
     rtc_gpio_pullup_en(BOARD_BTN_G0);
     rtc_gpio_pulldown_dis(BOARD_BTN_G0);
     rtc_gpio_pullup_en(BOARD_KBD_INT);
@@ -162,6 +163,8 @@ void pf_power_start(void)
     ESP_LOGI(TAG, "backlight %d%%, dim %ds, off %ds, sleep %ds%s", s_cfg.bright, s_cfg.t_dim, s_cfg.t_off,
              s_cfg.t_sleep, c == ESP_SLEEP_WAKEUP_EXT1 ? " (woke from sleep)" : "");
 }
+
+bool pf_power_locked(void) { return s_forced_off; }
 
 bool pf_power_activity(void)
 {

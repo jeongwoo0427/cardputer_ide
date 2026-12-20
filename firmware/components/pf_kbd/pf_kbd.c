@@ -106,6 +106,13 @@ static void handle_event(uint8_t ev)
     uint8_t mod = kv->normal == K_SHIFT ? PF_MOD_SHIFT : kv->normal == K_FN ? PF_MOD_FN
                 : kv->normal == K_CTRL ? PF_MOD_CTRL : kv->normal == K_ALT ? PF_MOD_ALT
                 : kv->normal == K_OPT ? PF_MOD_OPT : 0;
+    /* screen turned off with G0: keys stay dead until G0 */
+    if (pf_power_locked()) {
+        if (!pressed && mod) {
+            s_mods &= ~mod;
+        }
+        return;
+    }
     /* any press is activity; the press that turns the screen back on does nothing else */
     bool waking = pressed && pf_power_activity();
     if (mod) {

@@ -1585,7 +1585,7 @@ function tabDisplay(body) {
       select(TIMES, dev.dim_after, (v) => putDevice({ dim_after: +v }))),
     field('Screen off after', 'Backlight off. The next key turns it on (that key does nothing else).',
       select(TIMES, dev.off_after, (v) => putDevice({ off_after: +v }))),
-    field('Sleep after', 'Deep sleep: Wi-Fi off, almost no power. Any key or the G0 button wakes it (it starts again).',
+    field('Sleep after', 'Deep sleep: Wi-Fi off, almost no power. Only the G0 button wakes it (it starts again).',
       select(TIMES, dev.sleep_after, (v) => putDevice({ sleep_after: +v }))),
   );
   const b = el('div', 'btns');
