@@ -77,7 +77,7 @@ Apps talk to the hardware through real ESP-IDF APIs (C, compiled to WebAssembly 
 | Motion | BMI270 over I2C after `bsp_imu_init()` | `machine.I2C` after `cardputer.imu_init()` |
 | Board | `bsp/esp-bsp.h` (pins, colours, helpers) | `cardputer` (pins, addresses, key codes) |
 
-Anything an app takes (display, backlight, PWM, I2C, keyboard, audio) is given back when it ends. Stopping: Esc while the app is not reading keys, holding G0 for a second, or Stop in the IDE.
+Anything an app takes (display, backlight, PWM, I2C, keyboard, audio) is given back when it ends. Stopping: Esc or G0 on the Cardputer always stop an app (also one that reads the keyboard or the keyboard chip itself), or Stop in the IDE.
 
 ## Tutorials (0.12.0)
 

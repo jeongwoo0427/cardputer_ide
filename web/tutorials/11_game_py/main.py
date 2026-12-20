@@ -5,7 +5,7 @@
 #
 # Blocks fall from the top; move with the arrow keys (Fn + , /) or a / d and don't
 # get hit. Every block that passes scores a point; it gets faster as you go.
-# Enter starts again after a crash; hold G0 to quit.
+# Enter starts again after a crash; Esc or G0 quits.
 #
 # The game loop is the heart of every game: read input -> update the world ->
 # draw -> wait for the next frame. Here a frame is 30 ms.

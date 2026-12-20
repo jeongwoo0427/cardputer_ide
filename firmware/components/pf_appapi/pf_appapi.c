@@ -40,6 +40,7 @@ static int8_t s_ledc_timer_of[LEDC_CHANNELS];
 #define MAX_DEV 8
 static i2c_master_dev_handle_t s_dev[MAX_DEV];
 static int s_dev_bus[MAX_DEV];
+static uint16_t s_dev_addr[MAX_DEV];
 static i2c_master_bus_handle_t s_grove;
 
 static i2c_master_dev_handle_t s_codec;
@@ -328,6 +329,7 @@ int pf_appapi_i2c_add(int bus, uint16_t addr, uint32_t hz)
                 return 0;
             }
             s_dev_bus[i] = bus;
+            s_dev_addr[i] = addr;
             return i + 1;
         }
     }
@@ -353,7 +355,14 @@ esp_err_t pf_appapi_i2c_xfer(int dev, const uint8_t *w, size_t wl, uint8_t *r, s
     i2c_master_dev_handle_t d = s_dev[dev - 1];
     int to = timeout_ms < 0 ? 1000 : timeout_ms;
     if (wl && rl) {
-        return i2c_master_transmit_receive(d, w, wl, r, rl, to);
+        esp_err_t err = i2c_master_transmit_receive(d, w, wl, r, rl, to);
+        /* the app reads the keyboard chip itself: keep Esc working as the stop key */
+        if (err == ESP_OK && s_dev_bus[dev - 1] == PF_APP_BUS_INTERNAL && s_dev_addr[dev - 1] == 0x34 && w[0] == 0x04) {
+            for (size_t k = 0; k < rl; k++) {
+                pf_kbd_raw_event(r[k]);
+            }
+        }
+        return err;
     }
     if (wl) {
         return i2c_master_transmit(d, w, wl, to);

@@ -530,16 +530,8 @@ static void con_draw(void)
  * G0 held for a second - a short G0 press is the app's (tutorials read the button). */
 static bool ui_app_stop_key(const pf_key_t *k)
 {
-    if (k->key != PF_KEY_G0) {
-        return k_back(k);
-    }
-    for (int i = 0; i < 50; i++) {
-        if (!pf_kbd_g0_down()) {
-            return false;
-        }
-        vTaskDelay(pdMS_TO_TICKS(20));
-    }
-    return true;
+    /* G0 or the Esc key (with or without Fn) stops any app, whatever it reads */
+    return k->key == PF_KEY_G0 || k->key == PF_KEY_ESC || k->key == '`';
 }
 
 void run_app(const char *app)
@@ -559,7 +551,7 @@ again:
         message(ttl, l, 2, C_ERR);
         return;
     }
-    hint(" Esc / hold G0: stop");
+    hint(" Esc / G0: stop");
     status(C_WARN, "running...");
     pf_kbd_flush();
 

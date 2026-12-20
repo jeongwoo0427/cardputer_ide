@@ -7,8 +7,8 @@
  *   - modifier keys (Shift, Fn, Ctrl, Alt, Opt) and the arrow keys (Fn + ; , . /)
  *   - moving something on screen with the keys
  *
- * While an app reads the keyboard, every key goes to the app - Esc too. To stop the
- * app, hold G0 for a second (or press Stop in the IDE).
+ * While an app reads the keyboard, every key goes to the app except Esc: Esc (and the
+ * G0 button) always stop the app.
  *
  * Move the square with the arrow keys (Fn + ; , . /) or with w a s d.
  * Type letters to see them at the bottom. Enter ends the app.

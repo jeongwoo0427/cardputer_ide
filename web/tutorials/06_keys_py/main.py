@@ -11,8 +11,8 @@
 #   pressed  True when the key went down, False when it came up
 #   mods     cardputer.MOD_* bits held (Shift, Fn, Ctrl, Alt, Opt)
 #
-# While an app reads the keyboard every key goes to the app, Esc too: hold G0 for a
-# second (or press Stop in the IDE) to stop it.
+# While an app reads the keyboard every key goes to the app except Esc: Esc (and the
+# G0 button) always stop the app.
 #
 # Move the square with the arrow keys or w a s d. Type letters to see them at the
 # bottom. Enter ends the app.

@@ -9,7 +9,8 @@
  *   - turning a matrix position into the key printed on the keyboard
  *
  * Normally the firmware reads this chip for you (tutorial 06). bsp_keyboard_init()
- * hands it to the app instead. Hold G0 to stop the app (Esc is just a key here).
+ * hands it to the app instead. Esc still stops the app (the firmware watches the events
+ * the app reads) and so does G0.
  *
  * Datasheet: TI TCA8418, "I2C controlled keypad scan IC".
  *
@@ -64,7 +65,7 @@ int main(void)
         .scl_speed_hz = 400000,
     };
     ESP_ERROR_CHECK(i2c_master_bus_add_device(bsp_i2c_get_handle(), &cfg, &kbd));
-    ESP_LOGI(TAG, "press keys; hold G0 to stop");
+    ESP_LOGI(TAG, "press keys; Esc stops");
 
     while (1) {
         /* 2. how many events are waiting? */

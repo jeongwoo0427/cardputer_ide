@@ -41,7 +41,7 @@ typedef struct {
 
 /* who reads the keyboard while an app runs (pf_kbd_app_mode) */
 #define PF_KBD_APP_OFF  0   /* the UI, as usual */
-#define PF_KBD_APP_KEYS 1   /* keys (presses and releases) go to pf_kbd_app_get; G0 stays with the UI */
+#define PF_KBD_APP_KEYS 1   /* keys (presses and releases) go to pf_kbd_app_get; G0 and Esc stay with the UI */
 #define PF_KBD_APP_RAW  2   /* the app reads the TCA8418 itself over I2C; only G0 is read here */
 
 /**
@@ -65,6 +65,9 @@ bool pf_kbd_g0_down(void);
 void pf_kbd_app_mode(int mode);
 /** Apps in PF_KBD_APP_KEYS: the next key event. */
 bool pf_kbd_app_get(pf_key_t *out, TickType_t wait);
+/* PF_KBD_APP_RAW: a TCA8418 event byte the app read from the chip itself. An Esc press
+ * still reaches the UI (pf_kbd_get gets PF_KEY_ESC), so an app can always be stopped. */
+void pf_kbd_raw_event(uint8_t ev);
 
 #ifdef __cplusplus
 }

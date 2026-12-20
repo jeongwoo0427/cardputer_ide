@@ -9,7 +9,7 @@
  *
  * Run it with the Run button (or Ctrl/Cmd+Enter). The text appears in the IDE's
  * Output panel (and on the Cardputer's screen when you start the app there).
- * Esc on the Cardputer, holding G0 for a second, or the IDE's Stop button stops an app.
+ * Esc or the G0 button on the Cardputer, or the IDE's Stop button, stops an app.
  *
  * Same lesson in Python: tutorials/01_hello_py
  */

@@ -8,7 +8,8 @@
 #   - turning a matrix position into the key printed on the keyboard
 #
 # Normally the firmware reads this chip for you (tutorial 06);
-# cardputer.keyboard_init() hands it to the app. Hold G0 to stop (Esc is just a key).
+# cardputer.keyboard_init() hands it to the app. Esc still stops the app (the firmware
+# watches the events the app reads) and so does G0.
 #
 # Datasheet: TI TCA8418, "I2C controlled keypad scan IC".
 #
@@ -32,7 +33,7 @@ KEYS = [
 cp.keyboard_init()                 # the app reads the chip from now on
 i2c = I2C(0)                       # the internal bus: SDA 8, SCL 9
 addr = cp.KEYBOARD_ADDR            # 0x34
-print("press keys; hold G0 to stop")
+print("press keys; Esc stops")
 
 while True:
     count = i2c.readfrom_mem(addr, REG_KEY_LCK_EC, 1)[0] & 0x0F

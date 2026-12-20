@@ -61,8 +61,9 @@ static const keyval_t KEYMAP[4][14] = {
 
 static i2c_master_dev_handle_t s_dev;
 static QueueHandle_t s_queue;
-/* Apps (pf_appapi): PF_KBD_APP_KEYS sends every key but G0 to s_app_queue, with
- * releases too; PF_KBD_APP_RAW leaves the TCA8418 to the app (only G0 is read here). */
+/* Apps (pf_appapi): PF_KBD_APP_KEYS sends every key but G0 and Esc to s_app_queue, with
+ * releases too; PF_KBD_APP_RAW leaves the TCA8418 to the app (only G0 is read here).
+ * G0 and the Esc key (top left) always go to the UI: they stop the app. */
 static QueueHandle_t s_app_queue;
 static volatile int s_app_mode;
 static TaskHandle_t s_task;
@@ -123,8 +124,16 @@ static void handle_event(uint8_t ev)
     if (mod) {
         s_mods = pressed ? (s_mods | mod) : (s_mods & ~mod);
     }
+    if (s_app_mode == PF_KBD_APP_KEYS && row == 0 && col == 0) {
+        /* the Esc key is the UI's: it stops the app */
+        if (pressed) {
+            pf_key_t k = {.key = PF_KEY_ESC, .mods = s_mods, .row = row, .col = col, .pressed = 1};
+            xQueueSend(s_queue, &k, 0);
+        }
+        return;
+    }
     if (s_app_mode == PF_KBD_APP_KEYS) {
-        /* an app gets presses and releases of every key, modifiers included */
+        /* an app gets presses and releases of every other key, modifiers included */
         uint16_t key = mod ? 0 : kv->normal;
         if (!mod && (s_mods & PF_MOD_FN) && kv->fn) {
             key = kv->fn;
@@ -148,6 +157,16 @@ static void handle_event(uint8_t ev)
         key = kv->shift;
     }
     push(key, row, col);
+}
+
+void pf_kbd_raw_event(uint8_t ev)
+{
+    /* bits6:0 = 1 + row*10 + col; matrix (0,0) is the Esc key (grid row 0, col 0) */
+    if (s_app_mode == PF_KBD_APP_RAW && (ev & 0x80) && (ev & 0x7F) == 1 && s_queue) {
+        pf_power_activity();
+        pf_key_t k = {.key = PF_KEY_ESC, .mods = 0, .row = 0, .col = 0, .pressed = 1};
+        xQueueSend(s_queue, &k, 0);
+    }
 }
 
 static void kbd_task(void *arg)

@@ -1,4 +1,4 @@
-# Tutorial 02 - The G0 button (Python)
+# Tutorial 02 - A button on a GPIO pin (Python)
 #
 # What you learn
 #   - machine.Pin: a GPIO pin as an input with a pull-up resistor
@@ -6,20 +6,22 @@
 #   - telling "just pressed" from "still held" (edge detection)
 #   - ignoring contact bounce (debouncing)
 #
-# The G0 button is the small button on the side, on GPIO0. When nobody presses it,
-# the pull-up resistor holds the pin at 1; pressing connects it to ground: 0.
+# Wiring: on the 14-pin header on top of the Cardputer, connect G4 to a GND pin with a
+# jumper wire - touching them together counts as a press - or put a push button between
+# them. The chip's own pull-up resistor holds G4 at 1 while nothing is connected; the
+# wire pulls it to ground: 0.
 #
-# Press G0 a few times. The app ends after 5 presses or 20 seconds.
-# (Holding G0 for one second stops any app: press it briefly here.)
+# Connect and release G4 a few times. The app ends after 5 presses or 20 seconds.
+# (The G0 button on the side does not work as an input here: G0 or Esc stop any app.)
 #
 # Same lesson in C: tutorials/02_button_c
 
 from machine import Pin
 import time
 
-button = Pin(0, Pin.IN, Pin.PULL_UP)     # reads 1 when not pressed
+button = Pin(4, Pin.IN, Pin.PULL_UP)     # G4 on the top header; reads 1 when not pressed
 
-print("press G0 (5 presses or 20 s)")
+print("connect G4 to GND (5 presses or 20 s)")
 last = 1                                 # the level at the previous check
 presses = 0
 last_change = 0

@@ -1,5 +1,5 @@
 /*
- * Tutorial 02 - The G0 button (C)
+ * Tutorial 02 - A button on a GPIO pin (C)
  *
  * What you learn
  *   - configuring a GPIO pin as an input with a pull-up resistor (gpio_config)
@@ -7,12 +7,13 @@
  *   - telling "just pressed" from "still held" (edge detection)
  *   - ignoring contact bounce (debouncing)
  *
- * The G0 button is the small button on the side of the Cardputer, on GPIO0. When
- * nobody presses it, the pull-up resistor holds the pin at 1 (high); pressing
- * connects it to ground, so it reads 0 (low).
+ * Wiring: on the 14-pin header on top of the Cardputer, connect G4 to a GND pin with
+ * a jumper wire - touching them together counts as a press - or put a push button
+ * between them. Nothing else is needed: the chip's own pull-up resistor holds G4 at 1
+ * (high) while nothing is connected, and the wire pulls it to ground: 0 (low).
  *
- * Press G0 a few times. The app ends after 5 presses or 20 seconds.
- * (Holding G0 for one second stops any app: press it briefly here.)
+ * Connect and release G4 a few times. The app ends after 5 presses or 20 seconds.
+ * (The G0 button on the side does not work as an input here: G0 or Esc stop any app.)
  *
  * Same lesson in Python: tutorials/02_button_py
  */
@@ -25,7 +26,7 @@
 
 static const char *TAG = "button";
 
-#define BUTTON GPIO_NUM_0
+#define BUTTON GPIO_NUM_4                       /* G4 on the top header */
 
 int main(void)
 {
@@ -39,7 +40,7 @@ int main(void)
     };
     ESP_ERROR_CHECK(gpio_config(&io));          /* stops the app with a message if it fails */
 
-    ESP_LOGI(TAG, "press G0 (5 presses or 20 s)");
+    ESP_LOGI(TAG, "connect G4 to GND (5 presses or 20 s)");
     int last = 1;                               /* the level at the previous check */
     int presses = 0;
     int64_t last_change = 0;

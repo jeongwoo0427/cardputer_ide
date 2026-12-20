@@ -21,7 +21,7 @@
 #define BSP_GROVE_SDA        GPIO_NUM_2    /*!< Grove port (G2) */
 #define BSP_GROVE_SCL        GPIO_NUM_1    /*!< Grove port (G1) */
 #define BSP_LCD_BACKLIGHT    GPIO_NUM_38   /*!< also lights the RGB LED */
-#define BSP_BUTTON_G0        GPIO_NUM_0    /*!< the side button (0 when pressed); held for 1 s it stops the app */
+#define BSP_BUTTON_G0        GPIO_NUM_0    /*!< the side button (0 when pressed); pressing it stops the app */
 #define BSP_IR_TX            GPIO_NUM_44   /*!< infrared LED */
 #define BSP_BATTERY_ADC_CH   9             /*!< ADC1 channel 9 = GPIO10, battery / 2 */
 #define BSP_KEYBOARD_ADDR    0x34          /*!< TCA8418 keypad scanner */
@@ -89,7 +89,7 @@ typedef struct {
 } bsp_key_event_t;
 
 /** CardputerIDE: the next key event, waiting up to timeout_ms (0 = don't wait).
- *  ESP_ERR_TIMEOUT if none. While the app reads keys, Esc goes to the app: hold G0 to stop it. */
+ *  ESP_ERR_TIMEOUT if none. Esc never arrives: Esc (and G0) stop the app. */
 esp_err_t bsp_keyboard_read(bsp_key_event_t *event, uint32_t timeout_ms);
 /** CardputerIDE: hand the keyboard chip (TCA8418, 0x34 on bsp_i2c_get_handle()) to the
  *  app, to read its key events over I2C yourself. bsp_keyboard_read() stops working. */

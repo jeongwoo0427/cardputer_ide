@@ -16,7 +16,7 @@ app and starts it on the Cardputer without adding it to the Apps screen; use
 | # | Lesson | You learn |
 |---|--------|-----------|
 | 01 | hello | printing, waiting, measuring time |
-| 02 | button | GPIO input, pull-ups, edges, debouncing (the G0 button) |
+| 02 | button | GPIO input, pull-ups, edges, debouncing (G4 on the top header, a wire to GND) |
 | 03 | backlight | PWM: dimming the screen's backlight |
 | 04 | display | RGB565 colours, drawing rectangles and bitmaps |
 | 05 | text | fonts, formatting numbers, updating part of the screen |
@@ -27,8 +27,8 @@ app and starts it on the Cardputer without adding it to the Apps screen; use
 | 10 | motion | the BMI270 motion sensor, raw values to real units |
 | 11 | game | a game loop that uses everything above |
 
-Stopping an app: Esc on the Cardputer (when the app is not reading keys), holding
-G0 for a second, or Stop in the IDE.
+Stopping an app: Esc or the G0 button on the Cardputer (always, whatever the app
+reads), or Stop in the IDE.
 
 These files are yours to change. **Tutorials: Restore** (command palette) writes
 the original lessons back, replacing your changes to them.
