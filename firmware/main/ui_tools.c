@@ -1143,7 +1143,7 @@ static const tool_t T_BT[] = {
 };
 static const tool_t T_PORTS[] = {
     {"Serial terminal", tool_serial}, {"I2C scan", tool_i2c_scan}, {"I2C registers", tool_i2c_explorer},
-    {"GPIO tester", tool_gpio}, {"Logic analyzer", tool_logic},
+    {"GPIO tester", tool_gpio}, {"Voltmeter", tool_volt}, {"Logic analyzer", tool_logic},
 };
 static const tool_t T_AUDIO[] = {
     {"Speaker", tool_speaker}, {"Microphone", tool_mic}, {"Spectrum", tool_spectrum}, {"Recorder", tool_recorder},
@@ -1161,7 +1161,7 @@ void tools_screen(void)
     static const tools_tile_t tiles[] = {
         {icon_wifi, "Wi-Fi", "Scan, channels, ping, speed"},
         {icon_bt, "BLE", "Bluetooth scan, keys, serial"},
-        {icon_ports, "Ports", "Serial, I2C, GPIO, logic"},
+        {icon_ports, "Ports", "Serial, I2C, GPIO, volts"},
         {icon_audio, "Audio", "Speaker, mic, spectrum, rec"},
         {icon_sensors, "Sensors", "Motion sensor, level"},
         {icon_device, "Device", "Keys, display, IR, SD speed"},

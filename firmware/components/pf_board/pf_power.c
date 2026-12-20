@@ -208,24 +208,19 @@ esp_err_t pf_board_adc_mv(int gpio, int *mv)
     }
     adc_oneshot_chan_cfg_t cc = {.atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT};
     adc_oneshot_config_channel(s_adc, ch, &cc);
-    static adc_cali_handle_t cal[2];
-    static adc_channel_t cal_ch[2] = {-1, -1};
+    static adc_cali_handle_t cal[10];          /* one per ADC1 channel, made on first use */
+    static bool cal_tried[10];
     adc_cali_handle_t c = NULL;
-    for (int i = 0; i < 2 && !c; i++) {
-        if (cal_ch[i] == ch) {
-            c = cal[i];
-        }
-    }
-    for (int i = 0; i < 2 && !c; i++) {
-        if (cal_ch[i] == (adc_channel_t)-1) {
+    if (ch >= 0 && ch < 10) {
+        if (!cal_tried[ch]) {
+            cal_tried[ch] = true;
             adc_cali_curve_fitting_config_t cf = {.unit_id = ADC_UNIT_1, .chan = ch, .atten = ADC_ATTEN_DB_12,
                                                   .bitwidth = ADC_BITWIDTH_DEFAULT};
-            if (adc_cali_create_scheme_curve_fitting(&cf, &cal[i]) == ESP_OK) {
-                cal_ch[i] = ch;
-                c = cal[i];
+            if (adc_cali_create_scheme_curve_fitting(&cf, &cal[ch]) != ESP_OK) {
+                cal[ch] = NULL;
             }
-            break;
         }
+        c = cal[ch];
     }
     int sum = 0, n = 0;
     for (int i = 0; i < 16; i++) {

@@ -57,3 +57,4 @@ void tool_i2c_scan(void);
 void tool_i2c_explorer(void);
 void tool_gpio(void);
 void tool_logic(void);
+void tool_volt(void);
