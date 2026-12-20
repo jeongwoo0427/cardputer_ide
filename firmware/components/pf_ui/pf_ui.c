@@ -119,6 +119,10 @@ esp_err_t pf_ui_init(void)
     esp_lcd_panel_invert_color(s_panel, LCD_INVERT);
     esp_lcd_panel_swap_xy(s_panel, LCD_SWAP_XY);
     esp_lcd_panel_mirror(s_panel, LCD_MIRROR_X, LCD_MIRROR_Y);
+    /* blank the whole controller RAM (320x240) first: whatever sits outside the
+     * 240x135 window then shows black, never random pixels, at the edges */
+    esp_lcd_panel_set_gap(s_panel, 0, 0);
+    pf_ui_fill(0, 0, 320, 240, PF_BLACK);
     esp_lcd_panel_set_gap(s_panel, CONFIG_PF_LCD_GAP_X, CONFIG_PF_LCD_GAP_Y);
 
     pf_ui_clear(PF_BLACK);

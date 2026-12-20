@@ -14,11 +14,11 @@ menu "Platform: LCD orientation"
 
     config PF_LCD_GAP_X
         int "Column offset in panel RAM"
-        default 39
+        default 40
         help
-            Measured on device (P0): 38 hides the left column, 39 hides the
-            right column, so only 239 of 240 columns are visible. 39 keeps the
-            left edge (x=0) visible; x=239 sits under the bezel.
+            40, as M5GFX sets it for the Cardputer / Cardputer ADV (135x240
+            panel, offset 52/40, turned to landscape). 39 left the panel's last
+            column unwritten: random pixels showed along the right edge.
 
     config PF_LCD_GAP_SWEEP
         bool "Boot-time column offset sweep (orientation test)"

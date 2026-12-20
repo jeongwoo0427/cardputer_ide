@@ -119,7 +119,7 @@ static void draw_sys_icons(bool force)
 
     const uint16_t bg = s_icons_bg, dim = PF_RGB(90, 96, 110);
     pf_ui_fill(ICONS_X, 0, PF_UI_W - ICONS_X, PF_UI_ROW_H, bg);
-    int x = PF_UI_W - 2;
+    int x = PF_UI_W - 5;                   /* keep clear of the bezel */
 
     /* battery: 15x8 body + 2x4 nub */
     x -= 2;

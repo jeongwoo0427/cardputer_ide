@@ -73,3 +73,6 @@ CONFIG_FATFS_SECTOR_512=y
 # FF_MAX_SS is max(SD 512, wear levelling sector): no internal FAT here, so 512; buffers sized per volume
 CONFIG_WL_SECTOR_SIZE_512=y
 CONFIG_FATFS_USE_DYN_BUFFERS=y
+
+# LCD column offset as M5GFX (39 left garbage on the right edge)
+CONFIG_PF_LCD_GAP_X=40
