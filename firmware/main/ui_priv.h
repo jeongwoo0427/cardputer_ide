@@ -54,6 +54,8 @@ typedef void (*status_fn)(void);
  * may move *sel. Set right before one list_menu call. */
 typedef bool (*list_key_fn)(const pf_key_t *k, int *sel, int *ret);
 void ui_list_key_hook(list_key_fn fn);
+/* next list_menu only: call its refresh this often (default 1000 ms) */
+void ui_list_refresh_ms(int ms);
 /* the next list_menu reads its item count from *n on every redraw (a list that grows) */
 void ui_list_count_ptr(int *n);
 

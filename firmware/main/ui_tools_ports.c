@@ -459,6 +459,27 @@ void tool_i2c_explorer(void)
 
 /* ---------- GPIO tester ---------- */
 
+/* Grove G1/G2 and the top 14-pin header (Cap-Bus). Not offered: G8/G9 (the internal
+ * I2C: keyboard, codec, IMU) and G14/G39/G40 (shared with the SD card). */
+static const int GPINS[] = {BOARD_GROVE_G1, BOARD_GROVE_G2, BOARD_EXT_G3, BOARD_EXT_G4,
+                            BOARD_EXT_SPI_CS, BOARD_EXT_G6, BOARD_EXT_UART_TX, BOARD_EXT_UART_RX};
+static const char *const GPIN_NAMES[] = {"G1 Grove", "G2 Grove", "G3 top", "G4 top",
+                                         "G5 top", "G6 top", "G13 top", "G15 top"};
+#define GPIN_N ((int)(sizeof(GPINS) / sizeof(GPINS[0])))
+
+/* input edges, counted in the interrupt (a press between two screen refreshes still
+ * counts); a switch bounces for a few ms, so changes closer than 20 ms are one */
+static volatile int g_isr_edges;
+static volatile int64_t g_isr_at;
+static void IRAM_ATTR gpio_edge_isr(void *arg)
+{
+    int64_t now = esp_timer_get_time();
+    if (now - g_isr_at > 20000) {
+        g_isr_edges++;
+    }
+    g_isr_at = now;
+}
+
 enum { G_IN, G_OUT, G_ADC, G_PWM, G_SERVO };
 static const char *const GMODES[] = {"Input", "Output", "Voltage (ADC)", "PWM", "Servo"};
 
@@ -484,24 +505,21 @@ static void pwm_stop(int pin)
 }
 
 /* the live value line, refreshed every second by list_menu */
-static int g_pin, g_mode, *g_edges, *g_last;
+static int g_pin, g_mode;
 static char *g_live;
 static void gpio_refresh(void)
 {
     char t[PF_UI_COLS + 1];
     if (g_mode == G_IN) {
         int lv = gpio_get_level(g_pin);
-        if (*g_last >= 0 && lv != *g_last) {
-            (*g_edges)++;
-        }
-        *g_last = lv;
-        snprintf(t, sizeof(t), "\x02Now: %s   changes: %d", lv ? "HIGH" : "LOW", *g_edges);
+        snprintf(t, sizeof(t), "\x02Now: %s   changes: %d", lv ? "HIGH" : "LOW", g_isr_edges);
     } else if (g_mode == G_ADC) {
         int mv = 0;
-        if (pf_board_adc_mv(g_pin, &mv) == ESP_OK) {
+        esp_err_t e = pf_board_adc_mv(g_pin, &mv);
+        if (e == ESP_OK) {
             snprintf(t, sizeof(t), "\x02Now: %d.%03d V", mv / 1000, mv % 1000);
         } else {
-            snprintf(t, sizeof(t), "\x02" "ADC read failed");
+            snprintf(t, sizeof(t), "\x02%s", e == ESP_ERR_INVALID_ARG ? "No ADC on this pin" : "ADC read failed");
         }
     } else {
         t[0] = '\x02';
@@ -519,16 +537,20 @@ void tool_gpio(void)
     static const int HZ[] = {1, 10, 100, 1000, 5000, 10000, 40000};
     static const char *const PULLS[] = {"none", "up", "down"};
     int sel = 0;
-    int pin = GROVE[pi];
+    int pin = GPINS[pi];
     bool out_level = false;
-    int edges = 0, last = -1;
+    g_isr_edges = 0;
     while (1) {
-        pin = GROVE[pi];
+        pin = GPINS[pi];
         /* apply the mode */
         gpio_reset_pin(pin);
         if (mode == G_IN) {
             gpio_set_direction(pin, GPIO_MODE_INPUT);
             gpio_set_pull_mode(pin, pull == 1 ? GPIO_PULLUP_ONLY : pull == 2 ? GPIO_PULLDOWN_ONLY : GPIO_FLOATING);
+            gpio_set_intr_type(pin, GPIO_INTR_ANYEDGE);
+            /* the ISR service is installed by the keyboard driver at boot */
+            gpio_isr_handler_add(pin, gpio_edge_isr, NULL);
+            gpio_intr_enable(pin);
         } else if (mode == G_OUT) {
             gpio_set_direction(pin, GPIO_MODE_OUTPUT);
             gpio_set_level(pin, out_level);
@@ -536,7 +558,7 @@ void tool_gpio(void)
             pwm_start(pin, HZ[hz_i], duty, mode == G_SERVO, angle);
         }
         char r[5][PF_UI_COLS + 1], v[20], live[PF_UI_COLS + 1] = "\x02";
-        ui_row(r[0], sizeof(r[0]), ROW_PICK, "Pin", pi ? "G2" : "G1");
+        ui_row(r[0], sizeof(r[0]), ROW_PICK, "Pin", GPIN_NAMES[pi]);
         ui_row(r[1], sizeof(r[1]), ROW_PICK, "Mode", GMODES[mode]);
         int n = 2;
         if (mode == G_IN) {
@@ -561,11 +583,14 @@ void tool_gpio(void)
         items[n + 2] = "\x02" "3.3 V max. Esc: back (pin reset)";
         g_pin = pin;
         g_mode = mode;
-        g_edges = &edges;
-        g_last = &last;
         g_live = live;
         gpio_refresh();
+        ui_list_refresh_ms(100);
         int pick = list_menu("GPIO tester", items, n + 3, &sel, " Enter: change  Esc: back", gpio_refresh);
+        if (mode == G_IN) {
+            gpio_intr_disable(pin);
+            gpio_isr_handler_remove(pin);
+        }
         if (mode == G_PWM || mode == G_SERVO) {
             pwm_stop(pin);
         }
@@ -573,14 +598,12 @@ void tool_gpio(void)
             break;
         }
         if (pick == 0) {
-            pi ^= 1;
+            pi = (pi + 1) % GPIN_N;
             gpio_reset_pin(pin);
-            edges = 0;
-            last = -1;
+            g_isr_edges = 0;
         } else if (pick == 1) {
             mode = (mode + 1) % 5;
-            edges = 0;
-            last = -1;
+            g_isr_edges = 0;
         } else if (pick == 2) {
             if (mode == G_IN) {
                 pull = (pull + 1) % 3;
@@ -595,8 +618,7 @@ void tool_gpio(void)
             duty = duty >= 100 ? 0 : duty + 10;
         }
     }
-    gpio_reset_pin(GROVE[0]);
-    gpio_reset_pin(GROVE[1]);
+    gpio_reset_pin(pin);
 }
 
 /* ---------- logic analyzer: G1 and G2 ---------- */

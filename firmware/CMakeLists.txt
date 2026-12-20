@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-set(PROJECT_VER "0.11.6")
+set(PROJECT_VER "0.11.7")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 

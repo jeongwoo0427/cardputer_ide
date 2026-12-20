@@ -247,6 +247,8 @@ static list_key_fn s_list_key;     /* one call of list_menu: keys it does not us
 void ui_list_key_hook(list_key_fn fn) { s_list_key = fn; }
 static int *s_list_np;             /* one call of list_menu: the item count may grow */
 void ui_list_count_ptr(int *n) { s_list_np = n; }
+static int s_list_period_ms;       /* one call of list_menu: refresh period (default 1 s) */
+void ui_list_refresh_ms(int ms) { s_list_period_ms = ms; }
 
 /* Section headings and information lines are drawn dim and never selected. */
 static bool is_head(const char *const items[], int i) { return items[i][0] == LIST_SEC || items[i][0] == LIST_INFO; }
@@ -260,6 +262,9 @@ int list_menu(const char *ttl, const char *const items[], int n, int *sel,
     s_list_key = NULL;
     int *np = s_list_np;
     s_list_np = NULL;
+    const int period_ms = s_list_period_ms > 0 ? s_list_period_ms : 1000;
+    s_list_period_ms = 0;
+    const TickType_t key_wait = pdMS_TO_TICKS(period_ms < 250 ? period_ms : 250);
     title(ttl);
     clear_body();
     hint(hint_text);
@@ -302,7 +307,7 @@ int list_menu(const char *ttl, const char *const items[], int n, int *sel,
         }
         if (refresh && esp_timer_get_time() >= next_refresh) {
             refresh();
-            next_refresh = esp_timer_get_time() + 1000000;
+            next_refresh = esp_timer_get_time() + period_ms * 1000LL;
             if (s_list_dirty) {
                 s_list_dirty = false;
                 drawn_sel = -1;
@@ -310,7 +315,7 @@ int list_menu(const char *ttl, const char *const items[], int n, int *sel,
             }
         }
         pf_key_t k;
-        if (!pf_kbd_get(&k, pdMS_TO_TICKS(250))) {
+        if (!pf_kbd_get(&k, key_wait)) {
             draw_sys_icons(false);
             continue;
         }
