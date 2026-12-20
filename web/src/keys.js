@@ -1,7 +1,8 @@
 // Key bindings: parsing, display, and a dispatcher with chords and focus contexts.
 //
 // A binding is a string like "mod+s", "ctrl+h", "ctrl+w h" (two-key chord) or "shift+g".
-// "mod" means ⌘ on macOS and Ctrl elsewhere. Letters and digits are read from the
+// "mod" means ⌘ on macOS and Ctrl elsewhere; "leader" is the leader key (settings
+// "leader", Space by default), as in "leader h". Letters and digits are read from the
 // physical key (event.code), so bindings still work while a Korean IME is active.
 
 export const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -34,8 +35,12 @@ export function eventKey(e) {
   return [...m, k].join('+');
 }
 
+let LEADER = 'space';
+export function setLeader(k) { LEADER = normPart(String(k || 'space').replace(/^<|>$/g, '')) || 'space'; }
+
 // Canonical form of one chord part.
 function normPart(part) {
+  if (/^<?leader>?$/i.test(part)) return LEADER;
   const bits = part.toLowerCase().split('+').filter(Boolean).map((b) => ALIAS[b] || b);
   if (!bits.length) return '';
   let key = bits.pop();
@@ -122,8 +127,10 @@ export class Keymap {
     if (chord) {
       e.preventDefault(); e.stopPropagation();
       this.pending = k;
-      onPending(formatKey(k));
-      this.pendingTimer = setTimeout(() => this.clearPending(onPending), 1500);
+      // which second keys there are (a which-key list for the status bar)
+      const next = live.filter((b) => b.key.startsWith(k + ' ')).map((b) => [b.key.slice(k.length + 1), b.cmd.label]);
+      onPending(formatKey(k), next);
+      this.pendingTimer = setTimeout(() => this.clearPending(onPending), k === LEADER ? 4000 : 1500);
       return true;
     }
     return false;

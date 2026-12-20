@@ -14,7 +14,7 @@ import { cpp } from '@codemirror/lang-cpp';
 import { python } from '@codemirror/lang-python';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { vim, Vim, getCM } from '@replit/codemirror-vim';
-import { Keymap, formatKey, portable, normalize, eventKey, WHEN_LABEL } from './keys.js';
+import { Keymap, formatKey, portable, normalize, eventKey, setLeader, WHEN_LABEL } from './keys.js';
 import { TEMPLATES, PY_TEMPLATES } from './templates.js';
 import { bundlePython } from './pybundle.js';
 import { PY_MODULES } from './pymodules.js';
@@ -177,7 +177,7 @@ const themeComp = new Compartment();
 const roComp = new Compartment();
 
 /* ---- IDE settings: SD card CardputerIDE/ide/settings.json (cached in localStorage for a fast start) ---- */
-const DEFAULT_SETTINGS = { theme: 'dark', vim: false, autoSave: false, liveCheck: true, hoverInfo: true, fontSize: 13.5, tabSize: 4, wordWrap: false,
+const DEFAULT_SETTINGS = { theme: 'dark', leader: 'space', vim: false, autoSave: false, liveCheck: true, hoverInfo: true, fontSize: 13.5, tabSize: 4, wordWrap: false,
   readOnly: ['CardputerIDE/www', 'CardputerIDE/apps'], keybindings: {} };
 let settings = { ...DEFAULT_SETTINGS };
 try { settings = parseSettings(localStorage.getItem('cide.settings') || '{}'); } catch { /* ignore */ }
@@ -245,6 +245,7 @@ function cycleTheme() {
 }
 
 function applySettings() {
+  setLeader(settings.leader);
   keymapReady && keys.setOverrides(settings.keybindings);
   useVim = !!settings.vim;
   applyTheme();
@@ -271,7 +272,7 @@ function extensions(lang, ro = false) {
   return [
     vimMode.of(useVim ? vim() : []),
     prefsComp.of(prefsExt()),
-    roComp.of(ro ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []),
+    roComp.of(ro ? EditorState.readOnly.of(true) : []),   // edits blocked; cursor, selection, search and Vim moves still work
     lineNumbers(), highlightActiveLineGutter(), foldGutter(), lintGutter(),
     history(), drawSelection(), indentOnInput(), bracketMatching(), closeBrackets(),
     autocompletion(), highlightActiveLine(), highlightSelectionMatches(),
@@ -291,6 +292,10 @@ function extensions(lang, ro = false) {
         else localStorage.removeItem('cide.draft:' + t.path);
         if (dirty) scheduleAutoSave(t);
         scheduleLiveCheck(t);
+      }
+      if (u.selectionSet && !u.docChanged && !useVim && !jl.moving) {
+        const a = u.startState.doc.lineAt(u.startState.selection.main.head), b = u.state.doc.lineAt(u.state.selection.main.head);
+        if (Math.abs(a.number - b.number) >= 8) pushJump({ path: t.path, sdk: t.sdk, line: a.number, col: u.startState.selection.main.head - a.from });
       }
       if (u.selectionSet || u.docChanged) updatePos(u.state);
     }),
@@ -341,6 +346,7 @@ function renderTabs() {
 }
 
 function switchTab(i) {
+  if (!jl.moving && i !== active && activeTab()?.kind === 'text' && tabs[i]?.kind === 'text') pushJump(curLoc());
   active = i;
   const t = activeTab();
   if (t && t.kind === 'text' && !t.dirty && !t.sdk) {
@@ -1249,13 +1255,102 @@ async function findPy(path, text, w) {
   if (Object.values(imp.modules).includes(w.name)) return modDoc(w.name);    // "cardputer" with "import cardputer as cp"
   return local.filter((s) => !s.owner && s.name === w.name && s.path === path).concat(local.filter((s) => !s.owner && s.name === w.name && s.path !== path));
 }
+/* Local variables and parameters: the nearest declaration above the cursor, inside the
+ * function the cursor is in (a C function starts at a line in column 0 that has "(";
+ * a Python one at a "def"). */
+const reEsc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function localDecl(text, lineNo, name, lang) {
+  const L = text.split('\n');
+  const n = reEsc(name);
+  const C_DECL = new RegExp(`^\\s*(?:(?:const|static|volatile|unsigned|signed|struct|enum|union|register)\\s+)*([A-Za-z_]\\w*)(?:\\s*\\*)*\\s+(?:[^;=(]*?,\\s*)?\\**\\s*${n}\\s*(?:\\[[^\\]]*\\]\\s*)*(?:=|;|,)`);
+  const C_FOR = new RegExp(`\\(\\s*(?:const\\s+|unsigned\\s+)*([A-Za-z_]\\w*)(?:\\s*\\*)*\\s+${n}\\s*[=;]`);
+  const C_PARAM = new RegExp(`[(,]\\s*(?:const\\s+|struct\\s+|unsigned\\s+)*([A-Za-z_]\\w*)(?:\\s*\\*)*\\s+\\**${n}\\s*(?:\\[[^\\]]*\\])?\\s*[,)]`);
+  const PY_SET = new RegExp(`^\\s*(?:global\\s+)?(?:[\\w\\s,]*,\\s*)?${n}\\s*(?:,[\\w\\s,]*)?(?::\\s*[^=]+)?=(?!=)`);
+  const PY_FOR = new RegExp(`^\\s*for\\s+(?:[\\w\\s,]*,\\s*)?${n}\\b[\\w\\s,]*\\s+in\\b|\\bas\\s+${n}\\s*[:,)]`);
+  const PY_PARAM = new RegExp(`^\\s*def\\s+\\w+\\s*\\((?:[^)]*[(,]\\s*)?\\*{0,2}${n}\\s*[:=,)]`);
+  for (let k = Math.min(lineNo, L.length) - 1; k >= 0; k--) {
+    const l = L[k];
+    const code = lang === 'c' ? l.replace(/\/\/.*|\/\*.*?\*\//g, '') : l.replace(/#.*/, '');
+    let m, kind = 'local';
+    if (lang === 'c') {
+      const head = /^[A-Za-z_].*\(/.test(l);                          // a function header: its parameters, then stop
+      if (head) { m = C_PARAM.exec(code); kind = 'parameter'; }
+      else if (!/^\s*(return|if|while|else|case|goto|#)/.test(code)) m = C_DECL.exec(code) || C_FOR.exec(code);
+      if (m && !/^(return|else|goto|sizeof)$/.test(m[1])) return { name, kind, type: m[1], sig: code.trim().replace(/\s+/g, ' ').slice(0, 200), line: k + 1 };
+      if (head || /^}/.test(l)) return null;
+    } else {
+      if (/^\s*def\b/.test(code)) {
+        if (PY_PARAM.test(code)) return { name, kind: 'parameter', sig: code.trim().replace(/:\s*$/, ''), line: k + 1 };
+        if (/^def\b/.test(code)) return null;
+        continue;
+      }
+      if (PY_SET.test(code) || PY_FOR.test(code)) return { name, kind, sig: code.trim().slice(0, 200), line: k + 1, rhs: (/=\s*([A-Za-z_][\w.]*)\s*\(/.exec(code) || [])[1] };
+    }
+  }
+  return null;
+}
 async function findSymbols(t, state, pos) {
   const w = wordAt(state, pos);
   if (!w || !t) return { w, syms: [] };
   const lang = t.lang;
   const text = state.doc.toString();
-  const syms = lang === 'c' ? await findC(t.path, text, w) : lang === 'py' ? await findPy(t.path, text, w) : [];
+  let syms = lang === 'c' ? await findC(t.path, text, w) : lang === 'py' ? await findPy(t.path, text, w) : [];
+  // a local variable / parameter (not a member after "." or "->", not on an #include / import line)
+  if ((lang === 'c' || lang === 'py') && !/(\.|->)\s*$/.test(w.before) && !/^\s*(#\s*include|import|from)\b/.test(w.line) && !t.sdk) {
+    const loc = localDecl(text, w.lineNo, w.name, lang);
+    if (loc && loc.line !== w.lineNo || loc && syms.length === 0) {
+      const extra = [];
+      if (lang === 'c' && loc.type) {                                // what its type is
+        const idx = await sdkIndex();
+        const ty = [...(await appSymbols(t.path, 'c')), ...(idx ? idx.c.get(loc.type) || [] : [])].find((s) => s.name === loc.type && s.kind === 'type');
+        if (ty) extra.push(ty);
+      } else if (lang === 'py' && loc.rhs) {                         // x = Pin(...): the class
+        const parts = loc.rhs.split('.');
+        const cls = await findPy(t.path, text, { name: parts.pop(), before: parts.length ? parts.join('.') + '.' : '', line: '' });
+        extra.push(...cls.filter((s) => s.kind === 'class' || s.kind === 'constructor').slice(0, 2));
+      }
+      syms = [{ ...loc, path: t.path, doc: loc.kind === 'parameter' ? 'parameter' : 'local variable' }, ...extra,
+        ...syms.filter((s) => s.path !== t.path || s.line !== loc.line)];
+    }
+  }
   return { w, syms };
+}
+
+// <leader> h / K: the hover info for the word under the cursor, without the mouse
+let infoBox = null;
+function closeInfo() {
+  if (!infoBox) return;
+  infoBox.remove(); infoBox = null;
+  document.removeEventListener('keydown', infoKey, true);
+  document.removeEventListener('mousedown', infoClick, true);
+}
+function infoKey(e) {
+  if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
+  if (e.key === 'Escape' || e.key === 'q') { e.preventDefault(); e.stopPropagation(); }
+  closeInfo();
+}
+function infoClick(e) { if (infoBox && !infoBox.contains(e.target)) closeInfo(); }
+async function showInfoAtCursor() {
+  closeInfo();
+  const t = activeTab();
+  if (!t || t.kind !== 'text' || (t.lang !== 'c' && t.lang !== 'py')) return;
+  const { w, syms } = await findSymbols(t, view.state, view.state.selection.main.head);
+  if (!w) { setRun('no word under the cursor'); return; }
+  if (!syms.length) { setRun(`nothing known about ${w.name}`, 'warn'); return; }
+  const at = view.coordsAtPos(w.from);
+  if (!at) return;
+  infoBox = el('div', 'infopop');
+  infoBox.append(hoverDom(syms));
+  document.body.append(infoBox);
+  const r = infoBox.getBoundingClientRect();
+  const edBottom = Math.min(window.innerHeight, view.dom.getBoundingClientRect().bottom);
+  const below = at.bottom + 4 + r.height < edBottom || at.top - r.height - 4 < 0;
+  infoBox.style.left = `${Math.max(4, Math.min(at.left, window.innerWidth - r.width - 8))}px`;
+  infoBox.style.top = `${below ? at.bottom + 4 : Math.max(4, at.top - r.height - 4)}px`;
+  setTimeout(() => {
+    document.addEventListener('keydown', infoKey, true);
+    document.addEventListener('mousedown', infoClick, true);
+  }, 0);
 }
 const shortPath = (p) => (p.startsWith('/cide/') || p.startsWith('/usr/') ? sdkShort(p) : p.startsWith(SRC + '/') ? p.slice(SRC.length + 1) : p);
 
@@ -1293,7 +1388,58 @@ const navClick = EditorView.domEventHandlers({
   },
 });
 
-const jumps = [];          // where go to definition came from: [{path, pos}]
+/* Jump list, as in (Lazy)Vim: Ctrl+O goes back to where a jump came from, Ctrl+I forward
+ * again, across files. Jumps: go to definition, switching files, and in Vim mode every
+ * motion Vim itself counts as a jump (G, gg, search, %, marks …); without Vim, a cursor
+ * move of 8+ lines that didn't edit anything. */
+const jl = { list: [], idx: 0, moving: false };
+function curLoc(pos) {
+  const t = activeTab();
+  if (!t || t.kind !== 'text') return null;
+  const st = view.state;
+  const p = pos ?? st.selection.main.head;
+  const l = st.doc.lineAt(Math.min(p, st.doc.length));
+  return { path: t.path, sdk: t.sdk, line: l.number, col: p - l.from };
+}
+const sameLoc = (a, b) => a && b && a.path === b.path && a.line === b.line;
+function pushJump(loc) {
+  if (!loc || jl.moving) return;
+  jl.list.length = Math.min(jl.idx, jl.list.length);     // a new jump drops the forward part
+  if (!sameLoc(loc, jl.list[jl.list.length - 1])) jl.list.push(loc);
+  if (jl.list.length > 100) jl.list.shift();
+  jl.idx = jl.list.length;
+}
+async function goLoc(loc) {
+  jl.moving = true;
+  try {
+    const i = tabs.findIndex((x) => x.path === loc.path);
+    if (i >= 0) switchTab(i);
+    else if (loc.sdk) await openSdkFile(loc.sdk);
+    else await openFile(loc.path);
+    const doc = view.state.doc;
+    const l = doc.line(Math.min(Math.max(loc.line, 1), doc.lines));
+    view.dispatch({ selection: { anchor: Math.min(l.from + loc.col, l.to) }, effects: EditorView.scrollIntoView(l.from, { y: 'center' }) });
+    view.focus();
+  } catch (e) { line(e.message, 'err'); }
+  setTimeout(() => { jl.moving = false; }, 0);
+}
+async function jumpBack() {
+  if (jl.idx >= jl.list.length) {                         // at the newest place: keep it for Ctrl+I
+    const cur = curLoc();
+    if (cur && !sameLoc(cur, jl.list[jl.list.length - 1])) jl.list.push(cur);
+    jl.idx = jl.list.length - 1;
+  }
+  if (jl.idx <= 0) { setRun('no older jump'); return; }
+  jl.idx--;
+  await goLoc(jl.list[jl.idx]);
+  setRun(`jump ${jl.idx + 1}/${jl.list.length}`);
+}
+async function jumpForward() {
+  if (jl.idx >= jl.list.length - 1) { setRun('no newer jump'); return; }
+  jl.idx++;
+  await goLoc(jl.list[jl.idx]);
+  setRun(`jump ${jl.idx + 1}/${jl.list.length}`);
+}
 async function gotoDefinition(pos) {
   const t = activeTab();
   if (!t || t.kind !== 'text') return;
@@ -1302,23 +1448,14 @@ async function gotoDefinition(pos) {
   const { w, syms } = await findSymbols(t, st, at);
   if (!w) return;
   if (!syms.length) { setRun(`no definition found for ${w.name}`, 'warn'); return; }
-  jumps.push({ path: t.path, pos: at });
-  if (jumps.length > 50) jumps.shift();
-  await gotoSymbol(syms[0]);
+  pushJump(curLoc(at));
+  jl.moving = true;
+  try { await gotoSymbol(syms[0]); } finally { setTimeout(() => { jl.moving = false; }, 0); }
 }
 async function gotoSymbol(s) {
   if (s.path.startsWith('/cide/') || s.path.startsWith('/usr/')) await openSdkFile(s.path, s.line);
   else await openFile(s.path, { line: s.line });
   setRun(`${s.name}: ${shortPath(s.path)}:${s.line}`);
-}
-async function goBack() {
-  const j = jumps.pop();
-  if (!j) return;
-  const i = tabs.findIndex((x) => x.path === j.path);
-  if (i >= 0) switchTab(i); else if (j.path.startsWith(SDK_TAB)) return; else await openFile(j.path);
-  const p = Math.min(j.pos, view.state.doc.length);
-  view.dispatch({ selection: { anchor: p }, scrollIntoView: true });
-  view.focus();
 }
 async function openSdkFile(full, lineNo) {
   const path = SDK_TAB + sdkShort(full);
@@ -2492,7 +2629,13 @@ const COMMANDS = [
   C('app.next', 'App: Next App', () => cycleApp(1), ['mod+alt+]']),
   C('app.prev', 'App: Previous App', () => cycleApp(-1), ['mod+alt+[']),
   C('editor.gotoDef', 'Go to Definition', () => gotoDefinition(), ['f12']),
-  C('editor.goBack', 'Go Back (after Go to Definition)', () => goBack(), ['alt+left']),
+  C('editor.jumpBack', 'Go Back (jump list)', () => jumpBack(), ['alt+left']),
+  C('editor.jumpForward', 'Go Forward (jump list)', () => jumpForward(), ['alt+right']),
+  C('vim.jumpBack', 'Vim: Jump Back (Ctrl+O)', () => jumpBack(), ['ctrl+o', 'ctrl+t'], 'vim'),
+  C('vim.jumpForward', 'Vim: Jump Forward (Ctrl+I)', () => jumpForward(), ['ctrl+i'], 'vim'),
+  C('vim.info', 'Vim: Show Info Under Cursor (<leader> h)', () => showInfoAtCursor(), ['leader h', 'shift+k'], 'vim'),
+  C('vim.format', 'Vim: Format Document (<leader> l)', () => formatDocument(), ['leader l'], 'vim'),
+  C('editor.info', 'Show Info Under Cursor', () => showInfoAtCursor(), ['mod+k mod+i']),
   C('editor.addIncludes', 'Edit: Add Missing #includes', () => addMissingIncludes(), ['mod+alt+i']),
   C('tutorials.restore', 'Tutorials: Restore Originals', () => restoreTutorials()),
   C('app.openMain', 'App: Open Main File', () => openAppMain(), ['mod+alt+m']),
@@ -2621,7 +2764,9 @@ document.addEventListener('keydown', (e) => {
     const k = eventKey(e);
     if (!k || !/\b(cmd|ctrl)\+|^f\d/.test(k)) return;   // palette keeps its own keys
   }
-  keys.handle(e, (when) => contextActive(when, e), (hint) => setRun(hint ? `(${hint}) waiting for the second key…` : ''));
+  keys.handle(e, (when) => contextActive(when, e), (hint, next) => setRun(!hint ? '' : next && next.length
+    ? `${hint} → ${next.map(([k, label]) => `${formatKey(k)} ${label.replace(/^[^:]*: /, '').replace(/\s*\(.*\)$/, '').toLowerCase()}`).join(' · ')}`
+    : `(${hint}) waiting for the second key…`));
 }, true);
 window.addEventListener('beforeunload', (e) => { if (tabs.some((t) => t.dirty)) e.preventDefault(); });
 
@@ -2638,8 +2783,18 @@ Vim.mapCommand('gt', 'action', 'cideNextTab', {}, { context: 'normal' });
 Vim.mapCommand('gT', 'action', 'cidePrevTab', {}, { context: 'normal' });
 Vim.defineAction('cideGotoDef', () => gotoDefinition());
 Vim.mapCommand('gd', 'action', 'cideGotoDef', {}, { context: 'normal' });
-Vim.defineAction('cideGoBack', () => goBack());
-Vim.mapCommand('<C-t>', 'action', 'cideGoBack', {}, { context: 'normal' });
+// Vim's own jumps (G, gg, search, %, marks …) go into the IDE's jump list (Ctrl+O / Ctrl+I)
+{
+  const g = Vim.getVimGlobalState_ && Vim.getVimGlobalState_();
+  if (g && g.jumpList && g.jumpList.add) {
+    const add = g.jumpList.add;
+    g.jumpList.add = function (cm, oldCur, newCur) {
+      const t = activeTab();
+      if (t && t.kind === 'text' && !jl.moving && oldCur) pushJump({ path: t.path, sdk: t.sdk, line: oldCur.line + 1, col: oldCur.ch });
+      return add.apply(this, arguments);
+    };
+  }
+}
 
 let palItems = [], palSel = 0, palFiles = [];
 const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);

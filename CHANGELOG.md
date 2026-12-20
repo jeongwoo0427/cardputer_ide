@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.4
+
+- WebIDE Vim: Space is the leader key (settings.json `"leader"`); Space h (or K) shows info for the word under the cursor, Space l formats the document, Space alone lists the leader keys in the status bar
+- WebIDE jump list as in Vim: Ctrl+O / Ctrl+I go back and forward across files (go to definition, file switches, G, gg, search, % …); Alt+Left / Alt+Right without Vim
+- Info and hover cover local variables and function parameters, with their type
+- Read-only tabs (SDK headers, system files) keep the cursor, Vim motions and search; only edits are blocked
+
 ## 0.12.3
 
 - WebIDE code navigation: hover info (declaration + description) for C and Python, go to definition into the SDK headers, Python module stubs or the app's own files (F12, Ctrl/Cmd+click, Vim gd; Alt+Left back), missing #include hints with a quick fix

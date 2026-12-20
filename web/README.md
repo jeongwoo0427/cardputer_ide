@@ -50,8 +50,10 @@ Defaults (⌘ = mod):
 | ⌘B | build: compile and check, nothing is uploaded (Install also converts `src/<app>/icon.png` → `CardputerIDE/apps/<app>.icon`) |
 | ⇧⌥F | format document (C: re-indent; all: tabs→spaces, trailing spaces) · ⌘/ comment · ⌃G go to line |
 | ⌘P / ⌘⇧P / F1 | quick open / commands · ⌘, settings · ⌘K ⌘S shortcuts |
-| F12 / ⌘-click | go to definition · ⌥← back · ⌘⌥I add missing #includes |
+| F12 / ⌘-click | go to definition · ⌥← / ⌥→ back / forward · ⌘K ⌘I info under the cursor · ⌘⌥I add missing #includes |
 | ⌘J panel · ⌘⇧E explorer · ⌘⌥B side bar · ⌘= / ⌘- font size · ⌥Z word wrap |
+| vim leader (Space; settings.json `"leader"`) | Space h (or K) info under the cursor: declaration, description, local variables and parameters · Space l format document · Space alone lists the leader keys |
+| vim jumps | ⌃O back · ⌃I forward (also ⌃T back), across files: go to definition, file switches, G / gg / search / % … · without vim: ⌥← / ⌥→ |
 | vim mode | ⌃h explorer · ⌃l editor · ⌃j panel · ⌃k back up (also ⌃w h/j/k/l) · ⇧H / ⇧L previous / next tab · ⇧T close tab · `gt` `gT` · `gd` go to definition, ⌃T back · `:w :wa :make :run :install :stop :format :q` |
 | explorer focused | j/k move · l/Enter/o open · h close · Tab open keep focus · a new (end with `/` = folder) · r rename · d delete · y / ⇧Y copy name / path · ⇧R refresh · ⇧W collapse · gg / ⇧G · ⇧Enter run app · q back to editor |
 | panel focused | j/k · Enter open problem · ] / [ next / previous tab · c clear · q close |
@@ -87,8 +89,9 @@ Anything an app takes (display, backlight, PWM, I2C, keyboard, audio) is given b
 
 ## Code navigation
 
+- **Info under the cursor**: Vim **Space h** (or K), Ctrl/Cmd+K Ctrl/Cmd+I without Vim; also local variables and parameters, with their type.
 - **Hover info**: rest the mouse on a function, macro, type, enum value, struct field or Python module member to see its declaration and its description (Settings > Editor > Hover info).
-- **Go to definition**: F12, Ctrl/Cmd+click, or Vim `gd`. SDK headers and the Python module stubs open as read-only `sdk:` tabs; the app's own files open normally. **Alt+Left** (Vim `Ctrl+T`) goes back. On an `#include` line it opens that header; on an `import` line, that module.
+- **Go to definition**: F12, Ctrl/Cmd+click, or Vim `gd`. SDK headers and the Python module stubs open as read-only `sdk:` tabs; the app's own files open normally. **Alt+Left** / **Alt+Right** (Vim **Ctrl+O** / **Ctrl+I**) walk the jump list. On an `#include` line it opens that header; on an `import` line, that module.
 - **Missing #include**: when the live check says a name is undeclared and an SDK or C library header declares it, the error says which header, and the lightbulb / `Edit: Add Missing #includes` (Ctrl/Cmd+Alt+I) adds the line.
 - Python: `import x as y`, `from x import a`, and variables made by a class (`button = Pin(...)`, then `button.value()`) are followed.
 - The index is built in the browser from the files in `toolchain.bin` (`sdk/c/include`, the C library headers, and `sdk/python/*.pyi`, stubs that describe the device's Python modules) plus the app's own files. Keep the stubs in sync with `moddev.c` / `modcide.c`.
