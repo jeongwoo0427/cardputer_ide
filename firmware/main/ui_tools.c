@@ -464,9 +464,9 @@ static void tool_imu(void)
         snprintf(l, sizeof(l), " Gyro dps %+5d %+5d %+5d", g[0] * 2000 / 32768, g[1] * 2000 / 32768,
                  g[2] * 2000 / 32768);
         pf_ui_line(ROW_FIRST + 1, C_DIM, C_BG, l);
-        /* ball rolls with the tilt */
-        bx += ay * 12;
-        by += ax * 12;
+        /* ball rolls with the tilt: +x (left value) moves it left, +y (middle value) down */
+        bx -= ax * 12;
+        by += ay * 12;
         bx = bx < 6 ? 6 : bx > PF_UI_W - 7 ? PF_UI_W - 7 : bx;
         by = by < top + 6 ? top + 6 : by > bottom - 6 ? bottom - 6 : by;
         if (px >= 0) {
