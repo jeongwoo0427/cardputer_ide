@@ -1,4 +1,5 @@
 #include <dirent.h>
+#include <stdlib.h>
 #include <string.h>
 #include "driver/i2c_master.h"
 #include "driver/sdspi_host.h"
@@ -53,6 +54,9 @@ int pf_board_i2c_scan(uint8_t *found, int max)
     return n;
 }
 
+static sdmmc_card_t *s_card;       /* mounted at /sdcard (FAT) */
+static sdmmc_card_t *s_raw;        /* opened without FAT (USB drive mode) */
+
 esp_err_t pf_board_sd_mount(pf_sd_info_t *info)
 {
     memset(info, 0, sizeof(*info));
@@ -86,6 +90,7 @@ esp_err_t pf_board_sd_mount(pf_sd_info_t *info)
 
     sdmmc_card_t *card = NULL;
     err = esp_vfs_fat_sdspi_mount("/sdcard", &host, &slot, &mount, &card);
+    s_card = card;
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "sd mount failed: %s", esp_err_to_name(err));
         spi_bus_free(BOARD_SD_SPI_HOST);
@@ -105,4 +110,68 @@ esp_err_t pf_board_sd_mount(pf_sd_info_t *info)
     }
     sdmmc_card_print_info(stdout, card);
     return ESP_OK;
+}
+
+/* ---- USB drive mode: the card without the FAT layer ---- */
+
+sdmmc_card_t *pf_board_sd_raw_open(void)
+{
+    if (s_raw) {
+        return s_raw;
+    }
+    if (s_card) {
+        esp_vfs_fat_sdcard_unmount("/sdcard", s_card);   /* frees the card, keeps the SPI bus */
+        s_card = NULL;
+    }
+    sdmmc_host_t host = SDSPI_HOST_DEFAULT();
+    host.slot = BOARD_SD_SPI_HOST;
+    sdspi_device_config_t slot = SDSPI_DEVICE_CONFIG_DEFAULT();
+    slot.gpio_cs = BOARD_SD_CS;
+    slot.host_id = BOARD_SD_SPI_HOST;
+    sdspi_dev_handle_t dev;
+    sdspi_host_init();                    /* no-op if it is still up */
+    if (sdspi_host_init_device(&slot, &dev) != ESP_OK) {
+        ESP_LOGE(TAG, "sd raw: device init failed");
+        return NULL;
+    }
+    host.slot = dev;
+    sdmmc_card_t *card = calloc(1, sizeof(sdmmc_card_t));
+    if (!card || sdmmc_card_init(&host, card) != ESP_OK) {
+        ESP_LOGE(TAG, "sd raw: card init failed");
+        free(card);
+        sdspi_host_remove_device(dev);
+        return NULL;
+    }
+    s_raw = card;
+    ESP_LOGI(TAG, "sd raw: %lu sectors of %d bytes", (unsigned long)card->csd.capacity, card->csd.sector_size);
+    return card;
+}
+
+esp_err_t pf_board_sd_raw_close(void)
+{
+    if (s_raw) {
+        sdspi_host_remove_device(s_raw->host.slot);
+        free(s_raw);
+        s_raw = NULL;
+    }
+    if (s_card) {
+        return ESP_OK;
+    }
+    /* FAT back at /sdcard (the SPI bus stayed up) */
+    sdmmc_host_t host = SDSPI_HOST_DEFAULT();
+    host.slot = BOARD_SD_SPI_HOST;
+    sdspi_device_config_t slot = SDSPI_DEVICE_CONFIG_DEFAULT();
+    slot.gpio_cs = BOARD_SD_CS;
+    slot.host_id = BOARD_SD_SPI_HOST;
+    esp_vfs_fat_mount_config_t mount = {
+        .format_if_mount_failed = false,
+        .max_files = 5,
+        .allocation_unit_size = 16 * 1024,
+    };
+    esp_err_t err = esp_vfs_fat_sdspi_mount("/sdcard", &host, &slot, &mount, &s_card);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "sd remount failed: %s", esp_err_to_name(err));
+        s_card = NULL;
+    }
+    return err;
 }

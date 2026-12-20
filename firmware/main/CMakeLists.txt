@@ -1,7 +1,7 @@
 idf_component_register(
-    SRCS "main.c" "ui.c" "icons.c" "device_api.c"
+    SRCS "main.c" "ui.c" "ui_files.c" "ui_edit.c" "ui_sysmon.c" "ui_tools.c" "ui_usbdrive.c" "icons.c" "device_api.c"
     INCLUDE_DIRS "."
-    REQUIRES nvs_flash pf_board pf_ui pf_kbd pf_loader pf_log pf_net pf_usb pf_update pf_runner pf_wasm app_update esp_partition spi_flash esp_timer esp_http_server esp_wifi json espcoredump
+    REQUIRES nvs_flash fatfs esp_driver_tsens esp_driver_i2s esp_driver_rmt esp_driver_i2c pf_board pf_ui pf_kbd pf_loader pf_log pf_net pf_usb pf_update pf_runner pf_wasm app_update esp_partition spi_flash esp_timer esp_http_server esp_wifi json espcoredump
 )
 # screen text is truncated to the 30-column display on purpose
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-format-truncation)

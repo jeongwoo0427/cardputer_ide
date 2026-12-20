@@ -38,39 +38,14 @@
 #include <stdarg.h>
 #include "esp_log.h"
 #include "icons.h"
-#include "ui.h"
+#include "ui_priv.h"
 
-#define ROW_TITLE  0
 static const char *TAG = "ui";
-#define ROW_FIRST  1
-#define LIST_ROWS  8
-#define ROW_STATUS 9
-#define ROW_HINT   10
-
-/* One palette for every screen, taken from the home screen */
-#define C_BG       PF_RGB(16, 18, 26)
-#define C_FG       PF_RGB(220, 224, 232)
-#define C_DIM      PF_RGB(110, 116, 132)
-#define C_SEL_BG   PF_RGB(44, 50, 70)      /* selected row */
-#define C_ACCENT   PF_ORANGE                /* title text, selection marker */
-#define C_FIELD    PF_RGB(34, 38, 52)       /* text input */
-#define C_BAR      PF_BAR
-#define C_OK       PF_RGB(110, 220, 130)
-#define C_ERR      PF_RGB(255, 105, 95)
-#define C_WARN     PF_RGB(255, 200, 80)
-#define C_INFO     PF_RGB(120, 200, 255)
 
 static const ui_ctx_t *s_ctx;
+const ui_ctx_t *ui_ctx(void) { return s_ctx; }
 
 /* ---------- small helpers ---------- */
-
-static bool k_up(const pf_key_t *k)    { return k->key == PF_KEY_UP || k->key == ';'; }
-static bool k_down(const pf_key_t *k)  { return k->key == PF_KEY_DOWN || k->key == '.'; }
-static bool k_enter(const pf_key_t *k) { return k->key == PF_KEY_ENTER; }
-static bool k_back(const pf_key_t *k)
-{
-    return k->key == PF_KEY_ESC || k->key == '`' || k->key == PF_KEY_BACKSPACE || k->key == PF_KEY_G0;
-}
 
 static size_t heap_kb(void)
 {
@@ -84,7 +59,7 @@ static uint16_t s_icons_bg = C_BAR;
 static int64_t s_icons_next;
 static char s_icons_key[40];
 
-static void draw_sys_icons(bool force)
+void draw_sys_icons(bool force)
 {
     int64_t now = esp_timer_get_time();
     if (!force && now < s_icons_next) {
@@ -178,7 +153,7 @@ static void draw_sys_icons(bool force)
     }
 }
 
-static void title(const char *t)
+void title(const char *t)
 {
     char line[PF_UI_COLS + 1];
     snprintf(line, sizeof(line), " %-.17s", t);
@@ -187,20 +162,20 @@ static void title(const char *t)
     draw_sys_icons(true);
 }
 
-static void hint(const char *t)
+void hint(const char *t)
 {
     pf_ui_line(ROW_HINT, C_DIM, C_BG, t);
     pf_ui_fill(0, PF_UI_ROWS * PF_UI_ROW_H, PF_UI_W, PF_UI_H - PF_UI_ROWS * PF_UI_ROW_H, C_BG);
 }
 
-static void status(uint16_t color, const char *t)
+void status(uint16_t color, const char *t)
 {
     char line[PF_UI_COLS + 1];
     snprintf(line, sizeof(line), " %s", t);          /* same left margin as list rows */
     pf_ui_line(ROW_STATUS, color, C_BG, line);
 }
 
-static void clear_body(void)
+void clear_body(void)
 {
     for (int r = 1; r < ROW_HINT; r++) {
         pf_ui_line(r, C_FG, C_BG, "");
@@ -228,7 +203,7 @@ __attribute__((unused)) static void net_line(char *out, size_t n)
 
 
 /* Show a message until any key. */
-static void message(const char *ttl, const char *const lines[], int n, uint16_t color)
+void message(const char *ttl, const char *const lines[], int n, uint16_t color)
 {
     title(ttl);
     clear_body();
@@ -246,9 +221,16 @@ static void message(const char *ttl, const char *const lines[], int n, uint16_t 
 
 /* ---------- list widget ---------- */
 
-typedef void (*status_fn)(void);
 
 /* One list row; the selected one gets a soft highlight and an orange marker. */
+static void list_row_c(int row, const char *text, bool on, uint16_t fg)
+{
+    pf_ui_line(row, on ? PF_WHITE : fg, on ? C_SEL_BG : C_BG, text);
+    if (on) {
+        pf_ui_fill(0, row * PF_UI_ROW_H + 1, 3, PF_UI_ROW_H - 2, C_ACCENT);
+    }
+}
+
 static void list_row(int row, const char *text, bool on)
 {
     pf_ui_line(row, on ? PF_WHITE : C_FG, on ? C_SEL_BG : C_BG, text);
@@ -259,15 +241,21 @@ static void list_row(int row, const char *text, bool on)
 
 static bool s_list_dirty;          /* set by a refresh callback: list_menu redraws the rows */
 
-/* An item that starts with LIST_HEAD is a section heading: drawn dim, never selected. */
-#define LIST_HEAD '\x01'
-static bool is_head(const char *const items[], int i) { return items[i][0] == LIST_HEAD; }
+void ui_list_dirty(void) { s_list_dirty = true; }
+
+static list_key_fn s_list_key;     /* one call of list_menu: keys it does not use */
+void ui_list_key_hook(list_key_fn fn) { s_list_key = fn; }
+
+/* Section headings and information lines are drawn dim and never selected. */
+static bool is_head(const char *const items[], int i) { return items[i][0] == LIST_HEAD || items[i][0] == LIST_INFO; }
 
 /* Returns the chosen index, or -1 for back. *sel keeps the cursor. */
-static int list_menu(const char *ttl, const char *const items[], int n, int *sel,
+int list_menu(const char *ttl, const char *const items[], int n, int *sel,
                      const char *hint_text, status_fn refresh)
 {
     int top = 0, drawn_sel = -1, drawn_top = -1;
+    list_key_fn key_hook = s_list_key;
+    s_list_key = NULL;
     title(ttl);
     clear_body();
     hint(hint_text);
@@ -296,10 +284,11 @@ static int list_menu(const char *ttl, const char *const items[], int n, int *sel
                     pf_ui_line(ROW_FIRST + i, C_DIM, C_BG, line);
                     continue;
                 }
+                bool dim = idx < n && items[idx][0] == LIST_DIM;
                 if (idx < n) {
-                    snprintf(line, sizeof(line), " %s", items[idx]);
+                    snprintf(line, sizeof(line), " %s", items[idx] + (dim ? 1 : 0));
                 }
-                list_row(ROW_FIRST + i, line, idx == *sel && idx < n);
+                list_row_c(ROW_FIRST + i, line, idx == *sel && idx < n, dim ? C_DIM : C_FG);
             }
             drawn_sel = *sel;
             drawn_top = top;
@@ -341,8 +330,120 @@ static int list_menu(const char *ttl, const char *const items[], int n, int *sel
             return *sel;
         } else if (k_back(&k)) {
             return -1;
+        } else if (n > LIST_ROWS && (k_left(&k) || k_right(&k))) {
+            /* page up / down */
+            int p = *sel + (k_right(&k) ? LIST_ROWS : -LIST_ROWS);
+            p = p < 0 ? 0 : p >= n ? n - 1 : p;
+            while (p < n - 1 && is_head(items, p)) {
+                p++;
+            }
+            *sel = p;
+            drawn_top = -1;
+        } else if (key_hook) {
+            int ret;
+            int was = *sel;
+            if (key_hook(&k, sel, &ret)) {
+                return ret;
+            }
+            if (*sel != was) {
+                drawn_sel = -1;
+            }
         }
     }
+}
+
+/* ---------- button rules ---------- */
+
+void ui_row(char *out, size_t n, int kind, const char *label, const char *value)
+{
+    const int w = PF_UI_COLS - 2;               /* list rows start with a space */
+    char v[PF_UI_COLS + 1];
+    if (kind == ROW_PICK) {
+        snprintf(v, sizeof(v), "< %s >", value ? value : "");
+    } else {
+        snprintf(v, sizeof(v), "%s%s>", value && value[0] ? value : "", value && value[0] ? " " : "");
+    }
+    int vl = (int)strlen(v), ll = (int)strlen(label);
+    if (ll + 1 + vl > w) {
+        ll = w - 1 - vl;
+        if (ll < 4) {
+            ll = 4;
+        }
+    }
+    int gap = w - ll - vl;
+    if (gap < 1) {
+        gap = 1;
+    }
+    snprintf(out, n, "%.*s%*s%s", ll, label, gap, "", v);
+}
+
+typedef struct {
+    const ui_btn_t *b;
+    int n;
+} btn_ctx_t;
+
+static void btn_draw_cb(uint16_t *buf, int y0, int lines, void *vctx)
+{
+    const btn_ctx_t *c = vctx;
+    uint16_t bg = pf_ui_px(C_BG);
+    for (int i = 0; i < PF_UI_W * lines; i++) {
+        buf[i] = bg;
+    }
+    for (int k = 0; k < c->n; k++) {
+        const ui_btn_t *b = &c->b[k];
+        const int r = 6;
+        uint16_t face = pf_ui_px(ui_btn_face(b->sel));
+        uint16_t edge = pf_ui_px(b->sel ? C_ACCENT : C_TILE_EDGE);
+        int ew = b->sel ? 2 : 1;
+        for (int yy = 0; yy < lines; yy++) {
+            int sy = y0 + yy - b->y;
+            if (sy < 0 || sy >= b->h) {
+                continue;
+            }
+            uint16_t *row = buf + yy * PF_UI_W;
+            for (int sx = 0; sx < b->w; sx++) {
+                int x = b->x + sx;
+                if (x < 0 || x >= PF_UI_W) {
+                    continue;
+                }
+                int dx = sx < r ? r - sx : sx > b->w - 1 - r ? sx - (b->w - 1 - r) : 0;
+                int dy = sy < r ? r - sy : sy > b->h - 1 - r ? sy - (b->h - 1 - r) : 0;
+                int d2 = dx * dx + dy * dy;
+                if (d2 > r * r) {
+                    continue;
+                }
+                bool e = sx < ew || sy < ew || sx >= b->w - ew || sy >= b->h - ew || d2 > (r - ew) * (r - ew);
+                row[x] = e ? edge : face;
+            }
+            if (b->icon) {
+                int sz = b->isize, l = b->x + (b->icon_dx ? b->icon_dx : b->w / 2) - sz / 2;
+                int t = b->y + b->icon_dy - sz / 2;
+                int iy = y0 + yy - t;
+                if (iy < 0 || iy >= sz) {
+                    continue;
+                }
+                const uint16_t *src = b->icon + (iy * 16 / sz) * 16;
+                for (int ix = 0; ix < sz; ix++) {
+                    uint16_t px = src[ix * 16 / sz];
+                    if (px == ICON_KEY) {
+                        continue;
+                    }
+                    if (!b->sel) {
+                        px = pf_ui_blend(px, ui_btn_face(false), 5);   /* a little quieter */
+                    }
+                    if (l + ix >= 0 && l + ix < PF_UI_W) {
+                        row[l + ix] = pf_ui_px(px);
+                    }
+                }
+            }
+        }
+    }
+}
+
+void ui_buttons_render(int y, int h, const ui_btn_t *b, int n)
+{
+    btn_ctx_t c = {.b = b, .n = n};
+    pf_ui_render(y, h, btn_draw_cb, &c);
 }
 
 /* ---------- console (app output) ---------- */
@@ -398,7 +499,7 @@ static void con_draw(void)
     }
 }
 
-static void run_app(const char *app)
+void run_app(const char *app)
 {
     char ttl[PF_UI_COLS];
     snprintf(ttl, sizeof(ttl), "Run: %.22s", app);
@@ -479,7 +580,6 @@ again:
 
 /* ---------- screens ---------- */
 
-static bool confirm(const char *ttl, const char *q1, const char *q2);
 
 #define MAX_APPS 40
 
@@ -838,8 +938,7 @@ static void apps_screen(void)
     free(g.icons);
 }
 
-#define INFO_MAX 16
-static void info_screen(const char *ttl, void (*fill)(char lines[][PF_UI_COLS + 1], int *n))
+void info_screen(const char *ttl, void (*fill)(char lines[][PF_UI_COLS + 1], int *n))
 {
     title(ttl);
     clear_body();
@@ -876,7 +975,7 @@ static void info_screen(const char *ttl, void (*fill)(char lines[][PF_UI_COLS + 
 
 
 /* Yes/no question. Enter = yes. */
-static bool confirm(const char *ttl, const char *q1, const char *q2)
+bool confirm(const char *ttl, const char *q1, const char *q2)
 {
     title(ttl);
     clear_body();
@@ -904,7 +1003,7 @@ static bool confirm(const char *ttl, const char *q1, const char *q2)
  * so only Esc (fn+`) and G0 leave the field.
  */
 #define TI_ROW 5
-static bool text_input(const char *ttl, const char *prompt, char *buf, size_t max, bool secret)
+bool text_input(const char *ttl, const char *prompt, char *buf, size_t max, bool secret)
 {
     bool show = !secret;
     title(ttl);
@@ -1243,54 +1342,25 @@ static bool wait_hotspot(void)
     return false;
 }
 
-/* Pick how the radio is used. Wi-Fi and the hotspot exclude each other. */
-static void mode_screen(void)
-{
-    pf_net_status_t st;
-    pf_net_get_status(&st);
-    char lab[2][PF_UI_COLS + 1];
-    static const char *const what[] = {"save battery", "join a network", "Cardputer's own"};
-    /* the hotspot is started from WebIDE only */
-    static const pf_net_mode_t order[] = {PF_NET_MODE_WIFI, PF_NET_MODE_OFF};
-    const char *items[2];
-    int sel = 0;
-    for (int i = 0; i < 2; i++) {
-        snprintf(lab[i], sizeof(lab[i]), "%c %-8s %s", st.mode == order[i] ? '*' : ' ', mode_label(order[i]), what[order[i]]);
-        items[i] = lab[i];
-        if (st.mode == order[i]) {
-            sel = i;
-        }
-    }
-    int pick = list_menu("Network: mode", items, 2, &sel, " Enter: choose  Esc: back", NULL);
-    if (pick < 0) {
-        return;
-    }
-    pf_net_mode_t m = order[pick];
-    if (m == st.mode) {
-        return;
-    }
-    pf_net_set_mode(m);
-    if (m == PF_NET_MODE_WIFI && st.saved_count == 0) {
-        scan_screen();
-    }
-}
-
 static void network_screen(void)
 {
     int sel = 0;
     while (1) {
         pf_net_status_t st;
         pf_net_get_status(&st);
-        char modeline[PF_UI_COLS + 1];
-        snprintf(modeline, sizeof(modeline), "Mode: %s", mode_label(st.mode));
+        char r[4][PF_UI_COLS + 1];
         const char *items[5];
         int n = 0, act[5];
-        items[n] = modeline; act[n++] = 0;
+        ui_row(r[0], sizeof(r[0]), ROW_PICK, "Wi-Fi", st.mode == PF_NET_MODE_OFF ? "Off" : "On");
+        items[n] = r[0]; act[n++] = 0;
         if (st.mode == PF_NET_MODE_WIFI) {
-            items[n] = "Scan & join";    act[n++] = 1;
-            items[n] = "Saved networks"; act[n++] = 2;
+            ui_row(r[1], sizeof(r[1]), ROW_GO, "Scan & join", NULL);
+            items[n] = r[1]; act[n++] = 1;
+            ui_row(r[2], sizeof(r[2]), ROW_GO, "Saved networks", NULL);
+            items[n] = r[2]; act[n++] = 2;
         }
-        items[n] = "Status"; act[n++] = 4;
+        ui_row(r[3], sizeof(r[3]), ROW_GO, "Status", NULL);
+        items[n] = r[3]; act[n++] = 4;
         if (sel >= n) {
             sel = 0;
         }
@@ -1299,7 +1369,13 @@ static void network_screen(void)
             return;
         }
         switch (act[pick]) {
-        case 0: mode_screen(); break;
+        case 0:
+            /* Wi-Fi on/off (the hotspot is started from WebIDE) */
+            pf_net_set_mode(st.mode == PF_NET_MODE_OFF ? PF_NET_MODE_WIFI : PF_NET_MODE_OFF);
+            if (st.mode == PF_NET_MODE_OFF && st.saved_count == 0) {
+                scan_screen();
+            }
+            break;
         case 1: scan_screen(); break;
         case 2: saved_screen(); break;
         default: info_screen("Network: status", fill_network); break;
@@ -1370,7 +1446,10 @@ static void webui_password_menu(void)
             web_password_set();
             return;
         }
-        static const char *const items[] = {"Change password", "Remove password"};
+        char r0[PF_UI_COLS + 1], r1[PF_UI_COLS + 1];
+        ui_row(r0, sizeof(r0), ROW_GO, "Change password", NULL);
+        ui_row(r1, sizeof(r1), ROW_GO, "Remove password", NULL);
+        const char *items[] = {r0, r1};
         int pick = list_menu("WebIDE: password", items, 2, &sel, " Enter: select  Esc: back", NULL);
         if (pick < 0) {
             return;
@@ -1657,42 +1736,159 @@ static void webide_start(int via)
     }
 }
 
-static void webide_hint(void)
+static void webide_settings(void)
 {
-    status(C_DIM, "Pick how the browser connects");
-}
-
-/*
- *  START WITH   Wi-Fi / Hotspot / USB cable   (Enter starts WebIDE mode that way)
- *  SETTINGS     Address, Password
- */
-static void webui_screen(void)
-{
-    int sel = 1 + ide_nvs_get("ide_last", VIA_WIFI) % 3;
+    int sel = 0;
     while (1) {
         pf_net_status_t st;
         pf_net_get_status(&st);
-        pf_usb_status_t usb;
-        pf_usb_get_status(&usb);
-        char rows[5][PF_UI_COLS + 1];
-        const char *wifi_v = st.mode != PF_NET_MODE_WIFI ? "off"
-                             : st.state == PF_NET_CONNECTED ? st.ssid : "not connected";
-        const char *usb_v = usb.mode != PF_USB_NETWORK ? "needs reboot" : usb.link_up ? "plugged in" : "";
-        snprintf(rows[0], sizeof(rows[0]), "%-11s %.16s", "Wi-Fi", wifi_v);
-        snprintf(rows[1], sizeof(rows[1]), "%-11s %s", "Hotspot", "phone/tablet");
-        snprintf(rows[2], sizeof(rows[2]), "%-11s %.16s", "USB cable", usb_v);
-        snprintf(rows[3], sizeof(rows[3]), "%-11s %-13.13s>", "Address", st.host);
-        snprintf(rows[4], sizeof(rows[4]), "%-11s %-13.13s>", "Password", pf_auth_required() ? "on" : "off");
-        const char *items[] = {"\x01" "START WITH", rows[0], rows[1], rows[2],
-                               "\x01" "SETTINGS", rows[3], rows[4]};
-        int pick = list_menu("WebIDE", items, 7, &sel, " Enter: select  Esc: back", webide_hint);
-        switch (pick) {
-        case 1: webide_start(VIA_WIFI); break;
-        case 2: webide_start(VIA_HOTSPOT); break;
-        case 3: webide_start(VIA_USB); break;
-        case 5: webide_address(); break;
-        case 6: webui_password_menu(); break;
-        default: return;
+        char r0[PF_UI_COLS + 1], r1[PF_UI_COLS + 1];
+        ui_row(r0, sizeof(r0), ROW_GO, "Address", st.host);
+        ui_row(r1, sizeof(r1), ROW_GO, "Password", pf_auth_required() ? "on" : "off");
+        const char *items[] = {r0, r1};
+        int pick = list_menu("WebIDE: settings", items, 2, &sel, " Enter: open  Esc: back", NULL);
+        if (pick < 0) {
+            return;
+        }
+        if (pick == 0) {
+            webide_address();
+        } else {
+            webui_password_menu();
+        }
+    }
+}
+
+/* tile order on screen: Hotspot | Wi-Fi | USB (Wi-Fi in the middle) */
+static const int s_tile_via[3] = {VIA_HOTSPOT, VIA_WIFI, VIA_USB};
+#define T_Y      18
+#define T_H      58
+#define T_W      68
+#define T_STATUS 83
+#define T_SET_Y  99
+#define T_HINT   123
+
+static void webide_tiles(int sel)
+{
+    static const uint16_t *const icons[3] = {icon_hotspot, icon_wifi, icon_usb};
+    static const char *const names[3] = {"Hotspot", "Wi-Fi", "USB"};
+    ui_btn_t b[3];
+    for (int i = 0; i < 3; i++) {
+        b[i] = (ui_btn_t){.x = 44 + i * 76 - T_W / 2, .y = T_Y, .w = T_W, .h = T_H, .sel = sel == i,
+                          .icon = icons[i], .isize = 32, .icon_dy = 22};
+    }
+    ui_buttons_render(T_Y - 2, T_H + 4, b, 3);
+    for (int i = 0; i < 3; i++) {
+        int n = (int)strlen(names[i]);
+        pf_ui_text_aa(44 + i * 76 - n * pf_font_s.w / 2, T_Y + 41, &pf_font_s, sel == i ? PF_WHITE : C_FG,
+                      ui_btn_face(sel == i), names[i]);
+    }
+    ui_btn_t s = {.x = 70, .y = T_SET_Y, .w = 100, .h = 20, .sel = sel == 3,
+                  .icon = icon_settings, .isize = 16, .icon_dy = 10, .icon_dx = 16};
+    ui_buttons_render(T_SET_Y - 1, 22, &s, 1);
+    pf_ui_text_aa(70 + 30, T_SET_Y + 4, &pf_font_s, sel == 3 ? PF_WHITE : C_FG, ui_btn_face(sel == 3), "Settings");
+    pf_ui_text_center(T_HINT, &pf_font_s, C_DIM, C_BG,
+                      sel == 3 ? "Enter: address, password" : "Enter: start   arrows: move");
+}
+
+/* one line under the tiles, for the selected way */
+static void webide_tile_status(int sel)
+{
+    pf_net_status_t st;
+    pf_net_get_status(&st);
+    pf_usb_status_t usb;
+    pf_usb_get_status(&usb);
+    char line[PF_UI_COLS + 1] = "";
+    uint16_t c = C_DIM;
+    switch (sel) {
+    case 0:
+        snprintf(line, sizeof(line), "Phones join the Cardputer");
+        break;
+    case 1:
+        if (st.mode == PF_NET_MODE_WIFI && st.state == PF_NET_CONNECTED) {
+            snprintf(line, sizeof(line), "Connected: %.18s", st.ssid);
+            c = C_OK;
+        } else if (st.mode != PF_NET_MODE_WIFI) {
+            snprintf(line, sizeof(line), "Wi-Fi is off: Enter turns it on");
+        } else if (st.saved_count == 0) {
+            snprintf(line, sizeof(line), "No network yet: Enter to scan");
+        } else {
+            snprintf(line, sizeof(line), "Not connected: Enter to join");
+        }
+        break;
+    case 2:
+        if (usb.mode != PF_USB_NETWORK) {
+            snprintf(line, sizeof(line), "Needs a reboot (serial mode)");
+            c = C_WARN;
+        } else if (usb.link_up) {
+            snprintf(line, sizeof(line), "Connected to a computer");
+            c = C_OK;
+        } else {
+            snprintf(line, sizeof(line), "Plug a USB cable in");
+        }
+        break;
+    default:
+        break;
+    }
+    pf_ui_text_center(T_STATUS, &pf_font_s, c, C_BG, line);
+}
+
+/*
+ * Three ways in as buttons (Hotspot | Wi-Fi | USB), one status line for the
+ * selected one, and a Settings button (address, password) below.
+ */
+static void webui_screen(void)
+{
+    int last = ide_nvs_get("ide_last", VIA_WIFI);
+    int sel = last == VIA_HOTSPOT ? 0 : last == VIA_USB ? 2 : 1;
+    int tile = sel;
+    while (1) {
+        title("WebIDE");
+        clear_body();
+        pf_ui_fill(0, PF_UI_ROWS * PF_UI_ROW_H, PF_UI_W, PF_UI_H - PF_UI_ROWS * PF_UI_ROW_H, C_BG);
+        webide_tiles(sel);
+        webide_tile_status(sel);
+        pf_kbd_flush();
+        int go = -1;
+        int64_t next = esp_timer_get_time() + 1000000;
+        while (go < 0) {
+            pf_key_t k;
+            if (!pf_kbd_get(&k, pdMS_TO_TICKS(250))) {
+                draw_sys_icons(false);
+                if (esp_timer_get_time() >= next) {
+                    webide_tile_status(sel);
+                    next = esp_timer_get_time() + 1000000;
+                }
+                continue;
+            }
+            int was = sel;
+            if (k_back(&k)) {
+                return;
+            } else if (k_left(&k) && sel < 3 && sel > 0) {
+                sel--;
+            } else if (k_right(&k) && sel < 2) {
+                sel++;
+            } else if (k_down(&k) && sel < 3) {
+                tile = sel;
+                sel = 3;
+            } else if (k_up(&k) && sel == 3) {
+                sel = tile;
+            } else if (k_enter(&k)) {
+                go = sel;
+            } else if (k.key >= '1' && k.key <= '3') {
+                go = k.key - '1';
+            } else if (k.key == '4') {
+                go = 3;
+            }
+            if (sel != was) {
+                webide_tiles(sel);
+                webide_tile_status(sel);
+            }
+        }
+        if (go == 3) {
+            webide_settings();
+        } else {
+            sel = go;
+            webide_start(s_tile_via[go]);
         }
     }
 }
@@ -1889,15 +2085,17 @@ static void display_screen(void)
         pf_power_cfg_t c;
         pf_power_get(&c);
         char l[6][PF_UI_COLS + 1], t[16];
-        snprintf(l[0], sizeof(l[0]), "Brightness: %u%%", c.bright);
-        snprintf(l[1], sizeof(l[1]), "Dim brightness: %u%%", c.dim_bright);
+        snprintf(t, sizeof(t), "%u%%", c.bright);
+        ui_row(l[0], sizeof(l[0]), ROW_PICK, "Brightness", t);
+        snprintf(t, sizeof(t), "%u%%", c.dim_bright);
+        ui_row(l[1], sizeof(l[1]), ROW_PICK, "Dimmed", t);
         fmt_time(t, sizeof(t), c.t_dim);
-        snprintf(l[2], sizeof(l[2]), "Dim after: %s", t);
+        ui_row(l[2], sizeof(l[2]), ROW_PICK, "Dim after", t);
         fmt_time(t, sizeof(t), c.t_off);
-        snprintf(l[3], sizeof(l[3]), "Screen off after: %s", t);
+        ui_row(l[3], sizeof(l[3]), ROW_PICK, "Screen off", t);
         fmt_time(t, sizeof(t), c.t_sleep);
-        snprintf(l[4], sizeof(l[4]), "Sleep after: %s", t);
-        snprintf(l[5], sizeof(l[5]), "Sleep now");
+        ui_row(l[4], sizeof(l[4]), ROW_PICK, "Sleep after", t);
+        ui_row(l[5], sizeof(l[5]), ROW_GO, "Sleep now", NULL);
         const char *items[] = {l[0], l[1], l[2], l[3], l[4], l[5]};
         int pick = list_menu("Display & power", items, 6, &sel, " Enter: change  Esc: back", NULL);
         if (pick < 0) {
@@ -1917,7 +2115,7 @@ static void display_screen(void)
         case 3: c.t_off = next_time(c.t_off); break;
         case 4: c.t_sleep = next_time(c.t_sleep); break;
         default: {
-            const char *m[] = {"going to sleep", "", "any key or G0 wakes it up"};
+            const char *m[] = {"Going to sleep", "", "Any key or G0 wakes it up"};
             title("Display & power");
             clear_body();
             for (int i = 0; i < 3; i++) {
@@ -1937,51 +2135,80 @@ static void settings_screen(void)
     while (1) {
         pf_usb_status_t usb;
         pf_usb_get_status(&usb);
-        char usbl[PF_UI_COLS + 1];
-        snprintf(usbl, sizeof(usbl), "USB: %s%s", usb.saved == PF_USB_NETWORK ? "network" : "serial",
-                 usb.saved != usb.mode ? " (reboot)" : "");
-        const char *items[] = {
-            "Display & power",
-            usbl,
-            "Run self-test",
-            "Reboot",
-            "Reboot for flashing (USB serial)",
-            "Check for updates",
-        };
-        int pick = list_menu("Settings", items, 6, &sel, " Enter: select  Esc: back", NULL);
-        if (pick < 0) {
+        char r[10][PF_UI_COLS + 1], v[PF_UI_COLS + 1];
+        ui_row(r[0], sizeof(r[0]), ROW_GO, "Display & power", NULL);
+        snprintf(v, sizeof(v), "%s%s", usb.saved == PF_USB_NETWORK ? "Network" : "Serial",
+                 usb.saved != usb.mode ? "*" : "");
+        ui_row(r[1], sizeof(r[1]), ROW_PICK, "USB port", v);
+        ui_row(r[2], sizeof(r[2]), ROW_GO, "USB drive", NULL);
+        char as[24];
+        ui_autostart_name(as, sizeof(as));
+        ui_row(r[3], sizeof(r[3]), ROW_GO, "Auto start", as[0] ? as : "Off");
+        ui_row(r[4], sizeof(r[4]), ROW_GO, "System monitor", NULL);
+        ui_row(r[5], sizeof(r[5]), ROW_GO, "Check for updates", NULL);
+        ui_row(r[6], sizeof(r[6]), ROW_GO, "Run self-test", NULL);
+        ui_row(r[7], sizeof(r[7]), ROW_GO, "Reboot", NULL);
+        ui_row(r[8], sizeof(r[8]), ROW_GO, "Reboot for flashing", NULL);
+        ui_row(r[9], sizeof(r[9]), ROW_GO, "About", NULL);
+        const char *items[10];
+        for (int i = 0; i < 10; i++) {
+            items[i] = r[i];
+        }
+        int pick = list_menu("Settings", items, 10, &sel, " Enter: select  Esc: back", NULL);
+        switch (pick) {
+        case -1:
             return;
-        }
-        if (pick == 0) {
+        case 0:
             display_screen();
-            continue;
-        }
-        pick--;
-        if (pick == 0) {
+            break;
+        case 1: {
             pf_usb_mode_t m = usb.saved == PF_USB_NETWORK ? PF_USB_SERIAL : PF_USB_NETWORK;
             pf_usb_set_mode(m);
-            const char *l[] = {m == PF_USB_NETWORK ? "USB: network" : "USB: serial", "",
-                               m == PF_USB_NETWORK ? "cable = wired network," : "cable = serial port",
-                               m == PF_USB_NETWORK ? "Cardputer at " PF_USB_IP : "(esptool, serial log)",
-                               "", "takes effect after a reboot"};
+            const char *l[] = {m == PF_USB_NETWORK ? "USB port: Network" : "USB port: Serial", "",
+                               m == PF_USB_NETWORK ? "Cable = wired network and" : "Cable = serial port",
+                               m == PF_USB_NETWORK ? "USB drive, at " PF_USB_IP : "(esptool, serial log)",
+                               "", "Takes effect after a reboot"};
             message("Settings", l, 6, C_INFO);
-        } else if (pick == 3) {
-            status(C_WARN, "restarting, USB serial once...");
-            pf_usb_reboot_serial_once();
-        } else if (pick == 4) {
+            break;
+        }
+        case 2:
+            usb_drive_screen();
+            break;
+        case 3:
+            autostart_screen();
+            break;
+        case 4:
+            sysmon_screen();
+            break;
+        case 5:
             updates_screen();
-        } else if (pick == 1) {
+            break;
+        case 6: {
             char path[64];
             if (pf_app_find("selftest", path, sizeof(path)) == PF_APP_NONE) {
-                const char *l[] = {"selftest app not found", "", "expected CardputerIDE/apps/selftest.wasm"};
-                message("Settings", l, 3, C_WARN);
+                const char *l[] = {"Self-test app not found", "", "Expected:", "CardputerIDE/apps/selftest.wasm"};
+                message("Settings", l, 4, C_WARN);
             } else {
                 run_app("selftest");
             }
-        } else {
-            status(C_WARN, "restarting...");
-            vTaskDelay(pdMS_TO_TICKS(300));
-            esp_restart();
+            break;
+        }
+        case 7:
+            if (confirm("Reboot", "Restart the Cardputer?", NULL)) {
+                status(C_WARN, "Restarting...");
+                vTaskDelay(pdMS_TO_TICKS(300));
+                esp_restart();
+            }
+            break;
+        case 8:
+            if (confirm("Reboot for flashing", "Restart with USB serial", "once (for esptool)?")) {
+                status(C_WARN, "Restarting, USB serial once...");
+                pf_usb_reboot_serial_once();
+            }
+            break;
+        default:
+            info_screen("About", fill_about);
+            break;
         }
     }
 }
@@ -1995,10 +2222,10 @@ typedef struct {
 } home_item_t;
 
 static const home_item_t HOME[] = {
-    {icon_apps, "Apps"}, {icon_webui, "WebIDE"}, {icon_wifi, "Network"},
-    {icon_settings, "Settings"}, {icon_about, "About"},
+    {icon_apps, "Apps"}, {icon_webui, "WebIDE"}, {icon_files, "Files"},
+    {icon_wifi, "Network"}, {icon_tools, "Tools"}, {icon_settings, "Settings"},
 };
-#define HOME_N    5
+#define HOME_N    6
 #define BAND_Y    13         /* icon band */
 #define BAND_H    76
 #define LABEL_Y   90         /* big name (pf_font_l, 20 px) */
@@ -2119,34 +2346,30 @@ static void home_detail(int sel, char *out, size_t n)
     pf_net_status_t net;
     pf_net_get_status(&net);
     switch (sel) {
-    case 0: snprintf(out, n, "%d apps on the SD card", count_apps()); break;
-    case 1: {
-        pf_usb_status_t usb;
-        pf_usb_get_status(&usb);
-        if (usb.link_up) {
-            snprintf(out, n, "USB  %.18s.local", net.host);
-        } else if (net.mode == PF_NET_MODE_WIFI && net.state == PF_NET_CONNECTED) {
-            snprintf(out, n, "Wi-Fi  http://%s", net.ip);
-        } else if (net.ap_on) {
-            snprintf(out, n, "hotspot %s", net.ap_ssid);
-        } else {
-            snprintf(out, n, "not connected: Enter to set up");
-        }
+    case 0: {
+        int c = count_apps();
+        snprintf(out, n, c == 1 ? "1 app on the SD card" : "%d apps on the SD card", c);
         break;
     }
+    case 1:
+        snprintf(out, n, pf_net_services_on() ? "Running" : "Open in a browser");
+        break;
     case 2:
+        snprintf(out, n, s_ctx->sd_ok ? "SD card, %lu MB" : "No SD card", (unsigned long)s_ctx->sd_mb);
+        break;
+    case 3:
         if (net.mode == PF_NET_MODE_OFF) {
-            snprintf(out, n, "off");
-        } else if (net.mode == PF_NET_MODE_HOTSPOT) {
-            snprintf(out, n, "hotspot  %d connected", net.ap_clients);
+            snprintf(out, n, "Wi-Fi off");
+        } else if (net.ap_on) {
+            snprintf(out, n, "Hotspot on");
         } else if (net.state == PF_NET_CONNECTED) {
-            snprintf(out, n, "Wi-Fi %.16s %ddBm", net.ssid, net.rssi);
+            snprintf(out, n, "Wi-Fi: %.20s", net.ssid);
         } else {
             snprintf(out, n, net.saved_count ? "Wi-Fi: searching..." : "Wi-Fi: not set up");
         }
         break;
-    case 3: snprintf(out, n, "display, USB, updates"); break;
-    default: snprintf(out, n, "v%s  heap %uK", esp_app_get_description()->version, (unsigned)heap_kb()); break;
+    case 4: snprintf(out, n, "Hardware tests"); break;
+    default: snprintf(out, n, "Display, USB, updates, about"); break;
     }
 }
 
@@ -2170,7 +2393,7 @@ static void home_text(int sel)
 static void home_hint(void)
 {
     pf_ui_fill(0, HINT_Y, PF_UI_W, PF_UI_H - HINT_Y, C_HOME_BG);
-    pf_ui_text_aa(0, HINT_Y, &pf_font_s, PF_RGB(110, 116, 132), C_HOME_BG, "  ,/ or fn+arrows    Enter");
+    pf_ui_text_center(HINT_Y, &pf_font_s, PF_RGB(110, 116, 132), C_HOME_BG, "< >  move     Enter  open");
 }
 
 static float ease_out(float t)
@@ -2242,16 +2465,23 @@ void ui_run(const ui_ctx_t *ctx)
         char l1[PF_UI_COLS + 1], l2[PF_UI_COLS + 1];
         snprintf(l1, sizeof(l1), "%.30s", pf_reset_reason_str(ctx->crash.reason));
         snprintf(l2, sizeof(l2), "at %.27s", ctx->crash.where[0] ? ctx->crash.where : "?");
-        const char *l[] = {"last run crashed:", l1, l2, "", "details: About, serial log"};
+        const char *l[] = {"The last run crashed:", l1, l2, "", "Details: Settings > About"};
         message("CardputerIDE", l, 5, C_ERR);
     }
 
+    ui_sysmon_start();
     int sel = 0;
     if (ide_nvs_get("ide_boot", 0xff) != 0xff) {     /* rebooted to switch USB to network */
         ide_nvs_set("ide_boot", -1);
         pf_ui_clear(C_BG);
         webide_run(VIA_USB);
         sel = 1;
+    } else if (ide_nvs_get("drive_boot", 0) == 1) {   /* rebooted to switch USB for the drive */
+        ide_nvs_set("drive_boot", -1);
+        pf_ui_clear(C_BG);
+        usb_drive_screen();
+    } else {
+        ui_autostart_boot();
     }
     while (1) {
         pf_ui_clear(C_HOME_BG);
@@ -2260,9 +2490,10 @@ void ui_run(const ui_ctx_t *ctx)
         switch (pick) {
         case 0: apps_screen(); break;
         case 1: webui_screen(); break;
-        case 2: network_screen(); break;
-        case 3: settings_screen(); break;
-        case 4: info_screen("About", fill_about); break;
+        case 2: files_screen(); break;
+        case 3: network_screen(); break;
+        case 4: tools_screen(); break;
+        case 5: settings_screen(); break;
         default: break;   /* back on home: stay */
         }
     }

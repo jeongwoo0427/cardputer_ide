@@ -11,6 +11,8 @@
 #include "esp_system.h"
 #include "nvs.h"
 #include "driver/usb_serial_jtag.h"
+#include "esp_timer.h"
+#include "sdmmc_cmd.h"
 #include "tinyusb.h"
 #include "tinyusb_default_config.h"
 #include "tusb.h"
@@ -47,23 +49,158 @@ static void nvs_set(const char *key, int v)
     }
 }
 
-/* ---- USB descriptors: one CDC-ECM function (macOS, iPadOS, Linux, Android use it
- * without drivers; the esp_tinyusb defaults only cover NCM, which macOS ignored) ---- */
+/* ---- USB descriptors: a CDC-ECM network (macOS, iPadOS, Linux, Android use it
+ * without drivers; the esp_tinyusb defaults only cover NCM, which macOS ignored)
+ * plus a mass-storage drive that has no medium until USB drive mode puts the SD
+ * card in it ---- */
 
-enum { ITF_NET = 0, ITF_NET_DATA, ITF_TOTAL };
-enum { STR_LANG = 0, STR_MANUF, STR_PRODUCT, STR_SERIAL, STR_NET, STR_MAC, STR_COUNT };
-#define EP_NOTIF 0x81
-#define EP_OUT   0x02
-#define EP_IN    0x82
+enum { ITF_NET = 0, ITF_NET_DATA, ITF_MSC, ITF_TOTAL };
+enum { STR_LANG = 0, STR_MANUF, STR_PRODUCT, STR_SERIAL, STR_NET, STR_MAC, STR_MSC, STR_COUNT };
+#define EP_NOTIF   0x81
+#define EP_OUT     0x02
+#define EP_IN      0x82
+#define EP_MSC_OUT 0x03
+#define EP_MSC_IN  0x83
 
 static const uint8_t s_cfg_desc[] = {
-    TUD_CONFIG_DESCRIPTOR(1, ITF_TOTAL, 0, TUD_CONFIG_DESC_LEN + TUD_CDC_ECM_DESC_LEN, 0, 100),
+    TUD_CONFIG_DESCRIPTOR(1, ITF_TOTAL, 0, TUD_CONFIG_DESC_LEN + TUD_CDC_ECM_DESC_LEN + TUD_MSC_DESC_LEN, 0, 100),
     TUD_CDC_ECM_DESCRIPTOR(ITF_NET, STR_NET, STR_MAC, EP_NOTIF, 64, EP_OUT, EP_IN, 64, CFG_TUD_NET_MTU),
+    TUD_MSC_DESCRIPTOR(ITF_MSC, STR_MSC, EP_MSC_OUT, EP_MSC_IN, 64),
 };
 static char s_serial[13], s_mac_str[13];
 static const char *s_strings[STR_COUNT] = {
     (const char[]){0x09, 0x04}, "M5Stack", "CardputerIDE", s_serial, "CardputerIDE network", s_mac_str,
+    "CardputerIDE SD card",
 };
+
+/* ---- USB drive (MSC): sectors of the raw SD card, only in USB drive mode ---- */
+
+static sdmmc_card_t *volatile s_drive;    /* NULL: no medium */
+static SemaphoreHandle_t s_drive_mu;
+static volatile bool s_drive_attention;   /* tell the host the medium changed */
+static volatile bool s_drive_ejected;
+static volatile int64_t s_drive_io;       /* last read / write */
+static volatile uint32_t s_drive_rw;
+
+/* esp_tinyusb calls these on (un)mount when MSC is on; its own storage code is not used */
+void msc_storage_mount_to_usb(void) {}
+void msc_storage_mount_to_app(void) {}
+
+void tud_msc_inquiry_cb(uint8_t lun, uint8_t vendor_id[8], uint8_t product_id[16], uint8_t product_rev[4])
+{
+    memcpy(vendor_id, "M5Stack ", 8);
+    memcpy(product_id, "CardputerIDE SD ", 16);
+    memcpy(product_rev, "1.0 ", 4);
+}
+
+bool tud_msc_test_unit_ready_cb(uint8_t lun)
+{
+    if (!s_drive || s_drive_ejected) {
+        tud_msc_set_sense(lun, SCSI_SENSE_NOT_READY, 0x3A, 0x00);        /* medium not present */
+        return false;
+    }
+    if (s_drive_attention) {
+        s_drive_attention = false;
+        tud_msc_set_sense(lun, SCSI_SENSE_UNIT_ATTENTION, 0x28, 0x00);   /* medium may have changed */
+        return false;
+    }
+    return true;
+}
+
+void tud_msc_capacity_cb(uint8_t lun, uint32_t *block_count, uint16_t *block_size)
+{
+    sdmmc_card_t *c = s_drive;
+    *block_count = c ? (uint32_t)c->csd.capacity : 0;
+    *block_size = c ? (uint16_t)c->csd.sector_size : 512;
+}
+
+bool tud_msc_start_stop_cb(uint8_t lun, uint8_t power_condition, bool start, bool load_eject)
+{
+    if (load_eject && !start) {
+        s_drive_ejected = true;                  /* ejected on the computer */
+        ESP_LOGI(TAG, "USB drive ejected by the host");
+    }
+    return true;
+}
+
+bool tud_msc_is_writable_cb(uint8_t lun) { return s_drive != NULL; }
+
+int32_t tud_msc_read10_cb(uint8_t lun, uint32_t lba, uint32_t offset, void *buffer, uint32_t bufsize)
+{
+    int32_t r = -1;
+    xSemaphoreTake(s_drive_mu, portMAX_DELAY);
+    sdmmc_card_t *c = s_drive;
+    if (c && offset == 0 && bufsize % 512 == 0 &&
+        sdmmc_read_sectors(c, buffer, lba, bufsize / 512) == ESP_OK) {
+        r = (int32_t)bufsize;
+    }
+    xSemaphoreGive(s_drive_mu);
+    s_drive_io = esp_timer_get_time();
+    s_drive_rw++;
+    return r;
+}
+
+int32_t tud_msc_write10_cb(uint8_t lun, uint32_t lba, uint32_t offset, uint8_t *buffer, uint32_t bufsize)
+{
+    int32_t r = -1;
+    xSemaphoreTake(s_drive_mu, portMAX_DELAY);
+    sdmmc_card_t *c = s_drive;
+    if (c && offset == 0 && bufsize % 512 == 0 &&
+        sdmmc_write_sectors(c, buffer, lba, bufsize / 512) == ESP_OK) {
+        r = (int32_t)bufsize;
+    }
+    xSemaphoreGive(s_drive_mu);
+    s_drive_io = esp_timer_get_time();
+    s_drive_rw++;
+    return r;
+}
+
+int32_t tud_msc_scsi_cb(uint8_t lun, uint8_t const scsi_cmd[16], void *buffer, uint16_t bufsize)
+{
+    switch (scsi_cmd[0]) {
+    case 0x1E:                                   /* PREVENT ALLOW MEDIUM REMOVAL */
+        return 0;
+    default:
+        tud_msc_set_sense(lun, SCSI_SENSE_ILLEGAL_REQUEST, 0x20, 0x00);
+        return -1;
+    }
+}
+
+bool pf_usb_drive_start(sdmmc_card_t *card)
+{
+    if (s_mode != PF_USB_NETWORK || !card) {
+        return false;
+    }
+    if (!s_drive_mu) {
+        s_drive_mu = xSemaphoreCreateMutex();
+    }
+    s_drive_ejected = false;
+    s_drive_rw = 0;
+    s_drive_io = 0;
+    s_drive = card;
+    s_drive_attention = true;
+    ESP_LOGI(TAG, "USB drive on");
+    return true;
+}
+
+void pf_usb_drive_stop(void)
+{
+    if (!s_drive_mu) {
+        return;
+    }
+    xSemaphoreTake(s_drive_mu, portMAX_DELAY);   /* waits for a sector transfer in progress */
+    s_drive = NULL;
+    xSemaphoreGive(s_drive_mu);
+    ESP_LOGI(TAG, "USB drive off");
+}
+
+void pf_usb_drive_status(pf_usb_drive_t *out)
+{
+    out->on = s_drive != NULL;
+    out->ejected = s_drive_ejected;
+    out->last_io_us = s_drive_io;
+    out->transfers = s_drive_rw;
+}
 
 /* host-side MAC (TinyUSB's RNDIS code also wants this symbol) */
 uint8_t tud_network_mac_address[6];

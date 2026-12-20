@@ -80,7 +80,51 @@ def about():
     d.point((4, 3), fill=(215, 185, 255))
     return img
 
-ICONS = [("apps", apps), ("webui", webui), ("wifi", wifi), ("settings", settings), ("about", about)]
+def hotspot():
+    img, d = new()
+    c = (255, 180, 60); c2 = (255, 210, 120)
+    d.rectangle((7, 7, 8, 14), fill=c)              # mast
+    d.rectangle((5, 14, 10, 15), fill=c)            # base
+    d.rectangle((6, 4, 9, 6), fill=(255, 235, 190)) # antenna head
+    for r, col in ((4.5, c2), (7.5, c)):            # waves left / right
+        for a in range(-50, 51, 3):
+            x = r * math.cos(math.radians(a)); y = r * math.sin(math.radians(a))
+            d.point((round(8.5 + x), round(5 + y)), fill=col)
+            d.point((round(6.5 - x), round(5 + y)), fill=col)
+    return img
+
+def usb():
+    img, d = new()
+    c = (120, 200, 255); w = (225, 240, 255)
+    d.rectangle((7, 2, 8, 12), fill=c)              # trunk
+    d.polygon([(7, 0), (8, 0), (10, 3), (5, 3)], fill=w)   # arrow head
+    d.rectangle((3, 6, 4, 8), fill=c); d.rectangle((3, 9, 7, 9), fill=c)      # left branch + round end
+    d.rectangle((2, 5, 5, 6), fill=c)
+    d.rectangle((11, 4, 12, 7), fill=c); d.rectangle((8, 8, 12, 8), fill=c)    # right branch + square end
+    d.rectangle((10, 3, 13, 4), fill=c)
+    d.ellipse((5, 12, 10, 15), fill=c)              # base dot
+    return img
+
+def files():
+    img, d = new()
+    back = (230, 170, 50); front = (255, 205, 80)
+    rr(d, (0, 2, 6, 5), back)                       # tab
+    rr(d, (0, 4, 15, 14), back)
+    rr(d, (1, 6, 15, 14), front)
+    d.line((2, 7, 14, 7), fill=(255, 230, 150))
+    return img
+
+def tools():
+    img, d = new()
+    m = (180, 188, 205); h = (235, 240, 250); r = (255, 110, 90)
+    d.line((3, 12, 11, 4), fill=m, width=2)          # wrench shaft
+    d.ellipse((9, 0, 15, 6), fill=m); d.rectangle((12, 0, 13, 3), fill=KEY)   # open end
+    d.point((10, 2), fill=h)
+    d.rectangle((1, 12, 5, 15), fill=r); d.point((2, 13), fill=(255, 170, 150))  # handle grip
+    return img
+
+ICONS = [("apps", apps), ("webui", webui), ("wifi", wifi), ("settings", settings), ("about", about),
+         ("hotspot", hotspot), ("usb", usb), ("files", files), ("tools", tools)]
 
 def rgb565(c):
     r, g, b = c

@@ -11,7 +11,7 @@ A learning platform for controlling embedded hardware in C (and Python). Code �
 Cardputer power on → M5Launcher → CardputerIDE
    ├─ joins a saved Wi-Fi network automatically (or its own hotspot from the menu)
    ├─ the WebIDE server always runs in the background
-   └─ device screen: Apps / WebIDE / Wi-Fi / Settings / About menus (keyboard)
+   └─ device screen: Apps / WebIDE / Files / Network / Tools / Settings (keyboard)
 
 Laptop or tablet browser opens the IP (or cardputer-ide.local) → web IDE
    ├─ new app: pick a language (C or Python)
@@ -89,10 +89,13 @@ Saved apps also show up in the device's Apps menu and can be started from the ke
 | Menu | Contents |
 |---|---|
 | **Apps** | apps in SD `CardputerIDE/apps` (language and size shown) → Enter runs, output on the screen console. Esc/G0 stops |
-| **WebIDE** | WebIDE mode (0.9.31): the web server runs only while this screen is open. Start with Wi-Fi (joins or scans first), Hotspot (on for the session only) or USB cable (switches USB to network with a reboot if needed). The running screen shows the address and whether a browser is on; Esc stops it, 30 min without a key or an IDE action stops it, no deep sleep while it runs. Settings: address, password. No QR codes |
-| **Wi-Fi** | scan for access points → pick → type the password on the keyboard → connect and save. Manage saved networks |
-| **Settings** | auto hotspot at boot (when no access point connects), static IP, screen brightness, access token |
-| **About** | version, memory, I2C and SD status |
+| **WebIDE** | three buttons Hotspot / Wi-Fi / USB (Wi-Fi in the middle) and a Settings button (address, password). One status line for the selected way. WebIDE mode: the web server runs only while it is started from here; Esc stops it, 30 min without a key or an IDE action stops it, no deep sleep while it runs |
+| **Files** | the SD card: folders first, sizes, Enter opens (folders, apps run, text opens in the editor), Tab = actions (open in editor, rename, delete, copy, cut, paste, new file / folder, info, USB drive), letters jump to names. System files are dim and ask twice. The editor is vim-style (normal / insert / `:` commands, undo / redo, search, counts), files up to 32 KB, bigger or binary ones read-only; it is not in the home menu |
+| **Network** | Wi-Fi on / off, scan & join (keyboard password entry), saved networks, status |
+| **Tools** | hardware tests: keyboard, display (colours, ramps, checker), speaker (ES8311 + NS4150B, tones and volume), microphone (level meter), motion sensor (BMI270, tilt ball), IR remote (NEC, G44), Grove I2C scan, SD card speed |
+| **Settings** | display & power, USB port (network / serial), USB drive (the SD card as a drive on the computer), auto start (an app right after boot; Esc skips it, turns off after two crashes in a row), system monitor (memory, chip temperature, battery graph, Wi-Fi, SD), check for updates, self-test, reboot, reboot for flashing, about |
+
+Button rules on every screen: rows that open something end in `>`, rows with a value to step through show `< value >`, information lines are dim and can't be selected.
 
 ### 3.2 Network and WebIDE
 

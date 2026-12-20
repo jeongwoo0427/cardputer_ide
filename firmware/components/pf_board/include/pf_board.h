@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "sd_protocol_types.h"
 #include "esp_err.h"
 
 #ifdef __cplusplus
@@ -31,6 +32,12 @@ typedef struct {
 
 /** Mount the microSD card at /sdcard (read/write). Never formats. */
 esp_err_t pf_board_sd_mount(pf_sd_info_t *info);
+
+/** USB drive mode: unmount FAT from /sdcard and open the card for raw sector access.
+ *  NULL if there is no card. */
+sdmmc_card_t *pf_board_sd_raw_open(void);
+/** Close the raw card and mount FAT at /sdcard again. */
+esp_err_t pf_board_sd_raw_close(void);
 
 typedef struct {
     bool present;      /* a cell is connected (voltage looks sane) */
