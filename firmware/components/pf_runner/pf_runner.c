@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 #include "esp_pthread.h"
 #include "pf_log.h"
+#include "pf_appapi.h"
 #include "pf_runner.h"
 #include "pf_wasm.h"
 #include "pf_python.h"
@@ -29,6 +30,7 @@ typedef struct {
     uint32_t run_id;
     char     app[PF_APP_NAME_MAX + 1];
     char     args[ARGS_MAX];
+    bool     scratch;          /* the build is in PF_RUN_DIR (IDE Run), not installed */
 } run_req_t;
 
 static QueueHandle_t s_queue;
@@ -63,22 +65,27 @@ void pf_runner_request_stop(void)
     }
 }
 
-pf_app_kind_t pf_app_find(const char *name, char *path, size_t len)
+pf_app_kind_t pf_app_find_in(const char *dir, const char *name, char *path, size_t len)
 {
     struct stat st;
-    snprintf(path, len, "%s/%s.wasm", PF_APP_DIR, name);
+    snprintf(path, len, "%s/%s.wasm", dir, name);
     if (stat(path, &st) == 0) {
         return PF_APP_WASM;
     }
-    snprintf(path, len, "%s/%s.py", PF_APP_DIR, name);
+    snprintf(path, len, "%s/%s.py", dir, name);
     if (stat(path, &st) == 0) {
         return PF_APP_PY;
     }
-    snprintf(path, len, "%s/%s.elf", PF_APP_DIR, name);
+    snprintf(path, len, "%s/%s.elf", dir, name);
     if (stat(path, &st) == 0) {
         return PF_APP_ELF;
     }
     return PF_APP_NONE;
+}
+
+pf_app_kind_t pf_app_find(const char *name, char *path, size_t len)
+{
+    return pf_app_find_in(PF_APP_DIR, name, path, len);
 }
 
 void pf_runner_get_status(pf_runner_status_t *out)
@@ -88,13 +95,14 @@ void pf_runner_get_status(pf_runner_status_t *out)
     portEXIT_CRITICAL(&s_mux);
 }
 
-esp_err_t pf_runner_submit(const char *app, const char *args, uint32_t *run_id)
+static esp_err_t submit(const char *app, const char *args, bool scratch, uint32_t *run_id)
 {
     if (!pf_app_name_valid(app)) {
         return ESP_ERR_INVALID_ARG;
     }
     run_req_t req = {0};
     strlcpy(req.app, app, sizeof(req.app));
+    req.scratch = scratch;
     if (args) {
         strlcpy(req.args, args, sizeof(req.args));
     }
@@ -115,6 +123,16 @@ esp_err_t pf_runner_submit(const char *app, const char *args, uint32_t *run_id)
     }
     xQueueSend(s_queue, &req, portMAX_DELAY);
     return ESP_OK;
+}
+
+esp_err_t pf_runner_submit(const char *app, const char *args, uint32_t *run_id)
+{
+    return submit(app, args, false, run_id);
+}
+
+esp_err_t pf_runner_submit_scratch(const char *app, const char *args, uint32_t *run_id)
+{
+    return submit(app, args, true, run_id);
 }
 
 static int split_args(char *app, char *args, char *argv[], int max)
@@ -150,7 +168,7 @@ static void *runner_thread(void *arg)
         pf_power_wake();            /* screen on for the app (also when started from the IDE) */
 
         char path[64];
-        pf_app_kind_t kind = pf_app_find(req.app, path, sizeof(path));
+        pf_app_kind_t kind = pf_app_find_in(req.scratch ? PF_RUN_DIR : PF_APP_DIR, req.app, path, sizeof(path));
         char *argv[ARGV_MAX + 1];
         int argc = split_args(req.app, req.args, argv, ARGV_MAX + 1);
 
@@ -170,6 +188,7 @@ static void *runner_thread(void *arg)
             res.err = -2;
             strlcpy(res.error, "no such app", sizeof(res.error));
         }
+        pf_appapi_reset();           /* display, keyboard, I2C, PWM, audio back to the firmware */
         fflush(stdout);
         if (res.err != 0) {
             printf("=== run #%lu: FAILED (%d): %s ===\n", (unsigned long)req.run_id, res.err,

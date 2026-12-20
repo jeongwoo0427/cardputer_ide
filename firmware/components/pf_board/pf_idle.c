@@ -29,6 +29,8 @@ static const char *TAG = "pf_idle";
 static pf_power_cfg_t s_cfg = {.bright = 70, .dim_bright = 25, .t_dim = 60, .t_off = 600, .t_sleep = 3600};
 static volatile int64_t s_last_us;
 static volatile int s_state = -1;          /* 0 on, 1 dim, 2 off */
+static volatile bool s_keep_on;     /* an app draws: no dim / off */
+static volatile int s_app_pct = -1; /* an app's brightness, -1 = the user's */
 static volatile int64_t s_sleep_req;       /* "sleep now" asked at this time */
 static volatile bool s_hold;               /* WebIDE mode: no deep sleep */
 static volatile bool s_forced_off;         /* screen off by hand (G0 on home) until a key */
@@ -83,6 +85,10 @@ static void apply_state(int st)
     if (changed && s_state_cb) {
         s_state_cb(st);
     }
+    if (s_app_pct >= 0 && st == 0) {
+        set_level(s_app_pct, s_app_pct > 0);
+        return;
+    }
     set_level(st == 0 ? s_cfg.bright : s_cfg.dim_bright, st <= 1);
 }
 
@@ -125,11 +131,15 @@ static void enter_sleep(void)
     esp_deep_sleep_start();
 }
 
+
 static void idle_task(void *arg)
 {
     while (1) {
         vTaskDelay(pdMS_TO_TICKS(250));
         int64_t now = esp_timer_get_time();
+        if (s_keep_on) {
+            s_last_us = now;
+        }
         if (s_sleep_req && now - s_sleep_req > 600000) {
             enter_sleep();
         }
@@ -233,6 +243,24 @@ void pf_power_hold(bool on)
 }
 
 int64_t pf_power_last_activity_us(void) { return s_last_us; }
+
+void pf_power_keep_on(bool on)
+{
+    s_keep_on = on;
+    s_last_us = esp_timer_get_time();
+    if (on && s_state != 0) {
+        apply_state(0);
+    }
+}
+
+void pf_power_app_brightness(int pct)
+{
+    s_app_pct = pct < 0 ? -1 : pct > 100 ? 100 : pct;
+    s_last_us = esp_timer_get_time();
+    if (s_ledc) {
+        apply_state(0);
+    }
+}
 
 void pf_power_set_pre_sleep(void (*fn)(void)) { s_pre_sleep = fn; }
 

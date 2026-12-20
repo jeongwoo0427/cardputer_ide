@@ -117,6 +117,8 @@ svg { width: 16px; height: 16px; display: block; }
 .approw:hover .acts { display: flex; }
 .approw.current { color: var(--fg-strong); }
 .approw.current::before { content: "●"; color: var(--orange); margin-left: -12px; margin-right: 2px; font-size: 9px; }
+.approw .inst { font-size: 10px; color: #6cc070; margin-left: 2px; }
+.approw .inst.stale { color: var(--orange); }
 #devinfo { padding: 8px 16px; line-height: 1.8; }
 #devinfo .k { color: var(--dim); display: inline-block; width: 80px; }
 #devinfo button { margin: 6px 6px 0 0; }

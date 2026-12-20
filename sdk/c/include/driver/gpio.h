@@ -4,6 +4,22 @@
 #include "esp_err.h"
 
 typedef int gpio_num_t;
+/* GPIO numbers by name, as in ESP-IDF */
+#define GPIO_NUM_0  0
+#define GPIO_NUM_1  1
+#define GPIO_NUM_2  2
+#define GPIO_NUM_3  3
+#define GPIO_NUM_4  4
+#define GPIO_NUM_5  5
+#define GPIO_NUM_6  6
+#define GPIO_NUM_8  8
+#define GPIO_NUM_9  9
+#define GPIO_NUM_10 10
+#define GPIO_NUM_13 13
+#define GPIO_NUM_15 15
+#define GPIO_NUM_38 38
+#define GPIO_NUM_44 44
+#define GPIO_NUM_NC (-1)
 
 #define BIT(n) (1UL << (n))
 #define BIT64(n) (1ULL << (n))

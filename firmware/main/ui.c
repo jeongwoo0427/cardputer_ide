@@ -33,6 +33,7 @@
 #include "pf_update.h"
 #include "pf_board.h"
 #include "pf_runner.h"
+#include "pf_appapi.h"
 #include "pf_ui.h"
 #include "nvs.h"
 #include <stdarg.h>
@@ -525,6 +526,22 @@ static void con_draw(void)
     }
 }
 
+/* While an app runs: Esc stops it (when the app isn't reading keys itself), and so does
+ * G0 held for a second - a short G0 press is the app's (tutorials read the button). */
+static bool ui_app_stop_key(const pf_key_t *k)
+{
+    if (k->key != PF_KEY_G0) {
+        return k_back(k);
+    }
+    for (int i = 0; i < 50; i++) {
+        if (!pf_kbd_g0_down()) {
+            return false;
+        }
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    return true;
+}
+
 void run_app(const char *app)
 {
     char ttl[PF_UI_COLS];
@@ -542,11 +559,11 @@ again:
         message(ttl, l, 2, C_ERR);
         return;
     }
-    hint(" Esc/G0: stop");
+    hint(" Esc / hold G0: stop");
     status(C_WARN, "running...");
     pf_kbd_flush();
 
-    bool running = true;
+    bool running = true, drew = false;
     int64_t stop_deadline = 0;
     while (1) {
         char buf[256];
@@ -558,7 +575,11 @@ again:
             since = next;
             dirty = true;
         }
-        if (dirty) {
+        /* an app that draws owns the screen; the log comes back when it ends */
+        bool app_draws = running && pf_appapi_display_owned();
+        if (app_draws) {
+            drew = true;
+        } else if (dirty) {
             con_draw();
         }
 
@@ -566,6 +587,11 @@ again:
         pf_runner_get_status(&st);
         if (running && st.done_id >= id) {
             running = false;
+            if (drew) {
+                title(ttl);
+                clear_body();
+                con_draw();
+            }
             const pf_run_result_t *r = &st.last;
             char line[PF_UI_COLS + 1];
             if (r->err == 0) {
@@ -589,7 +615,7 @@ again:
         if (!pf_kbd_get(&k, pdMS_TO_TICKS(40))) {
             continue;
         }
-        if (k_back(&k)) {
+        if (running ? ui_app_stop_key(&k) : k_back(&k)) {
             if (!running) {
                 return;
             }
@@ -1688,10 +1714,10 @@ static void webide_run(int via)
         pf_runner_status_t run;
         pf_runner_get_status(&run);
         if (run.state == PF_RUN_RUNNING) {
-            /* an app started from the IDE owns the screen; Esc/G0 stops it */
+            /* an app started from the IDE owns the screen; Esc / G0 held stops it */
             app_on_screen = true;
             pf_key_t k;
-            if (pf_kbd_get(&k, pdMS_TO_TICKS(100)) && k_back(&k)) {
+            if (pf_kbd_get(&k, pdMS_TO_TICKS(100)) && ui_app_stop_key(&k)) {
                 pf_runner_request_stop();
             }
             continue;

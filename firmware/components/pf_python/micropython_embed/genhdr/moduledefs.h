@@ -8,6 +8,10 @@ extern const struct _mp_obj_module_t mp_module_collections;
 #undef MODULE_DEF_COLLECTIONS
 #define MODULE_DEF_COLLECTIONS { MP_ROM_QSTR(MP_QSTR_collections), MP_ROM_PTR(&mp_module_collections) },
 
+extern const struct _mp_obj_module_t mp_module_random;
+#undef MODULE_DEF_RANDOM
+#define MODULE_DEF_RANDOM { MP_ROM_QSTR(MP_QSTR_random), MP_ROM_PTR(&mp_module_random) },
+
 extern const struct _mp_obj_module_t mp_module_struct;
 #undef MODULE_DEF_STRUCT
 #define MODULE_DEF_STRUCT { MP_ROM_QSTR(MP_QSTR_struct), MP_ROM_PTR(&mp_module_struct) },
@@ -20,6 +24,14 @@ extern const struct _mp_obj_module_t mp_module_builtins;
 #undef MODULE_DEF_BUILTINS
 #define MODULE_DEF_BUILTINS { MP_ROM_QSTR(MP_QSTR_builtins), MP_ROM_PTR(&mp_module_builtins) },
 
+extern const struct _mp_obj_module_t cide_cardputer_module;
+#undef MODULE_DEF_CARDPUTER
+#define MODULE_DEF_CARDPUTER { MP_ROM_QSTR(MP_QSTR_cardputer), MP_ROM_PTR(&cide_cardputer_module) },
+
+extern const struct _mp_obj_module_t mp_module_framebuf;
+#undef MODULE_DEF_FRAMEBUF
+#define MODULE_DEF_FRAMEBUF { MP_ROM_QSTR(MP_QSTR_framebuf), MP_ROM_PTR(&mp_module_framebuf) },
+
 extern const struct _mp_obj_module_t mp_module_gc;
 #undef MODULE_DEF_GC
 #define MODULE_DEF_GC { MP_ROM_QSTR(MP_QSTR_gc), MP_ROM_PTR(&mp_module_gc) },
@@ -27,6 +39,14 @@ extern const struct _mp_obj_module_t mp_module_gc;
 extern const struct _mp_obj_module_t cide_gpio_module;
 #undef MODULE_DEF_GPIO
 #define MODULE_DEF_GPIO { MP_ROM_QSTR(MP_QSTR_gpio), MP_ROM_PTR(&cide_gpio_module) },
+
+extern const struct _mp_obj_module_t cide_lcd_module;
+#undef MODULE_DEF_LCD
+#define MODULE_DEF_LCD { MP_ROM_QSTR(MP_QSTR_lcd), MP_ROM_PTR(&cide_lcd_module) },
+
+extern const struct _mp_obj_module_t cide_machine_module;
+#undef MODULE_DEF_MACHINE
+#define MODULE_DEF_MACHINE { MP_ROM_QSTR(MP_QSTR_machine), MP_ROM_PTR(&cide_machine_module) },
 
 extern const struct _mp_obj_module_t mp_module_math;
 #undef MODULE_DEF_MATH
@@ -51,8 +71,12 @@ extern const struct _mp_obj_module_t cide_time_module;
 
 #define MICROPY_REGISTERED_MODULES \
     MODULE_DEF_BUILTINS \
+    MODULE_DEF_CARDPUTER \
+    MODULE_DEF_FRAMEBUF \
     MODULE_DEF_GC \
     MODULE_DEF_GPIO \
+    MODULE_DEF_LCD \
+    MODULE_DEF_MACHINE \
     MODULE_DEF_MATH \
     MODULE_DEF_MICROPYTHON \
     MODULE_DEF_REG \
@@ -61,11 +85,12 @@ extern const struct _mp_obj_module_t cide_time_module;
     MODULE_DEF___MAIN__ \
 // MICROPY_REGISTERED_MODULES
 
-#define MICROPY_HAVE_REGISTERED_EXTENSIBLE_MODULES  3
+#define MICROPY_HAVE_REGISTERED_EXTENSIBLE_MODULES  4
 
 #define MICROPY_REGISTERED_EXTENSIBLE_MODULES \
     MODULE_DEF_ARRAY \
     MODULE_DEF_COLLECTIONS \
+    MODULE_DEF_RANDOM \
     MODULE_DEF_STRUCT \
 // MICROPY_REGISTERED_EXTENSIBLE_MODULES
 

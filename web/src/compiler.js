@@ -1,11 +1,24 @@
 // C -> WebAssembly for CardputerIDE apps, using xcc's compiler running on runWasi().
 import { MemFS, runWasi } from './wasi.js';
 
-// Functions the device provides to apps (firmware/components/pf_wasm/pf_wasm.c).
+// Functions the device provides to apps (firmware/components/pf_wasm/pf_wasm.c, pf_wasm_dev.c).
 // Anything else the app calls is reported as an error before upload.
 export const DEVICE_IMPORTS = {
   env: ['gpio_config', 'gpio_set_level', 'gpio_get_level', 'vTaskDelay', 'xTaskGetTickCount',
-    'esp_timer_get_time', 'cide_reg_read', 'cide_reg_write', 'cide_abort_on_error'],
+    'esp_timer_get_time', 'cide_reg_read', 'cide_reg_write', 'cide_abort_on_error',
+    // device API (firmware/components/pf_wasm/pf_wasm_dev.c)
+    'bsp_display_new', 'esp_lcd_panel_draw_bitmap', 'esp_lcd_panel_disp_on_off',
+    'bsp_display_brightness_set', 'bsp_display_backlight_on', 'bsp_display_backlight_off',
+    'bsp_display_fill_rect', 'bsp_display_text', 'ledc_timer_config', 'ledc_channel_config', 'ledc_set_duty',
+    'ledc_update_duty', 'ledc_get_duty', 'ledc_set_freq', 'ledc_stop', 'adc_oneshot_new_unit',
+    'adc_oneshot_config_channel', 'adc_oneshot_read', 'adc_oneshot_del_unit', 'adc_oneshot_io_to_channel',
+    'adc_cali_create_scheme_curve_fitting', 'adc_cali_raw_to_voltage',
+    'adc_cali_delete_scheme_curve_fitting', 'bsp_i2c_init', 'bsp_i2c_get_handle', 'i2c_new_master_bus',
+    'i2c_del_master_bus', 'i2c_master_bus_add_device', 'i2c_master_bus_rm_device', 'i2c_master_transmit',
+    'i2c_master_receive', 'i2c_master_transmit_receive', 'i2c_master_probe', 'bsp_keyboard_init',
+    'bsp_keyboard_read', 'bsp_audio_codec_speaker_init', 'bsp_audio_codec_microphone_init',
+    'esp_codec_dev_open', 'esp_codec_dev_set_out_vol', 'esp_codec_dev_set_in_gain', 'esp_codec_dev_write',
+    'esp_codec_dev_read', 'esp_codec_dev_close', 'esp_codec_dev_delete', 'bsp_imu_init'],
   wasi_snapshot_preview1: ['fd_write', 'fd_read', 'fd_seek', 'fd_close', 'fd_filestat_get',
     'fd_prestat_get', 'args_sizes_get', 'args_get', 'environ_sizes_get', 'environ_get',
     'clock_time_get', 'random_get', 'proc_exit'],

@@ -1,0 +1,82 @@
+#pragma once
+/*
+ * Device API for apps. The C (WebAssembly) imports in pf_wasm and the Python modules
+ * in pf_python are thin layers over these; they keep the ESP-IDF / MicroPython names,
+ * this keeps the checks and the bookkeeping. Coordinates are clipped to the screen.
+ */
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include "esp_err.h"
+#include "pf_kbd.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define PF_APP_LCD_W 240
+#define PF_APP_LCD_H 135
+
+/** The app has ended: give back everything it took (runner, after every run). */
+void pf_appapi_reset(void);
+
+/* ---- display ---- */
+/** The app draws from now on: the firmware stops drawing and keeps the screen on. */
+void pf_appapi_display_claim(void);
+bool pf_appapi_display_owned(void);
+/** Pixels in panel order (RGB565, high byte first), like esp_lcd_panel_draw_bitmap. */
+esp_err_t pf_appapi_lcd_draw(int x0, int y0, int x1, int y1, const void *px);
+/** A filled rectangle, colour as a plain RGB565 value. */
+void pf_appapi_lcd_fill(int x, int y, int w, int h, uint16_t rgb565);
+/** Text in the firmware's fonts: font 0 = 7x12, 1 = 12x20. */
+void pf_appapi_lcd_text(int x, int y, const char *s, uint16_t fg, uint16_t bg, int font);
+/** Backlight 0-100 % (0 = off) for as long as the app runs. */
+void pf_appapi_brightness(int pct);
+
+/* ---- LEDC (PWM); timer 1 and channel 1 are the backlight's ---- */
+esp_err_t pf_appapi_ledc_timer(int timer, int bits, uint32_t hz);
+esp_err_t pf_appapi_ledc_channel(int ch, int gpio, int timer, uint32_t duty, int hpoint);
+esp_err_t pf_appapi_ledc_set_duty(int ch, uint32_t duty);
+esp_err_t pf_appapi_ledc_update_duty(int ch);
+uint32_t pf_appapi_ledc_get_duty(int ch);
+esp_err_t pf_appapi_ledc_set_freq(int timer, uint32_t hz);
+esp_err_t pf_appapi_ledc_stop(int ch, int idle_level);
+
+/* ---- ADC1 (channel 0-9 = GPIO1-10; 9 is the battery, halved) ---- */
+esp_err_t pf_appapi_adc_read(int ch, int atten, int *raw);
+esp_err_t pf_appapi_adc_to_mv(int ch, int atten, int raw, int *mv);
+
+/* ---- I2C ---- */
+#define PF_APP_BUS_INTERNAL 1   /* G8 SDA / G9 SCL: keyboard 0x34, codec 0x18, IMU 0x69 */
+#define PF_APP_BUS_GROVE    2   /* G2 SDA / G1 SCL */
+/** A bus by its pins: internal or Grove (made on first use). Returns a bus id or 0. */
+int pf_appapi_i2c_bus(int sda, int scl, uint32_t hz);
+esp_err_t pf_appapi_i2c_bus_del(int bus);
+/** A device on a bus: returns a device id or 0. */
+int pf_appapi_i2c_add(int bus, uint16_t addr, uint32_t hz);
+esp_err_t pf_appapi_i2c_rm(int dev);
+/** Write w (wl bytes), then read rl bytes into r (either may be empty). */
+esp_err_t pf_appapi_i2c_xfer(int dev, const uint8_t *w, size_t wl, uint8_t *r, size_t rl, int timeout_ms);
+esp_err_t pf_appapi_i2c_probe(int bus, uint16_t addr, int timeout_ms);
+
+/* ---- keyboard ---- */
+/** The app reads the TCA8418 itself (I2C 0x34 on the internal bus); G0 still stops it. */
+void pf_appapi_kbd_raw(void);
+/** The next key event (presses and releases), up to timeout_ms; false if none. */
+bool pf_appapi_key(pf_key_t *k, int timeout_ms);
+
+/* ---- audio (ES8311 + I2S, 16-bit) ---- */
+esp_err_t pf_appapi_audio_open(bool tx, uint32_t rate, int channels);
+esp_err_t pf_appapi_audio_write(const void *buf, size_t len, size_t *done, int timeout_ms);
+esp_err_t pf_appapi_audio_read(void *buf, size_t len, size_t *done, int timeout_ms);
+esp_err_t pf_appapi_audio_volume(int pct);
+esp_err_t pf_appapi_audio_gain(int db);
+void pf_appapi_audio_close(bool tx);
+
+/* ---- motion sensor ---- */
+/** Load the BMI270's config and turn on accel (+-8 g, 100 Hz) and gyro (+-2000 dps, 200 Hz). */
+esp_err_t pf_appapi_imu_init(void);
+
+#ifdef __cplusplus
+}
+#endif

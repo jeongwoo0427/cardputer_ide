@@ -11,6 +11,8 @@ extern "C" {
 #endif
 
 #define PF_APP_DIR       "/sdcard/CardputerIDE/apps"
+/* Run from the IDE without installing: one build at a time, overwritten by the next */
+#define PF_RUN_DIR       "/sdcard/CardputerIDE/.run"
 #define PF_APP_NAME_MAX  32
 
 typedef enum {
@@ -50,6 +52,10 @@ typedef enum { PF_APP_NONE = 0, PF_APP_WASM, PF_APP_ELF, PF_APP_PY } pf_app_kind
 
 /** Locate app @p name on the SD card (.wasm, then .py, then .elf). */
 pf_app_kind_t pf_app_find(const char *name, char *path, size_t len);
+/** Same, in another folder (PF_RUN_DIR). */
+pf_app_kind_t pf_app_find_in(const char *dir, const char *name, char *path, size_t len);
+/** pf_runner_submit for a build in PF_RUN_DIR (the IDE's Run) instead of PF_APP_DIR. */
+esp_err_t pf_runner_submit_scratch(const char *app, const char *args, uint32_t *run_id);
 
 /** true if @p name is 1..32 chars of [A-Za-z0-9_-] */
 bool pf_app_name_valid(const char *name);

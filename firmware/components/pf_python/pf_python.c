@@ -28,6 +28,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "pf_py_dev.h"
 #include "xtensa/hal.h"
 #include "pf_crumb.h"
 #include "pf_board.h"
@@ -97,6 +98,11 @@ void pf_python_vm_hook(void)
         s_last_yield = now;
         vTaskDelay(1);
     }
+}
+
+bool pf_py_stopping(void)
+{
+    return s_stop;
 }
 
 void pf_python_request_stop(void)
@@ -282,6 +288,7 @@ void pf_python_run(const char *path, int argc, char *argv[], pf_run_result_t *re
              (unsigned)res->heap_before, (unsigned)res->heap_loaded);
 
     s_stop = false;
+    pf_py_dev_reset();
     s_last_yield = esp_timer_get_time();
     s_running = true;
     int64_t t0 = esp_timer_get_time();

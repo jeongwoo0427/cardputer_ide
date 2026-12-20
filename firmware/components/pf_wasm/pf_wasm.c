@@ -21,6 +21,7 @@
 #include "esp_random.h"
 #include "wasm_export.h"
 #include "pf_wasm.h"
+#include "pf_wasm_priv.h"
 #include "pf_crumb.h"
 #include "pf_board.h"
 
@@ -516,6 +517,11 @@ void *__wrap_os_mremap(void *old_addr, size_t old_size, size_t new_size)
     return p;
 }
 
+/* for pf_wasm_dev.c (the device API imports) */
+void *pf_wasm_app_ptr(wasm_exec_env_t env, uint32_t off, uint32_t size) { return app_ptr(env, off, size); }
+void pf_wasm_trap(wasm_exec_env_t env, const char *msg) { trap(env, msg); }
+bool pf_wasm_stopping(void) { return s_stop; }
+
 void pf_wasm_init(void)
 {
     pf_arena_init();
@@ -530,6 +536,7 @@ void pf_wasm_init(void)
     }
     wasm_runtime_register_natives("env", s_env_symbols,
                                   sizeof(s_env_symbols) / sizeof(s_env_symbols[0]));
+    pf_wasm_dev_register();
     wasm_runtime_register_natives("wasi_snapshot_preview1", s_wasi_symbols,
                                   sizeof(s_wasi_symbols) / sizeof(s_wasi_symbols[0]));
     ESP_LOGI(TAG, "WAMR ready (%u env + %u wasi functions)",

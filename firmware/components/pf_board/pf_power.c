@@ -105,6 +105,9 @@ void pf_board_battery(pf_battery_t *out)
     pf_battery_t b = {0};
     b.usb = s_usb_fn ? s_usb_fn() : false;
     if (init_adc()) {
+        /* an app may have read this channel at another attenuation */
+        adc_oneshot_chan_cfg_t ccfg = {.atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT};
+        adc_oneshot_config_channel(s_adc, s_ch, &ccfg);
         int sum = 0, n = 0;
         for (int i = 0; i < 8; i++) {
             int raw, mv;
@@ -187,6 +190,63 @@ void pf_board_battery(pf_battery_t *out)
     s_last_us = now;
     *out = b;
     xSemaphoreGive(s_mu);
+}
+
+/* ---- apps: ADC1 raw reads with their own attenuation (pf_appapi) ---- */
+
+static const adc_atten_t ATTENS[4] = {ADC_ATTEN_DB_0, ADC_ATTEN_DB_2_5, ADC_ATTEN_DB_6, ADC_ATTEN_DB_12};
+
+static int atten_index(int atten)
+{
+    for (int i = 0; i < 4; i++) {
+        if ((int)ATTENS[i] == atten) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+esp_err_t pf_board_adc_raw(int ch, int atten, int *raw)
+{
+    if (ch < 0 || ch > 9 || atten_index(atten) < 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!s_mu) {
+        s_mu = xSemaphoreCreateMutex();
+    }
+    xSemaphoreTake(s_mu, portMAX_DELAY);
+    esp_err_t err = ESP_FAIL;
+    if (init_adc()) {
+        adc_oneshot_chan_cfg_t cc = {.atten = (adc_atten_t)atten, .bitwidth = ADC_BITWIDTH_DEFAULT};
+        err = adc_oneshot_config_channel(s_adc, (adc_channel_t)ch, &cc);
+        if (err == ESP_OK) {
+            err = adc_oneshot_read(s_adc, (adc_channel_t)ch, raw);
+        }
+    }
+    xSemaphoreGive(s_mu);
+    return err;
+}
+
+esp_err_t pf_board_adc_cal(int ch, int atten, int raw, int *mv)
+{
+    static adc_cali_handle_t cal[10][4];
+    static bool tried[10][4];
+    int a = atten_index(atten);
+    if (ch < 0 || ch > 9 || a < 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!tried[ch][a]) {
+        tried[ch][a] = true;
+        adc_cali_curve_fitting_config_t cf = {.unit_id = ADC_UNIT_1, .chan = (adc_channel_t)ch,
+                                              .atten = (adc_atten_t)atten, .bitwidth = ADC_BITWIDTH_DEFAULT};
+        if (adc_cali_create_scheme_curve_fitting(&cf, &cal[ch][a]) != ESP_OK) {
+            cal[ch][a] = NULL;
+        }
+    }
+    if (!cal[ch][a]) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    return adc_cali_raw_to_voltage(cal[ch][a], raw, mv);
 }
 
 /* ---- other ADC1 pins (Grove G1 = ADC1_CH0, G2 = ADC1_CH1) on the same unit ---- */

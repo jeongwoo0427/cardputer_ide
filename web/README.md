@@ -54,6 +54,35 @@ Defaults (⌘ = mod):
 | explorer focused | j/k move · l/Enter/o open · h close · Tab open keep focus · a new (end with `/` = folder) · r rename · d delete · y / ⇧Y copy name / path · ⇧R refresh · ⇧W collapse · gg / ⇧G · ⇧Enter run app · q back to editor |
 | panel focused | j/k · Enter open problem · ] / [ next / previous tab · c clear · q close |
 
+## Run and Install (0.12.0)
+
+- **Build** (Ctrl/⌘+B) compiles and checks; nothing goes to the Cardputer.
+- **Run** (Ctrl/⌘+Enter) builds, uploads to a hidden slot (`CardputerIDE/.run`, one app at a time) and runs it there. The app does not show up on the Cardputer's Apps screen.
+- **Install** (toolbar ⤓, `App: Install on Cardputer`, Vim `:install`) puts the build in `CardputerIDE/apps`, the Apps screen. The apps list marks installed apps (✓) and ones changed since they were installed (↻); `App: Remove from Cardputer` takes one off again.
+- Apps live in `CardputerIDE/src/<app>/` and `CardputerIDE/src/tutorials/<app>/`.
+
+## Device API (0.12.0)
+
+Apps talk to the hardware through real ESP-IDF APIs (C, compiled to WebAssembly in the browser, run by WAMR on the device) or MicroPython (run by the firmware's MicroPython). The calls go to the real drivers on the Cardputer.
+
+| | C (`sdk/c/include`) | Python |
+|---|---|---|
+| GPIO | `driver/gpio.h` | `machine.Pin` |
+| PWM | `driver/ledc.h` | `machine.PWM` |
+| ADC | `esp_adc/adc_oneshot.h`, `adc_cali_scheme.h` | `machine.ADC` (`read_u16`, `read_uv`) |
+| I2C | `driver/i2c_master.h` (internal bus 8/9, Grove 2/1) | `machine.I2C(0)` internal, `I2C(1)` Grove |
+| Display | `esp_lcd_panel_ops.h` + `bsp_display_new()` | `lcd` (+ `framebuf`, `lcd.blit_buffer`) |
+| Keyboard | `bsp_keyboard_read()`, or the TCA8418 over I2C after `bsp_keyboard_init()` | `cardputer.read_key()`, or `machine.I2C` after `cardputer.keyboard_init()` |
+| Audio | `esp_codec_dev.h` + `bsp_audio_codec_speaker_init()` / `_microphone_init()` | `machine.I2S` + `cardputer.speaker_volume()` |
+| Motion | BMI270 over I2C after `bsp_imu_init()` | `machine.I2C` after `cardputer.imu_init()` |
+| Board | `bsp/esp-bsp.h` (pins, colours, helpers) | `cardputer` (pins, addresses, key codes) |
+
+Anything an app takes (display, backlight, PWM, I2C, keyboard, audio) is given back when it ends. Stopping: Esc while the app is not reading keys, holding G0 for a second, or Stop in the IDE.
+
+## Tutorials (0.12.0)
+
+`web/tutorials/` holds eleven lessons, each in C and in Python with the same topic: hello, button, backlight, display, text, keys, keyboard chip, sound, battery, motion, game. `build.mjs` bundles them (`src/tutorials.gen.js`); the IDE writes them to `CardputerIDE/src/tutorials/` the first time it opens. `Tutorials: Restore Originals` writes them again (and tells you on start when the bundled set is newer). Deleting the folder turns them off until the next Restore (`CardputerIDE/.tutorials` keeps the version and the off flag).
+
 ## Live check (0.11.11)
 
 Errors are marked while you type (0.7 s after typing stops), all in the browser's compiler worker; the Cardputer does no work (a header a C file includes is read from it once).

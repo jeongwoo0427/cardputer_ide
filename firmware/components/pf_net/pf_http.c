@@ -3,7 +3,10 @@
  *
  *   GET  /info            platform + runner status (JSON)
  *   GET  /apps            ELF apps on the SD card (JSON)
- *   PUT  /apps/<name>     upload <name>.elf (raw body; ?type=wasm|py for the others)
+ *   PUT  /apps/<name>     upload <name>.elf (raw body; ?type=wasm|py for the others);
+ *                         &run=1 puts it in CardputerIDE/.run instead (IDE Run: not installed,
+ *                         replaces whatever was there)
+ *   POST /run/<name>      ?from=run runs the build in CardputerIDE/.run
  *   POST /run/<name>      run it; body = argument string; -> {"run_id":N}
  *   GET  /log?since=N     log bytes after offset N; X-Next / X-State / X-Done-Id headers
  *   POST /reboot          restart the platform (escape hatch for a stuck app)
@@ -98,6 +101,34 @@ static void ensure_app_dir(void)
 {
     mkdir("/sdcard/CardputerIDE", 0775);
     mkdir(PF_APP_DIR, 0775);
+    mkdir(PF_RUN_DIR, 0775);
+}
+
+/* the IDE's Run slot keeps one build: empty it before the next */
+static void clear_run_dir(const char *keep)
+{
+    DIR *d = opendir(PF_RUN_DIR);
+    if (!d) {
+        return;
+    }
+    struct dirent *e;
+    char p[300];
+    while ((e = readdir(d)) != NULL) {
+        if (e->d_name[0] == '.' || (keep && strcmp(e->d_name, keep) == 0)) {
+            continue;
+        }
+        snprintf(p, sizeof(p), "%s/%s", PF_RUN_DIR, e->d_name);
+        unlink(p);
+    }
+    closedir(d);
+}
+
+/* "run=1" / "from=run" in the query */
+static bool query_is(httpd_req_t *req, const char *key, const char *want)
+{
+    char query[48], val[8];
+    return httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
+           httpd_query_key_value(query, key, val, sizeof(val)) == ESP_OK && strcmp(val, want) == 0;
 }
 
 /* ---- handlers ---- */
@@ -233,7 +264,7 @@ static esp_err_t h_apps_put(httpd_req_t *req)
         return send_error(req, "409 Conflict", "an app is running; try again when it ends\n");
     }
 
-    char query[32], type[8] = "elf";
+    char query[48], type[8] = "elf";
     if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
         httpd_query_key_value(query, "type", type, sizeof(type));
     }
@@ -242,9 +273,11 @@ static esp_err_t h_apps_put(httpd_req_t *req)
     }
 
     ensure_app_dir();
+    const bool scratch = query_is(req, "run", "1");
+    const char *dir = scratch ? PF_RUN_DIR : PF_APP_DIR;
     char tmp[80], dst[80];
-    snprintf(tmp, sizeof(tmp), "%s/%s.tmp", PF_APP_DIR, name);
-    snprintf(dst, sizeof(dst), "%s/%s.%s", PF_APP_DIR, name, type);
+    snprintf(tmp, sizeof(tmp), "%s/%s.tmp", dir, name);
+    snprintf(dst, sizeof(dst), "%s/%s.%s", dir, name, type);
 
     FILE *f = fopen(tmp, "wb");
     char *buf = malloc(CHUNK);
@@ -276,20 +309,27 @@ static esp_err_t h_apps_put(httpd_req_t *req)
         unlink(tmp);
         return send_error(req, "500 Internal Server Error", "upload interrupted\n");
     }
-    /* one app name = one file: drop the other kinds so none shadows this one */
-    static const char *const kinds[] = {"elf", "wasm", "py"};
-    for (size_t i = 0; i < 3; i++) {
-        char other[80];
-        snprintf(other, sizeof(other), "%s/%s.%s", PF_APP_DIR, name, kinds[i]);
-        unlink(other);                 /* FAT rename does not overwrite dst either */
+    if (scratch) {
+        char keep[48];
+        snprintf(keep, sizeof(keep), "%s.tmp", name);
+        clear_run_dir(keep);           /* one build in the Run slot */
+    } else {
+        /* one app name = one file: drop the other kinds so none shadows this one */
+        static const char *const kinds[] = {"elf", "wasm", "py"};
+        for (size_t i = 0; i < 3; i++) {
+            char other[80];
+            snprintf(other, sizeof(other), "%s/%s.%s", PF_APP_DIR, name, kinds[i]);
+            unlink(other);             /* FAT rename does not overwrite dst either */
+        }
     }
     if (rename(tmp, dst) != 0) {
         return send_error(req, "500 Internal Server Error", "rename failed\n");
     }
     ESP_LOGI(TAG, "uploaded %s (%u bytes)", dst, (unsigned)req->content_len);
 
-    char resp[64];
-    snprintf(resp, sizeof(resp), "{\"name\":\"%s\",\"size\":%u}\n", name, (unsigned)req->content_len);
+    char resp[96];
+    snprintf(resp, sizeof(resp), "{\"name\":\"%s\",\"size\":%u,\"run\":%s}\n", name, (unsigned)req->content_len,
+             scratch ? "true" : "false");
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, resp);
 }
@@ -303,8 +343,9 @@ static esp_err_t h_run(httpd_req_t *req)
     if (!name_from_uri(req->uri, "/run/", name, sizeof(name))) {
         return send_error(req, "400 Bad Request", "app name must be [A-Za-z0-9_-]{1,32}\n");
     }
+    const bool scratch = query_is(req, "from", "run");
     char path[80];
-    if (pf_app_find(name, path, sizeof(path)) == PF_APP_NONE) {
+    if (pf_app_find_in(scratch ? PF_RUN_DIR : PF_APP_DIR, name, path, sizeof(path)) == PF_APP_NONE) {
         return send_error(req, "404 Not Found", "no such app on SD; upload it first\n");
     }
 
@@ -318,7 +359,7 @@ static esp_err_t h_run(httpd_req_t *req)
     }
 
     uint32_t run_id = 0;
-    esp_err_t err = pf_runner_submit(name, args, &run_id);
+    esp_err_t err = scratch ? pf_runner_submit_scratch(name, args, &run_id) : pf_runner_submit(name, args, &run_id);
     if (err == ESP_ERR_INVALID_STATE) {
         return send_error(req, "409 Conflict", "another app is running\n");
     } else if (err != ESP_OK) {

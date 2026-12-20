@@ -10,12 +10,18 @@ PY="$ROOT/firmware/components/pf_python"
 MP="$PY/micropython_embed"
 OUT="$ROOT/web/assets/pycheck.wasm"
 mkdir -p "$(dirname "$OUT")"
+GEN="$(mktemp -d)"
+trap 'rm -rf "$GEN"' EXIT
+# an empty module object for each of the firmware's own modules (cide_*_module)
+grep -o 'cide_[a-z0-9_]*_module' "$MP/genhdr/moduledefs.h" | sort -u | while read -r m; do
+  echo "const mp_obj_module_t $m = {.base = {&mp_type_module}, .globals = (mp_obj_dict_t *)&mp_const_empty_dict_obj};"
+done > "$GEN/pycheck_modules.h"
 "$SDK/bin/clang" --target=wasm32-wasip1 --sysroot="$SDK/share/wasi-sysroot" -Os \
     -mllvm -wasm-enable-sjlj -lsetjmp \
-    -I"$PY" -I"$MP" -I"$MP/port" -I"$PY/usermod/cide" \
+    -I"$GEN" -I"$PY" -I"$MP" -I"$MP/port" -I"$PY/usermod/cide" \
     -Wno-unused-parameter -Wno-missing-field-initializers -Wno-sign-compare \
     -Wl,-z,stack-size=1048576 -Wl,--strip-all \
-    "$ROOT/tools/pycheck/main.c" "$MP/port/mphalport.c" "$MP"/py/*.c \
+    "$ROOT/tools/pycheck/main.c" "$MP/port/mphalport.c" "$MP"/py/*.c "$MP/extmod/modframebuf.c" "$MP/extmod/modrandom.c" \
     -o "$OUT"
 ls -l "$OUT" | awk '{print $5, $9}'
 

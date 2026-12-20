@@ -36,7 +36,13 @@ typedef struct {
     uint16_t key;      /* PF_KEY_* or ASCII */
     uint8_t  mods;     /* PF_MOD_* held when the key went down */
     uint8_t  row, col; /* position on the 4x14 Cardputer grid */
+    uint8_t  pressed;  /* 1 down, 0 up (ups only reach apps: pf_kbd_app_get) */
 } pf_key_t;
+
+/* who reads the keyboard while an app runs (pf_kbd_app_mode) */
+#define PF_KBD_APP_OFF  0   /* the UI, as usual */
+#define PF_KBD_APP_KEYS 1   /* keys (presses and releases) go to pf_kbd_app_get; G0 stays with the UI */
+#define PF_KBD_APP_RAW  2   /* the app reads the TCA8418 itself over I2C; only G0 is read here */
 
 /**
  * Start the keyboard: TCA8418 on the internal I2C bus (0x34), interrupt on
@@ -55,6 +61,10 @@ void pf_kbd_prepare_sleep(void);
 
 /** Is G0 currently held down? */
 bool pf_kbd_g0_down(void);
+/** Apps: route the keyboard (PF_KBD_APP_*); back to OFF re-initialises the chip after RAW. */
+void pf_kbd_app_mode(int mode);
+/** Apps in PF_KBD_APP_KEYS: the next key event. */
+bool pf_kbd_app_get(pf_key_t *out, TickType_t wait);
 
 #ifdef __cplusplus
 }

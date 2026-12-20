@@ -76,7 +76,15 @@ void pf_power_preview(int pct);
 /** WebIDE mode runs: no deep sleep while held (the screen still dims). */
 /** Millivolts on another ADC1 pin (Grove G1 / G2), shared with the battery reader. */
 esp_err_t pf_board_adc_mv(int gpio, int *mv);
-void pf_power_hold(bool on);          /* true: no deep sleep (WebIDE mode) */
+/** Apps: one raw ADC1 reading of channel ch (0-9 = GPIO1-10) at this attenuation
+ *  (adc_atten_t value), and its calibrated mV. */
+esp_err_t pf_board_adc_raw(int ch, int atten, int *raw);
+esp_err_t pf_board_adc_cal(int ch, int atten, int raw, int *mv);
+void pf_power_hold(bool on);
+/** Apps: keep the screen on while an app draws (no dim / off), and its brightness
+ *  (0 = backlight off, < 0 = back to the user's setting). */
+void pf_power_keep_on(bool on);
+void pf_power_app_brightness(int pct);          /* true: no deep sleep (WebIDE mode) */
 /** esp_timer time of the last key press or IDE action. */
 int64_t pf_power_last_activity_us(void);
 /** 0 on, 1 dimmed, 2 off */

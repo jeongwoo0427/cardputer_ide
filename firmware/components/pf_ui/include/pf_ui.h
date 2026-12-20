@@ -60,6 +60,10 @@ void pf_ui_text_center(int y, const pf_font_t *f, uint16_t fg, uint16_t bg, cons
  * `buf` (PF_UI_W x lines pixels, RGB565 big-endian as the panel wants) for
  * screen rows y0..y0+lines-1. Used for animation frames.
  */
+/** Apps: pixels [x0,x1) x [y0,y1) as the panel takes them (RGB565, high byte first),
+ *  like esp_lcd_panel_draw_bitmap. px may be any memory. */
+void pf_ui_draw_raw(int x0, int y0, int x1, int y1, const void *px);
+
 typedef void (*pf_ui_draw_fn)(uint16_t *buf, int y0, int lines, void *ctx);
 void pf_ui_render(int y, int h, pf_ui_draw_fn draw, void *ctx);
 

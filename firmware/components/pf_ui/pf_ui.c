@@ -297,6 +297,23 @@ void pf_ui_text_center(int y, const pf_font_t *f, uint16_t fg, uint16_t bg, cons
     pf_ui_text_aa(x, y, f, fg, bg, tmp);
 }
 
+void pf_ui_draw_raw(int x0, int y0, int x1, int y1, const void *px)
+{
+    int w = x1 - x0, h = y1 - y0;
+    if (w <= 0 || h <= 0 || w > BOARD_LCD_WIDTH || !s_panel) {
+        return;
+    }
+    /* the app's buffer is not DMA memory: copy it through s_buf a band at a time */
+    const int rows = BUF_PIXELS / w;
+    const uint8_t *src = px;
+    for (int y = 0; y < h; y += rows) {
+        int n = h - y < rows ? h - y : rows;
+        memcpy(s_buf, src, (size_t)w * n * 2);
+        blit(x0, y0 + y, w, n);
+        src += (size_t)w * n * 2;
+    }
+}
+
 void pf_ui_render(int y, int h, pf_ui_draw_fn draw, void *ctx)
 {
     for (int row = 0; row < h; row += BUF_LINES) {

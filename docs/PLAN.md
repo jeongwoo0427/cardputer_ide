@@ -131,6 +131,8 @@ Button rules on every screen: rows that open something end in `>`, rows with a v
 
 Handing over hardware (`PF_CLAIM`), cleanup checks, forced stop and crash reports keep the v0.3 design.
 
+Since 0.12.0 (`components/pf_appapi`, shared by both languages): C apps get ESP-IDF's LEDC, ADC oneshot + calibration, I2C master, `esp_lcd` panel and `esp_codec_dev`, plus an esp-bsp style `bsp/esp-bsp.h`; Python apps get `machine` (Pin, PWM, ADC, I2C, I2S), `framebuf`, `random`, `lcd` and `cardputer`. Paired C/Python tutorials live in `web/tutorials/`.
+
 ### 3.5 Component layout
 
 ```

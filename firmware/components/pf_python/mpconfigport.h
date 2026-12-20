@@ -13,6 +13,18 @@
 #define MICROPY_FLOAT_IMPL                  (MICROPY_FLOAT_IMPL_FLOAT)
 #define MICROPY_LONGINT_IMPL                (MICROPY_LONGINT_IMPL_LONGLONG)
 #define MICROPY_PY_MATH                     (1)
+#define MICROPY_PY_FRAMEBUF                 (1)   /* draw, then lcd.blit_buffer() */
+/* random: randint/choice/uniform too, seeded from the hardware RNG on import */
+#define MICROPY_PY_RANDOM                   (1)
+#define MICROPY_PY_RANDOM_EXTRA_FUNCS       (1)
+#define MICROPY_MODULE_BUILTIN_INIT         (1)
+#ifdef ESP_PLATFORM
+#include <stdint.h>
+uint32_t esp_random(void);
+#define MICROPY_PY_RANDOM_SEED_INIT_FUNC    (esp_random())
+#else
+#define MICROPY_PY_RANDOM_SEED_INIT_FUNC    (12345u)   /* the IDE's checker never runs code */
+#endif
 
 /* tracebacks with line numbers: the IDE marks the failing line */
 #define MICROPY_ENABLE_SOURCE_LINE          (1)

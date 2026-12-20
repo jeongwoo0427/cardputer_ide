@@ -13,11 +13,12 @@ endif()
 set(MP micropython_embed)
 file(GLOB MP_PY_SRCS ${CMAKE_CURRENT_SOURCE_DIR}/${MP}/py/*.c)
 idf_component_register(
-    SRCS "pf_python.c" "pf_py_hw.c" "usermod/cide/modcide.c" "${MP}/port/mphalport.c" ${MP_PY_SRCS}
+    SRCS "pf_python.c" "pf_py_hw.c" "pf_py_dev.c" "usermod/cide/modcide.c" "usermod/cide/moddev.c"
+         "${MP}/extmod/modframebuf.c" "${MP}/extmod/modrandom.c" "${MP}/port/mphalport.c" ${MP_PY_SRCS}
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "." "${MP}" "${MP}/port" "usermod/cide"
     REQUIRES pf_loader
-    PRIV_REQUIRES pf_board esp_driver_gpio esp_timer xtensa esp_hw_support
+    PRIV_REQUIRES pf_board pf_appapi esp_driver_gpio esp_timer xtensa esp_hw_support
 )
 # MicroPython core is not written for -Wall -Werror with GCC 14
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-error -Wno-unused-parameter -Wno-missing-field-initializers

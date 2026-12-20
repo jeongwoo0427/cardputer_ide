@@ -61,6 +61,10 @@ static const keyval_t KEYMAP[4][14] = {
 
 static i2c_master_dev_handle_t s_dev;
 static QueueHandle_t s_queue;
+/* Apps (pf_appapi): PF_KBD_APP_KEYS sends every key but G0 to s_app_queue, with
+ * releases too; PF_KBD_APP_RAW leaves the TCA8418 to the app (only G0 is read here). */
+static QueueHandle_t s_app_queue;
+static volatile int s_app_mode;
 static TaskHandle_t s_task;
 static uint8_t s_mods;
 static volatile bool s_g0;
@@ -85,8 +89,9 @@ static void IRAM_ATTR on_int(void *arg)
 
 static void push(uint16_t key, uint8_t row, uint8_t col)
 {
-    pf_key_t k = {.key = key, .mods = s_mods, .row = row, .col = col};
-    xQueueSend(s_queue, &k, 0);   /* drop if the UI is not keeping up */
+    pf_key_t k = {.key = key, .mods = s_mods, .row = row, .col = col, .pressed = 1};
+    QueueHandle_t q = s_app_mode == PF_KBD_APP_KEYS && key != PF_KEY_G0 ? s_app_queue : s_queue;
+    xQueueSend(q, &k, 0);         /* drop if nobody is keeping up */
 }
 
 /* raw FIFO byte: bit7 = pressed, bits6:0 = 1 + row*10 + col (7x8 matrix) */
@@ -117,6 +122,20 @@ static void handle_event(uint8_t ev)
     bool waking = pressed && pf_power_activity();
     if (mod) {
         s_mods = pressed ? (s_mods | mod) : (s_mods & ~mod);
+    }
+    if (s_app_mode == PF_KBD_APP_KEYS) {
+        /* an app gets presses and releases of every key, modifiers included */
+        uint16_t key = mod ? 0 : kv->normal;
+        if (!mod && (s_mods & PF_MOD_FN) && kv->fn) {
+            key = kv->fn;
+        } else if (!mod && (s_mods & PF_MOD_SHIFT)) {
+            key = kv->shift;
+        }
+        pf_key_t k = {.key = key, .mods = s_mods, .row = row, .col = col, .pressed = pressed};
+        xQueueSend(s_app_queue, &k, 0);
+        return;
+    }
+    if (mod) {
         return;
     }
     if (!pressed || waking) {
@@ -139,14 +158,16 @@ static void kbd_task(void *arg)
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(30));
 
         uint8_t ec = 0;
-        while (rd(REG_KEY_LCK_EC, &ec) == ESP_OK && (ec & 0x0F)) {
+        while (s_app_mode != PF_KBD_APP_RAW && rd(REG_KEY_LCK_EC, &ec) == ESP_OK && (ec & 0x0F)) {
             uint8_t ev;
             if (rd(REG_KEY_EVENT_A, &ev) != ESP_OK || ev == 0) {
                 break;
             }
             handle_event(ev);
         }
-        wr(REG_INT_STAT, INT_K_INT);   /* clear; stays set if more events arrived */
+        if (s_app_mode != PF_KBD_APP_RAW) {
+            wr(REG_INT_STAT, INT_K_INT);   /* clear; stays set if more events arrived */
+        }
 
         bool g0 = gpio_get_level(BOARD_BTN_G0) == 0;
         if (g0 && !g0_prev && !pf_power_activity()) {
@@ -227,4 +248,48 @@ void pf_kbd_flush(void)
 bool pf_kbd_g0_down(void)
 {
     return s_g0;
+}
+
+/* the chip as pf_kbd_init leaves it (also after an app had it) */
+static void chip_setup(void)
+{
+    wr(REG_KP_GPIO_1, 0x7F);
+    wr(REG_KP_GPIO_2, 0xFF);
+    wr(REG_KP_GPIO_3, 0x00);
+    uint8_t ev, ec;
+    for (int i = 0; i < 32 && rd(REG_KEY_LCK_EC, &ec) == ESP_OK && (ec & 0x0F); i++) {
+        rd(REG_KEY_EVENT_A, &ev);
+    }
+    wr(REG_INT_STAT, 0x03);
+    wr(REG_CFG, CFG_KE_IEN);
+}
+
+void pf_kbd_app_mode(int mode)
+{
+    if (mode == s_app_mode) {
+        return;
+    }
+    if (mode == PF_KBD_APP_KEYS && !s_app_queue) {
+        s_app_queue = xQueueCreate(32, sizeof(pf_key_t));
+        if (!s_app_queue) {
+            return;
+        }
+    }
+    int was = s_app_mode;
+    s_app_mode = mode;
+    if (s_app_queue) {
+        xQueueReset(s_app_queue);
+    }
+    if (was == PF_KBD_APP_RAW && s_dev) {
+        s_mods = 0;
+        chip_setup();                  /* the app may have changed its registers */
+    }
+    if (s_task) {
+        xTaskNotifyGive(s_task);
+    }
+}
+
+bool pf_kbd_app_get(pf_key_t *out, TickType_t wait)
+{
+    return s_app_mode == PF_KBD_APP_KEYS && s_app_queue && xQueueReceive(s_app_queue, out, wait) == pdTRUE;
 }

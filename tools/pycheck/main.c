@@ -26,10 +26,9 @@
 #define HEAP_SIZE   (2 * 1024 * 1024)
 static char s_heap[HEAP_SIZE];
 
-/* the firmware's user modules: only their names matter here (never imported) */
-const mp_obj_module_t cide_gpio_module = {.base = {&mp_type_module}, .globals = (mp_obj_dict_t *)&mp_const_empty_dict_obj};
-const mp_obj_module_t cide_reg_module = {.base = {&mp_type_module}, .globals = (mp_obj_dict_t *)&mp_const_empty_dict_obj};
-const mp_obj_module_t cide_time_module = {.base = {&mp_type_module}, .globals = (mp_obj_dict_t *)&mp_const_empty_dict_obj};
+/* the firmware's own modules (gpio, machine, lcd, ...): only their names matter here,
+ * nothing is imported; build-pycheck.sh writes one empty module per name */
+#include "pycheck_modules.h"
 
 void pf_python_vm_hook(void) {}
 
