@@ -3,12 +3,13 @@
 // Format: "CIDT" u32 count, then per entry: u16 path length, path (utf-8),
 // u32 size, bytes. Paths are absolute in the compiler's in-memory filesystem.
 //
-//   node tools/pack-toolchain.mjs <xcc dir> <repo sdk/c/include> <out> [pycheck.wasm]
-// pycheck.wasm (tools/build-pycheck.sh) goes in as /usr/bin/pycheck.wasm.
+//   node tools/pack-toolchain.mjs <xcc dir> <repo sdk/c/include> <out> [pycheck.wasm] [sdk/python]
+// pycheck.wasm (tools/build-pycheck.sh) goes in as /usr/bin/pycheck.wasm; the Python
+// module stubs (*.pyi, for hover info and go to definition) as /cide/python/.
 import { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-const [xcc, sdk, out, pycheck] = process.argv.slice(2);
+const [xcc, sdk, out, pycheck, pystubs] = process.argv.slice(2);
 if (!xcc || !sdk || !out) {
   console.error('usage: pack-toolchain.mjs <xcc dir> <sdk include dir> <out>');
   process.exit(1);
@@ -37,6 +38,7 @@ const walkDir = (dir) => {
   }
 };
 walkDir(sdk);
+if (pystubs) for (const name of readdirSync(pystubs)) if (name.endsWith('.pyi')) add('/cide/python/' + name, join(pystubs, name));
 
 const enc = new TextEncoder();
 let size = 8;

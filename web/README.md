@@ -83,6 +83,14 @@ Anything an app takes (display, backlight, PWM, I2C, keyboard, audio) is given b
 
 `web/tutorials/` holds eleven lessons, each in C and in Python with the same topic: hello, button, backlight, display, text, keys, keyboard chip, sound, battery, motion, game. `build.mjs` bundles them (`src/tutorials.gen.js`); the IDE writes them to `CardputerIDE/src/tutorials/` the first time it opens. `Tutorials: Restore Originals` writes them again (and tells you on start when the bundled set is newer). Deleting the folder turns them off until the next Restore (`CardputerIDE/.tutorials` keeps the version and the off flag).
 
+## Code navigation (0.12.3)
+
+- **Hover info**: rest the mouse on a function, macro, type, enum value, struct field or Python module member to see its declaration and its description (Settings > Editor > Hover info).
+- **Go to definition**: F12, Ctrl/Cmd+click, or Vim `gd`. SDK headers and the Python module stubs open as read-only `sdk:` tabs; the app's own files open normally. **Alt+Left** (Vim `Ctrl+T`) goes back. On an `#include` line it opens that header; on an `import` line, that module.
+- **Missing #include**: when the live check says a name is undeclared and an SDK or C library header declares it, the error says which header, and the lightbulb / `Edit: Add Missing #includes` (Ctrl/Cmd+Alt+I) adds the line.
+- Python: `import x as y`, `from x import a`, and variables made by a class (`button = Pin(...)`, then `button.value()`) are followed.
+- The index is built in the browser from the files in `toolchain.bin` (`sdk/c/include`, the C library headers, and `sdk/python/*.pyi`, stubs that describe the device's Python modules) plus the app's own files. Keep the stubs in sync with `moddev.c` / `modcide.c`.
+
 ## Live check (0.11.11)
 
 Errors are marked while you type (0.7 s after typing stops), all in the browser's compiler worker; the Cardputer does no work (a header a C file includes is read from it once).

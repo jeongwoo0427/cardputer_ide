@@ -28,7 +28,7 @@ await build({ ...common, entryPoints: ['src/app.js'], outfile: `${dist}/app.js` 
 await build({ ...common, entryPoints: ['src/worker.js'], outfile: `${dist}/worker.js` });
 copyFileSync('src/index.html', `${dist}/index.html`);
 copyFileSync('src/style.css', `${dist}/style.css`);
-execFileSync('node', ['tools/pack-toolchain.mjs', xcc, '../sdk/c/include', `${dist}/toolchain.bin`, 'assets/pycheck.wasm'], { stdio: 'inherit' });
+execFileSync('node', ['tools/pack-toolchain.mjs', xcc, '../sdk/c/include', `${dist}/toolchain.bin`, 'assets/pycheck.wasm', '../sdk/python'], { stdio: 'inherit' });
 
 // The device sends <file>.gz with Content-Encoding: gzip; only .gz goes to the SD card.
 let total = 0;

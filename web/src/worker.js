@@ -24,6 +24,11 @@ self.onmessage = async (e) => {
       self.postMessage({ id, ...(await compiler.checkC(e.data.name, e.data.text, e.data.headers, e.data.link)) });
     } else if (type === 'checkPy') {
       self.postMessage({ id, ...(await compiler.checkPy(e.data.name, e.data.text)) });
+    } else if (type === 'sources') {
+      // headers and Python stubs as text, for hover info and go to definition
+      const files = {};
+      for (const [p, d] of compiler.files) if (/\.(h|pyi)$/.test(p)) files[p] = new TextDecoder().decode(d);
+      self.postMessage({ id, files });
     } else if (type === 'compile') {
       const r = await compiler.compile(e.data.app, e.data.sources);
       self.postMessage({ id, ...r }, r.wasm ? [r.wasm.buffer] : []);

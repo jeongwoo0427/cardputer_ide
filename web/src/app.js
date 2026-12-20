@@ -4,7 +4,7 @@
 //   sources: /CardputerIDE/src/<app>/  (C: *.c *.h, Python: main.py + modules)
 //   builds:  /CardputerIDE/apps/<app>.wasm | .py   (one file per app)
 import { EditorState, Compartment } from '@codemirror/state';
-import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection } from '@codemirror/view';
+import { EditorView, hoverTooltip, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab, toggleComment, deleteTrailingWhitespace, undo } from '@codemirror/commands';
 import { bracketMatching, indentOnInput, syntaxHighlighting, defaultHighlightStyle, foldGutter, indentRange, indentUnit, foldAll, unfoldAll, ensureSyntaxTree } from '@codemirror/language';
 import { closeBrackets, closeBracketsKeymap, autocompletion } from '@codemirror/autocomplete';
@@ -19,6 +19,7 @@ import { TEMPLATES, PY_TEMPLATES } from './templates.js';
 import { bundlePython } from './pybundle.js';
 import { PY_MODULES } from './pymodules.js';
 import { TUTORIALS } from './tutorials.gen.js';
+import { scanC, scanPy, cleanComment } from './symbols.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -176,7 +177,7 @@ const themeComp = new Compartment();
 const roComp = new Compartment();
 
 /* ---- IDE settings: SD card CardputerIDE/ide/settings.json (cached in localStorage for a fast start) ---- */
-const DEFAULT_SETTINGS = { theme: 'dark', vim: false, autoSave: false, liveCheck: true, fontSize: 13.5, tabSize: 4, wordWrap: false,
+const DEFAULT_SETTINGS = { theme: 'dark', vim: false, autoSave: false, liveCheck: true, hoverInfo: true, fontSize: 13.5, tabSize: 4, wordWrap: false,
   readOnly: ['CardputerIDE/www', 'CardputerIDE/apps'], keybindings: {} };
 let settings = { ...DEFAULT_SETTINGS };
 try { settings = parseSettings(localStorage.getItem('cide.settings') || '{}'); } catch { /* ignore */ }
@@ -258,7 +259,7 @@ function applySettings() {
 const langOf = (path) => {
   const ext = path.split('.').pop().toLowerCase();
   if (['c', 'h'].includes(ext)) return 'c';
-  if (ext === 'py') return 'py';
+  if (ext === 'py' || ext === 'pyi') return 'py';
   return 'text';
 };
 const LANG_NAME = { c: 'C', py: 'Python', text: 'Plain Text' };
@@ -276,6 +277,7 @@ function extensions(lang, ro = false) {
     autocompletion(), highlightActiveLine(), highlightSelectionMatches(),
     syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
     lang === 'c' ? cpp() : lang === 'py' ? python() : [],
+    lang === 'c' || lang === 'py' ? [navHover, navClick] : [],
     themeComp.of(themeExt()),
     keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, indentWithTab]),
     EditorView.updateListener.of((u) => {
@@ -319,7 +321,8 @@ function renderTabs() {
     d.title = t.path;
     if (t.kind === 'settings') d.append(el('span', 'ficon', '⚙'), el('span', null, 'Settings'));
     else d.append(fileIcon(baseName(t.path), false), el('span', null, baseName(t.path)));
-    if (t.ro) { const h = el('span', 'hint ro', '🔒 read-only'); h.title = 'Click to allow editing'; h.onclick = (e) => { e.stopPropagation(); unlockTab(t); }; d.append(h); }
+    if (t.sdk) { const h = el('span', 'hint ro', '🔒 SDK'); h.title = `${t.sdk} (inside the IDE's toolchain, read-only)`; d.append(h); }
+    else if (t.ro) { const h = el('span', 'hint ro', '🔒 read-only'); h.title = 'Click to allow editing'; h.onclick = (e) => { e.stopPropagation(); unlockTab(t); }; d.append(h); }
     if (tabs.filter((o) => baseName(o.path) === baseName(t.path)).length > 1) d.append(el('span', 'hint', parentOf(t.path).split('/').pop()));
     const x = el('span', 'x');
     x.onclick = (e) => { e.stopPropagation(); closeTab(t); };
@@ -340,7 +343,7 @@ function renderTabs() {
 function switchTab(i) {
   active = i;
   const t = activeTab();
-  if (t && t.kind === 'text' && !t.dirty) {
+  if (t && t.kind === 'text' && !t.dirty && !t.sdk) {
     fsRead(t.path).then((text) => { if (activeTab() === t) syncTab(t, text); }).catch(() => {});
   }
   if (t && t.kind === 'text') {
@@ -420,7 +423,7 @@ function showViewer(t) {
 }
 
 async function unlockTab(t = activeTab()) {
-  if (!t || !t.ro || !(await guardRO(t.path, 'Edit'))) return;
+  if (!t || !t.ro || t.sdk || !(await guardRO(t.path, 'Edit'))) return;
   t.ro = false;
   if (t.kind === 'text') {
     t.state = t.state.update({ effects: roComp.reconfigure([]) }).state;
@@ -556,7 +559,9 @@ async function liveCheck(t) {
   }
   if (seq !== t.liveSeq || !tabs.includes(t) || r.fatal || !r.diagnostics) return;   // typed on since
   t.liveChecked = true;
-  const live = r.diagnostics.map((d) => ({ ...d, path: t.path, live: true }));
+  let live = r.diagnostics.map((d) => ({ ...d, path: t.path, live: true }));
+  if (lang === 'c') live = await includeHints(t.path, live);
+  if (seq !== t.liveSeq || !tabs.includes(t)) return;
   if (lang === 'py') live.push(...importWarnings(t.path, text));
   setProblems([...problems.filter((p) => p.path !== t.path), ...live]);
 }
@@ -1086,6 +1091,297 @@ async function deleteApp(name) {
   renderTree();
 }
 
+/* ================= code navigation =================
+ * Hover info, go to definition (F12, Ctrl/Cmd+click, Vim gd; Alt+Left goes back) and
+ * missing #include hints. The index is built in the browser from the SDK headers and
+ * Python module stubs inside toolchain.bin, plus the app's own files; the Cardputer
+ * is only asked for app files that are not open. SDK files open as read-only tabs
+ * named "sdk:<header>". */
+const SDK_TAB = 'sdk:';
+const sdkShort = (p) => p.replace(/^\/cide\/include\/|^\/usr\/include\/|^\/cide\/python\//, '');
+let sdkIndexP = null;
+function sdkIndex() {
+  if (!sdkIndexP) {
+    sdkIndexP = (async () => {
+      if (!(await compilerReady)) return null;
+      const r = await askWorker({ type: 'sources' });
+      if (!r.files) return null;
+      const files = new Map(Object.entries(r.files));
+      const c = new Map(), py = new Map();
+      for (const [p, text] of files) {
+        if (p.endsWith('.h')) {
+          const inc = p.startsWith('/usr/include/') ? `<${sdkShort(p)}>` : `"${sdkShort(p)}"`;
+          for (const s of scanC(text).symbols) {
+            if (!c.has(s.name)) c.set(s.name, []);
+            c.get(s.name).push({ ...s, path: p, inc, sdk: !p.startsWith('/usr/') });
+          }
+        } else {
+          const mod = sdkShort(p).replace(/\.pyi$/, '');
+          const r2 = scanPy(text);
+          py.set(mod, { doc: r2.doc, path: p, symbols: r2.symbols.map((s) => ({ ...s, path: p, module: mod })) });
+        }
+      }
+      // SDK headers before the C library, so "printf" and "gpio_config" both land well
+      for (const list of c.values()) list.sort((a, b) => b.sdk - a.sdk);
+      return { files, c, py };
+    })();
+  }
+  return sdkIndexP;
+}
+// text of a file for the index: the open editor's text, else what was read before, else the SD card
+async function navText(path) {
+  const open = tabs.find((x) => x.path === path && x.kind === 'text');
+  if (open) return tabText(open);
+  if (!liveFiles.has(path)) liveFiles.set(path, await fsRead(path).catch(() => null));
+  return liveFiles.get(path);
+}
+// symbols of the app's own files (the file being edited first)
+async function appSymbols(path, lang) {
+  const dir = parentOf(path);
+  if (!nodes.get(dir)?.children) await loadDir(dir);
+  const names = (dirNames(dir) || []).filter((n) => (lang === 'c' ? /\.(c|h)$/ : /\.py$/).test(n));
+  const order = [path, ...names.map((n) => `${dir}/${n}`).filter((p) => p !== path)];
+  const out = [];
+  for (const p of order) {
+    const text = await navText(p);
+    if (text == null) continue;
+    const r = lang === 'c' ? scanC(text) : scanPy(text);
+    for (const s of r.symbols) out.push({ ...s, path: p, module: lang === 'py' ? baseName(p).replace(/\.py$/, '') : undefined });
+  }
+  return out;
+}
+
+// the identifier at pos and what is written right before it ("gpio." / "cfg." / "->")
+function wordAt(state, pos) {
+  const w = state.wordAt(pos);
+  if (!w) return null;
+  const name = state.sliceDoc(w.from, w.to);
+  if (!/^[A-Za-z_]\w*$/.test(name)) return null;
+  const lineObj = state.doc.lineAt(w.from);
+  const before = state.sliceDoc(lineObj.from, w.from);
+  return { name, from: w.from, to: w.to, before, line: lineObj.text, lineNo: lineObj.number };
+}
+
+async function findC(path, text, w) {
+  const idx = await sdkIndex();
+  // #include "x.h" / <x.h> on this line: the file itself
+  const inc = /^\s*#\s*include\s*([<"])([^>"]+)[>"]/.exec(w.line);
+  if (inc) {
+    const local = `${parentOf(path)}/${inc[2]}`;
+    if (inc[1] === '"' && (dirNames(parentOf(path)) || []).includes(inc[2])) return [{ name: inc[2], kind: 'file', sig: `#include "${inc[2]}"`, doc: 'a file of this app', path: local, line: 1 }];
+    for (const pre of ['/cide/include/', '/usr/include/']) {
+      if (idx && idx.files.has(pre + inc[2])) {
+        const first = scanC(idx.files.get(pre + inc[2]));
+        const head = (/^\s*\/\*([^]*?)\*\//.exec(idx.files.get(pre + inc[2])) || [])[1] || '';
+        return [{ name: inc[2], kind: 'file', sig: `#include ${inc[1]}${inc[2]}${inc[1] === '<' ? '>' : '"'}`, doc: cleanComment('/*' + head + '*/') || `${first.symbols.length} declarations`, path: pre + inc[2], line: 1 }];
+      }
+    }
+    return [];
+  }
+  const member = /(\.|->)\s*$/.test(w.before);
+  const mine = (await appSymbols(path, 'c')).filter((s) => s.name === w.name);
+  const sdk = idx ? (idx.c.get(w.name) || []) : [];
+  let all = [...mine, ...sdk];
+  if (member) { const f = all.filter((s) => s.kind === 'field'); if (f.length) all = f; }
+  else all = all.filter((s) => s.kind !== 'field');
+  return all;
+}
+
+// Python: imports of a file -> { modules: {alias: module}, names: {alias: [module, name]} }
+function pyImports(text) {
+  const modules = {}, names = {};
+  for (const l of text.split('\n')) {
+    const s = l.replace(/#.*/, '');
+    let m = /^\s*import\s+(.+)$/.exec(s);
+    if (m) for (const part of m[1].split(',')) { const [mod, , alias] = part.trim().split(/\s+/); if (mod) modules[alias || mod.split('.')[0]] = mod; }
+    m = /^\s*from\s+([\w.]+)\s+import\s+\(?([^)]+)\)?/.exec(s);
+    if (m) for (const part of m[2].split(',')) { const [nm, , alias] = part.trim().split(/\s+/); if (nm && nm !== '*') names[alias || nm] = [m[1], nm]; }
+  }
+  return { modules, names };
+}
+async function findPy(path, text, w) {
+  const idx = await sdkIndex();
+  const imp = pyImports(text);
+  const local = await appSymbols(path, 'py');
+  const appMods = new Set((dirNames(parentOf(path)) || []).filter((n) => n.endsWith('.py')).map((n) => n.slice(0, -3)));
+  const modSyms = (mod) => (appMods.has(mod) ? local.filter((s) => s.module === mod) : idx && idx.py.has(mod) ? idx.py.get(mod).symbols : []);
+  const modDoc = (mod) => {
+    if (idx && idx.py.has(mod)) { const m = idx.py.get(mod); return [{ name: mod, kind: 'module', sig: `module ${mod}`, doc: m.doc, path: m.path, line: 1 }]; }
+    if (appMods.has(mod)) return [{ name: mod, kind: 'module', sig: `module ${mod}`, doc: 'a module of this app', path: `${parentOf(path)}/${mod}.py`, line: 1 }];
+    return [];
+  };
+  // a class: "Pin" (from machine import Pin) or "machine.Pin" -> [module, class]
+  const classOf = (expr) => {
+    const parts = expr.split('.');
+    if (parts.length === 1 && imp.names[parts[0]]) return imp.names[parts[0]];
+    if (parts.length === 2 && imp.modules[parts[0]]) return [imp.modules[parts[0]], parts[1]];
+    if (parts.length === 1 && local.some((s) => s.kind === 'class' && s.name === parts[0])) return [baseName(path).replace(/\.py$/, ''), parts[0]];
+    return null;
+  };
+  const members = (mod, cls) => modSyms(mod).filter((s) => s.owner === cls && s.name === w.name);
+  // "import machine" / "from machine import Pin": the module or the imported name
+  const im = /^\s*(?:from\s+([\w.]+)\s+import\b|import\b)/.exec(w.line);
+  if (im) {
+    if (imp.modules[w.name] || (im[1] && im[1] === w.name) || (!im[1] && /^\s*import\b/.test(w.line) && (idx?.py.has(w.name) || appMods.has(w.name)))) return modDoc(imp.modules[w.name] || w.name);
+    if (im[1]) { const s = modSyms(im[1]).filter((x) => !x.owner && x.name === w.name); if (s.length) return s; }
+  }
+  const q = /([A-Za-z_][\w.]*)\.\s*$/.exec(w.before);
+  if (q) {
+    const chain = q[1];
+    const head = chain.split('.')[0];
+    if (imp.modules[head] && chain === head) {                      // cp.read_key
+      return modSyms(imp.modules[head]).filter((s) => !s.owner && s.name === w.name);
+    }
+    let c = classOf(chain);                                          // Pin.IN, machine.Pin.IN
+    if (!c && chain === head) {                                      // button.value(): button = Pin(...)
+      const re = new RegExp(`^\\s*(?:self\\.)?${head}\\s*=\\s*([A-Za-z_][\\w.]*)\\s*\\(`, 'gm');
+      let m, last = null;
+      while ((m = re.exec(text))) last = m[1];
+      if (last) c = classOf(last);
+    }
+    if (c) { const r = members(c[0], c[1]); if (r.length) return r; }
+    // a member nobody else has: the one class that has it
+    const all = [...(idx ? [...idx.py.values()].flatMap((m) => m.symbols) : []), ...local].filter((s) => s.owner && s.name === w.name);
+    return new Set(all.map((s) => s.owner)).size === 1 ? all : [];
+  }
+  if (imp.names[w.name]) { const [mod, nm] = imp.names[w.name]; const r = modSyms(mod).filter((s) => !s.owner && s.name === nm); if (r.length) return r; }
+  if (imp.modules[w.name]) return modDoc(imp.modules[w.name]);
+  if (Object.values(imp.modules).includes(w.name)) return modDoc(w.name);    // "cardputer" with "import cardputer as cp"
+  return local.filter((s) => !s.owner && s.name === w.name && s.path === path).concat(local.filter((s) => !s.owner && s.name === w.name && s.path !== path));
+}
+async function findSymbols(t, state, pos) {
+  const w = wordAt(state, pos);
+  if (!w || !t) return { w, syms: [] };
+  const lang = t.lang;
+  const text = state.doc.toString();
+  const syms = lang === 'c' ? await findC(t.path, text, w) : lang === 'py' ? await findPy(t.path, text, w) : [];
+  return { w, syms };
+}
+const shortPath = (p) => (p.startsWith('/cide/') || p.startsWith('/usr/') ? sdkShort(p) : p.startsWith(SRC + '/') ? p.slice(SRC.length + 1) : p);
+
+function hoverDom(syms) {
+  const box = el('div', 'hoverdoc');
+  for (const s of syms.slice(0, 3)) {
+    const item = el('div', 'hitem');
+    item.append(el('pre', 'sig', s.sig));
+    if (s.doc) item.append(el('div', 'doc', s.doc));
+    const where = el('a', 'where', `${s.owner ? `${s.owner} · ` : ''}${shortPath(s.path)}:${s.line}`);
+    where.title = 'Go to definition (F12, Ctrl/Cmd+click)';
+    where.onmousedown = (e) => { e.preventDefault(); gotoSymbol(s); };
+    item.append(where);
+    box.append(item);
+  }
+  if (syms.length > 3) box.append(el('div', 'more', `+${syms.length - 3} more`));
+  return box;
+}
+const navHover = hoverTooltip(async (v, pos) => {
+  const t = activeTab();
+  if (!t || (t.lang !== 'c' && t.lang !== 'py') || settings.hoverInfo === false) return null;
+  const { w, syms } = await findSymbols(t, v.state, pos);
+  if (!w || !syms.length) return null;
+  return { pos: w.from, end: w.to, above: true, create: () => ({ dom: hoverDom(syms) }) };
+}, { hoverTime: 400 });
+const navClick = EditorView.domEventHandlers({
+  mousedown(e, v) {
+    if (!(e.ctrlKey || e.metaKey) || e.button !== 0) return false;
+    const pos = v.posAtCoords({ x: e.clientX, y: e.clientY });
+    if (pos == null) return false;
+    e.preventDefault();
+    v.dispatch({ selection: { anchor: pos } });
+    gotoDefinition(pos);
+    return true;
+  },
+});
+
+const jumps = [];          // where go to definition came from: [{path, pos}]
+async function gotoDefinition(pos) {
+  const t = activeTab();
+  if (!t || t.kind !== 'text') return;
+  const st = view.state;
+  const at = pos ?? st.selection.main.head;
+  const { w, syms } = await findSymbols(t, st, at);
+  if (!w) return;
+  if (!syms.length) { setRun(`no definition found for ${w.name}`, 'warn'); return; }
+  jumps.push({ path: t.path, pos: at });
+  if (jumps.length > 50) jumps.shift();
+  await gotoSymbol(syms[0]);
+}
+async function gotoSymbol(s) {
+  if (s.path.startsWith('/cide/') || s.path.startsWith('/usr/')) await openSdkFile(s.path, s.line);
+  else await openFile(s.path, { line: s.line });
+  setRun(`${s.name}: ${shortPath(s.path)}:${s.line}`);
+}
+async function goBack() {
+  const j = jumps.pop();
+  if (!j) return;
+  const i = tabs.findIndex((x) => x.path === j.path);
+  if (i >= 0) switchTab(i); else if (j.path.startsWith(SDK_TAB)) return; else await openFile(j.path);
+  const p = Math.min(j.pos, view.state.doc.length);
+  view.dispatch({ selection: { anchor: p }, scrollIntoView: true });
+  view.focus();
+}
+async function openSdkFile(full, lineNo) {
+  const path = SDK_TAB + sdkShort(full);
+  let i = tabs.findIndex((x) => x.path === path);
+  if (i < 0) {
+    const idx = await sdkIndex();
+    const text = idx && idx.files.get(full);
+    if (text == null) { line(`${sdkShort(full)}: not in the toolchain`, 'err'); return; }
+    const lang = full.endsWith('.pyi') ? 'py' : 'c';
+    tabs.push({ path, sdk: full, kind: 'text', lang, size: text.length, ro: true, saved: text, dirty: false, diags: [],
+      state: EditorState.create({ doc: text, extensions: extensions(lang, true) }) });
+    i = tabs.length - 1;
+  }
+  switchTab(i);
+  if (lineNo) gotoLine(lineNo);
+}
+
+// "`gpio_config' undeclared" + the header that declares it -> a hint and a quick fix
+async function includeHints(path, diags) {
+  const idx = await sdkIndex();
+  if (!idx) return diags;
+  const out = [];
+  const hinted = new Map();          // line -> col of the hint
+  let typeAt = 0;                    // a missing type: the parser loses its way after it
+  for (const d of diags) {
+    const m = /^`(\w+)' undeclared$/.exec(d.message);
+    const hit = m && (idx.c.get(m[1]) || []).find((s) => s.kind !== 'field');
+    if (hit && !hinted.has(d.line)) {
+      out.push({ ...d, include: hit.inc, message: `'${m[1]}' is declared in ${hit.inc}: add #include ${hit.inc}` });
+      hinted.set(d.line, d.col);
+      if (hit.kind === 'type' && !typeAt) typeAt = d.line;
+      continue;
+    }
+    if (hinted.has(d.line) && d.col >= hinted.get(d.line)) continue;   // errors that follow from it
+    if (typeAt && d.line >= typeAt && d.severity === 'error' && !/' undeclared$/.test(d.message)) continue;
+    out.push(d);
+  }
+  return out;
+}
+function insertInclude(v, inc) {
+  const doc = v.state.doc;
+  const text = doc.toString();
+  if (new RegExp(`^\\s*#\\s*include\\s*${inc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'm').test(text)) return;
+  let at = 0, lastInc = -1;
+  for (let n = 1; n <= doc.lines; n++) if (/^\s*#\s*include\b/.test(doc.line(n).text)) lastInc = n;
+  let insert = `#include ${inc}\n`;
+  if (lastInc > 0) at = doc.line(lastInc).to + 1;
+  else {
+    const head = /^(?:\s*(?:\/\*[^]*?\*\/|\/\/[^\n]*))*\s*\n?/.exec(text)[0];   // after a leading comment
+    at = head.length;
+    if (at > 0) insert = `${insert}\n`;
+  }
+  v.dispatch({ changes: { from: Math.min(at, doc.length), insert } });
+}
+function addMissingIncludes() {
+  const t = activeTab();
+  if (!t || t.kind !== 'text' || t.ro) return;
+  const incs = [...new Set((t.diags || []).filter((d) => d.include).map((d) => d.include))];
+  if (!incs.length) { setRun('no missing #includes found'); return; }
+  for (const inc of incs) insertInclude(view, inc);
+  setRun(`added ${incs.map((i) => '#include ' + i).join(', ')}`);
+}
+
 /* ================= build / run ================= */
 
 let problems = [];        // [{path, line, severity, message}]
@@ -1115,7 +1411,8 @@ function showDiagnosticsFor(t) {
     const l = doc.line(d.line);
     if (d.col >= 0 && d.col <= l.length) {         // the token the compiler pointed at
       const from = l.from + d.col;
-      return { from, to: Math.min(l.to, from + Math.max(1, d.len || 1)), severity: d.severity, message: d.message };
+      return { from, to: Math.min(l.to, from + Math.max(1, d.len || 1)), severity: d.severity, message: d.message,
+        actions: d.include ? [{ name: `Add #include ${d.include}`, apply: (v) => insertInclude(v, d.include) }] : undefined };
     }
     return { from: l.from, to: Math.max(l.from, l.to), severity: d.severity, message: d.message };
   });
@@ -1678,6 +1975,8 @@ function tabEditor(body) {
       select([['dark', 'Dark'], ['light', 'Light'], ['system', 'System']], settings.theme || 'dark', (v) => setIde('theme', v))),
     field('Live check', 'Mark C and Python errors while you type. Runs in the browser (Python with the Cardputer\'s own MicroPython compiler); the Cardputer does no work.',
       check(settings.liveCheck !== false, (v) => setLiveCheck(v))),
+    field('Hover info', 'Show a function\'s declaration and description when the mouse rests on it. F12 or Ctrl/Cmd+click goes to the definition either way.',
+      check(settings.hoverInfo !== false, (v) => setIde('hoverInfo', v))),
     field('Auto save', 'Save a file 1 s after you stop typing, and when the IDE goes to the background. settings.json still saves by hand.',
       check(settings.autoSave, (v) => { setIde('autoSave', v); if (v) autoSaveAll(); })),
     field('Vim mode', 'Vim keys in the editor. Ctrl+h/j/k/l move between explorer, editor and panel; Shift+H/L switch tabs; Shift+T closes.',
@@ -2192,6 +2491,9 @@ const COMMANDS = [
   C('app.delete', 'App: Delete App…', () => currentApp && deleteApp(currentApp)),
   C('app.next', 'App: Next App', () => cycleApp(1), ['mod+alt+]']),
   C('app.prev', 'App: Previous App', () => cycleApp(-1), ['mod+alt+[']),
+  C('editor.gotoDef', 'Go to Definition', () => gotoDefinition(), ['f12']),
+  C('editor.goBack', 'Go Back (after Go to Definition)', () => goBack(), ['alt+left']),
+  C('editor.addIncludes', 'Edit: Add Missing #includes', () => addMissingIncludes(), ['mod+alt+i']),
   C('tutorials.restore', 'Tutorials: Restore Originals', () => restoreTutorials()),
   C('app.openMain', 'App: Open Main File', () => openAppMain(), ['mod+alt+m']),
   // files
@@ -2334,6 +2636,10 @@ Vim.defineAction('cideNextTab', () => cycleTab(1));
 Vim.defineAction('cidePrevTab', () => cycleTab(-1));
 Vim.mapCommand('gt', 'action', 'cideNextTab', {}, { context: 'normal' });
 Vim.mapCommand('gT', 'action', 'cidePrevTab', {}, { context: 'normal' });
+Vim.defineAction('cideGotoDef', () => gotoDefinition());
+Vim.mapCommand('gd', 'action', 'cideGotoDef', {}, { context: 'normal' });
+Vim.defineAction('cideGoBack', () => goBack());
+Vim.mapCommand('<C-t>', 'action', 'cideGoBack', {}, { context: 'normal' });
 
 let palItems = [], palSel = 0, palFiles = [];
 const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);

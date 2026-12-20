@@ -2,21 +2,24 @@
 #pragma once
 #include <stdint.h>
 
+/** Result of an ESP-IDF call: ESP_OK, or an ESP_ERR_ code. */
 typedef int esp_err_t;
 
-#define ESP_OK                    0
-#define ESP_FAIL                 -1
-#define ESP_ERR_NO_MEM          0x101
-#define ESP_ERR_INVALID_ARG     0x102
-#define ESP_ERR_INVALID_STATE   0x103
-#define ESP_ERR_INVALID_SIZE    0x104
-#define ESP_ERR_NOT_FOUND       0x105
-#define ESP_ERR_NOT_SUPPORTED   0x106
-#define ESP_ERR_TIMEOUT         0x107
+#define ESP_OK                    0     /*!< it worked */
+#define ESP_FAIL                 -1     /*!< it failed (no more detail) */
+#define ESP_ERR_NO_MEM          0x101   /*!< out of memory */
+#define ESP_ERR_INVALID_ARG     0x102   /*!< a wrong argument (a pin or channel the app may not use, ...) */
+#define ESP_ERR_INVALID_STATE   0x103   /*!< not now: not set up yet, or already in use */
+#define ESP_ERR_INVALID_SIZE    0x104   /*!< a wrong size */
+#define ESP_ERR_NOT_FOUND       0x105   /*!< nothing there (no device answered, ...) */
+#define ESP_ERR_NOT_SUPPORTED   0x106   /*!< the Cardputer can't do that */
+#define ESP_ERR_TIMEOUT         0x107   /*!< it took too long (no key within the timeout, ...) */
 
 /* Platform prints the error like ESP-IDF and stops the app. */
 void cide_abort_on_error(esp_err_t err, const char *file, int line, const char *expr);
 
+/** Call x; if it does not return ESP_OK, print the error, the file and the line, and
+ *  stop the app (as ESP-IDF does). */
 #define ESP_ERROR_CHECK(x) do {                                         \
         esp_err_t err_rc_ = (x);                                        \
         if (err_rc_ != ESP_OK) {                                        \
