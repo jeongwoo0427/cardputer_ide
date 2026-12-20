@@ -56,6 +56,10 @@ typedef bool (*list_key_fn)(const pf_key_t *k, int *sel, int *ret);
 void ui_list_key_hook(list_key_fn fn);
 /* next list_menu only: call its refresh this often (default 1000 ms) */
 void ui_list_refresh_ms(int ms);
+/* after list_menu picked a "< value >" row: +1 (Enter or right) or -1 (left) */
+int ui_list_dir(void);
+/* step i by d through 0..n-1, wrapping */
+static inline int ui_wrap(int i, int d, int n) { return ((i + d) % n + n) % n; }
 /* the next list_menu reads its item count from *n on every redraw (a list that grows) */
 void ui_list_count_ptr(int *n);
 

@@ -179,9 +179,9 @@ void tool_serial(void)
         const char *items[] = {r[0], r[1], r[2], r[3], r[4], "\x02", "\x02" "Grove: 3.3 V logic only"};
         int pick = list_menu("Serial terminal", items, 7, &sel, " Enter: select  Esc: back", NULL);
         switch (pick) {
-        case 0: bi = (bi + 1) % 8; break;
+        case 0: bi = ui_wrap(bi, ui_list_dir(), 8); break;
         case 1: swap = !swap; break;
-        case 2: end = (end + 1) % 4; break;
+        case 2: end = ui_wrap(end, ui_list_dir(), 4); break;
         case 3: hex = !hex; break;
         case 4: term_run(BAUDS[bi], swap, end, hex); break;
         default: return;
@@ -586,7 +586,7 @@ void tool_gpio(void)
         g_live = live;
         gpio_refresh();
         ui_list_refresh_ms(100);
-        int pick = list_menu("GPIO tester", items, n + 3, &sel, " Enter: change  Esc: back", gpio_refresh);
+        int pick = list_menu("GPIO tester", items, n + 3, &sel, " Enter/<>: change  Esc: back", gpio_refresh);
         if (mode == G_IN) {
             gpio_intr_disable(pin);
             gpio_isr_handler_remove(pin);
@@ -597,25 +597,26 @@ void tool_gpio(void)
         if (pick < 0) {
             break;
         }
+        const int d = ui_list_dir();
         if (pick == 0) {
-            pi = (pi + 1) % GPIN_N;
+            pi = ui_wrap(pi, d, GPIN_N);
             gpio_reset_pin(pin);
             g_isr_edges = 0;
         } else if (pick == 1) {
-            mode = (mode + 1) % 5;
+            mode = ui_wrap(mode, d, 5);
             g_isr_edges = 0;
         } else if (pick == 2) {
             if (mode == G_IN) {
-                pull = (pull + 1) % 3;
+                pull = ui_wrap(pull, d, 3);
             } else if (mode == G_OUT) {
                 out_level = !out_level;
             } else if (mode == G_PWM) {
-                hz_i = (hz_i + 1) % 7;
+                hz_i = ui_wrap(hz_i, d, 7);
             } else if (mode == G_SERVO) {
-                angle = angle >= 180 ? 0 : angle + 15;
+                angle = ui_wrap(angle / 15, d, 13) * 15;      /* 0..180 in 15s */
             }
         } else if (pick == 3 && mode == G_PWM) {
-            duty = duty >= 100 ? 0 : duty + 10;
+            duty = ui_wrap(duty / 10, d, 11) * 10;           /* 0..100 in 10s */
         }
     }
     gpio_reset_pin(pin);
@@ -757,9 +758,9 @@ void tool_logic(void)
             break;
         }
         if (pick == 0) {
-            ri = (ri + 1) % 6;
+            ri = ui_wrap(ri, ui_list_dir(), 6);
         } else if (pick == 1) {
-            trig = (trig + 1) % 5;
+            trig = ui_wrap(trig, ui_list_dir(), 5);
         } else if (pick == 2) {
             for (int i = 0; i < 2; i++) {
                 gpio_reset_pin(GROVE[i]);

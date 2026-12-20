@@ -247,6 +247,16 @@ static list_key_fn s_list_key;     /* one call of list_menu: keys it does not us
 void ui_list_key_hook(list_key_fn fn) { s_list_key = fn; }
 static int *s_list_np;             /* one call of list_menu: the item count may grow */
 void ui_list_count_ptr(int *n) { s_list_np = n; }
+static int s_list_dir = 1;         /* how the last pick row was changed: +1 Enter / right, -1 left */
+int ui_list_dir(void) { return s_list_dir; }
+
+/* a "< value >" row (ui_row ROW_PICK) */
+static bool is_pick(const char *t)
+{
+    size_t l = strlen(t);
+    return l > 3 && t[l - 1] == '>' && t[l - 2] == ' ' && strstr(t, "< ") != NULL;
+}
+
 static int s_list_period_ms;       /* one call of list_menu: refresh period (default 1 s) */
 void ui_list_refresh_ms(int ms) { s_list_period_ms = ms; }
 
@@ -339,9 +349,13 @@ int list_menu(const char *ttl, const char *const items[], int n, int *sel,
                 *sel = p;
             }
         } else if (k_enter(&k) && n > 0) {
+            s_list_dir = 1;
             return *sel;
         } else if (k_back(&k)) {
             return -1;
+        } else if (!key_hook && n > 0 && (k_left(&k) || k_right(&k)) && is_pick(items[*sel])) {
+            s_list_dir = k_right(&k) ? 1 : -1;      /* "< value >": the arrows step the value */
+            return *sel;
         } else if (n > LIST_ROWS && (k_left(&k) || k_right(&k))) {
             /* page up / down */
             int p = *sel + (k_right(&k) ? LIST_ROWS : -LIST_ROWS);
@@ -2077,8 +2091,16 @@ static void fmt_time(char *out, size_t n, uint16_t s)
     }
 }
 
-static uint16_t next_time(uint16_t cur)
+static uint16_t next_time(uint16_t cur, int dir)
 {
+    if (dir < 0) {
+        for (int i = (int)NTIMES - 1; i >= 0; i--) {
+            if (TIMES[i] < cur) {
+                return TIMES[i];
+            }
+        }
+        return TIMES[NTIMES - 1];
+    }
     for (size_t i = 0; i < NTIMES; i++) {
         if (TIMES[i] > cur) {
             return TIMES[i];
@@ -2107,23 +2129,37 @@ static void display_screen(void)
         ui_row(l[4], sizeof(l[4]), ROW_PICK, "Sleep after", t);
         ui_row(l[5], sizeof(l[5]), ROW_GO, "Sleep now", NULL);
         const char *items[] = {l[0], l[1], l[2], l[3], l[4], l[5]};
-        int pick = list_menu("Display & power", items, 6, &sel, " Enter: change  Esc: back", NULL);
+        int pick = list_menu("Display & power", items, 6, &sel, " Enter/<>: change  Esc: back", NULL);
         if (pick < 0) {
             return;
         }
         switch (pick) {
-        case 0: c.bright = c.bright >= 100 ? 10 : (c.bright / 10 + 1) * 10; break;
+        case 0:
+            if (ui_list_dir() > 0) {
+                c.bright = c.bright >= 100 ? 10 : (c.bright / 10 + 1) * 10;
+            } else {
+                c.bright = c.bright <= 10 ? 100 : (c.bright - 1) / 10 * 10;
+            }
+            break;
         case 1: {
-            size_t i = 0;
-            while (i < sizeof(DIMS) && DIMS[i] <= c.dim_bright) {
+            const int nd = (int)sizeof(DIMS);
+            int i = 0;
+            while (i < nd && DIMS[i] < c.dim_bright) {
                 i++;
             }
-            c.dim_bright = i < sizeof(DIMS) ? DIMS[i] : DIMS[0];
+            bool exact = i < nd && DIMS[i] == c.dim_bright;
+            if (ui_list_dir() > 0) {
+                i = exact ? i + 1 : i;
+                c.dim_bright = DIMS[i < nd ? i : 0];
+            } else {
+                i = i - 1;
+                c.dim_bright = DIMS[i >= 0 ? i : nd - 1];
+            }
             break;
         }
-        case 2: c.t_dim = next_time(c.t_dim); break;
-        case 3: c.t_off = next_time(c.t_off); break;
-        case 4: c.t_sleep = next_time(c.t_sleep); break;
+        case 2: c.t_dim = next_time(c.t_dim, ui_list_dir()); break;
+        case 3: c.t_off = next_time(c.t_off, ui_list_dir()); break;
+        case 4: c.t_sleep = next_time(c.t_sleep, ui_list_dir()); break;
         default: {
             const char *m[] = {"Going to sleep", "", "Press G0 to wake it up"};
             title("Display & power");
