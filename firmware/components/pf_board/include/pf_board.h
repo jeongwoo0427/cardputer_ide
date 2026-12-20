@@ -85,6 +85,8 @@ int pf_power_state(void);
 void pf_power_set_pre_sleep(void (*fn)(void));
 /** Deep sleep in about half a second. */
 void pf_power_sleep_now(void);
+/** Backlight off now (like the screen-off timeout); the next key turns it back on. */
+void pf_power_screen_off(void);
 
 /* ---- app arena: one contiguous block reserved at boot for the running app ---- */
 #define PF_ARENA_SIZE (72 * 1024)   /* 1 wasm page (64 KB) + WAMR's extra, or the Python GC heap */

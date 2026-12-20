@@ -2403,6 +2403,45 @@ static void home_hint(void)
     pf_ui_text_center(HINT_Y, &pf_font_s, PF_RGB(110, 116, 132), C_HOME_BG, "< >  move     Enter  open");
 }
 
+/*
+ * G0 on the home screen: a short press turns the screen off (any key brings it
+ * back, everything keeps running); held for 1 s it puts the Cardputer into deep
+ * sleep once G0 is let go (G0 also wakes it, so it must be up first).
+ */
+#define G0_LONG_US 1000000
+static void home_g0(void)
+{
+    int64_t t0 = esp_timer_get_time();
+    bool lng = false;
+    const int x0 = 60, w = PF_UI_W - 70, y = HINT_Y + 3;
+    while (pf_kbd_g0_down()) {
+        int64_t held = esp_timer_get_time() - t0;
+        if (!lng && held > 150000) {             /* a real hold: show the gauge */
+            if (held >= G0_LONG_US) {
+                lng = true;
+                pf_ui_fill(0, HINT_Y, PF_UI_W, PF_UI_H - HINT_Y, C_HOME_BG);
+                pf_ui_text_center(HINT_Y, &pf_font_s, C_WARN, C_HOME_BG, "Let go to sleep");
+            } else {
+                pf_ui_fill(0, HINT_Y, PF_UI_W, PF_UI_H - HINT_Y, C_HOME_BG);
+                pf_ui_text_aa(8, HINT_Y, &pf_font_s, C_DIM, C_HOME_BG, "Sleep");
+                int f = (int)(w * held / G0_LONG_US);
+                pf_ui_fill(x0, y, f, 6, C_ACCENT);
+                pf_ui_fill(x0 + f, y, w - f, 6, C_TILE);
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    pf_kbd_flush();
+    if (!lng) {
+        pf_power_screen_off();
+        return;
+    }
+    pf_ui_fill(0, HINT_Y, PF_UI_W, PF_UI_H - HINT_Y, C_HOME_BG);
+    pf_ui_text_center(HINT_Y, &pf_font_s, C_DIM, C_HOME_BG, "Sleeping. Any key or G0 wakes");
+    pf_power_sleep_now();
+    vTaskDelay(portMAX_DELAY);
+}
+
 static float ease_out(float t)
 {
     return 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
@@ -2428,6 +2467,11 @@ static int home_screen(int *sel)
                 pf_ui_text_center(SUB_Y, &pf_font_s, C_DIM, C_HOME_BG, d);
                 next_refresh = esp_timer_get_time() + 1000000;
             }
+            continue;
+        }
+        if (k.key == PF_KEY_G0) {
+            home_g0();
+            home_hint();
             continue;
         }
         int dir = 0;

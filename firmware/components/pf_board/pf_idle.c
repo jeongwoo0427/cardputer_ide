@@ -30,6 +30,7 @@ static volatile int64_t s_last_us;
 static volatile int s_state = -1;          /* 0 on, 1 dim, 2 off */
 static volatile int64_t s_sleep_req;       /* "sleep now" asked at this time */
 static volatile bool s_hold;               /* WebIDE mode: no deep sleep */
+static volatile bool s_forced_off;         /* screen off by hand (G0 on home) until a key */
 static int64_t s_hold_last;                /* last time something held sleep off */
 static void (*s_pre_sleep)(void);
 static bool s_ledc;
@@ -134,7 +135,7 @@ static void idle_task(void *arg)
                 enter_sleep();
             }
         }
-        int want = (s_cfg.t_off && idle_s >= s_cfg.t_off) ? 2 : (s_cfg.t_dim && idle_s >= s_cfg.t_dim) ? 1 : 0;
+        int want = s_forced_off ? 2 : (s_cfg.t_off && idle_s >= s_cfg.t_off) ? 2 : (s_cfg.t_dim && idle_s >= s_cfg.t_dim) ? 1 : 0;
         if (want != s_state) {
             apply_state(want);
         }
@@ -157,6 +158,7 @@ void pf_power_start(void)
 
 bool pf_power_activity(void)
 {
+    s_forced_off = false;
     bool was_off = s_state == 2;
     s_last_us = esp_timer_get_time();
     if (s_state != 0) {
@@ -225,3 +227,9 @@ int64_t pf_power_last_activity_us(void) { return s_last_us; }
 void pf_power_set_pre_sleep(void (*fn)(void)) { s_pre_sleep = fn; }
 
 void pf_power_sleep_now(void) { s_sleep_req = esp_timer_get_time(); }
+
+void pf_power_screen_off(void)
+{
+    s_forced_off = true;
+    apply_state(2);
+}
