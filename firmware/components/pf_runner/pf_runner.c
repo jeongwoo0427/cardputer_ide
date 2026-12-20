@@ -1,6 +1,8 @@
 /*
- * App runner: one task that runs ELF apps one at a time.
- * The app's printf is captured by pointing this task's stdout at a tee FILE.
+ * App runner: runs one app at a time (WebAssembly, Python or ELF) on its own thread.
+ * The thread (16 KB stack) exists only while an app runs: submit() starts it and it
+ * ends with the app, so the memory is free the rest of the time.
+ * The app's printf is captured by pointing the thread's stdout at a tee FILE.
  */
 #include <stdio.h>
 #include <string.h>
@@ -8,6 +10,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "esp_log.h"
+#include "esp_heap_caps.h"
 #include <pthread.h>
 #include <sys/stat.h>
 #include "esp_pthread.h"
@@ -33,7 +36,7 @@ typedef struct {
     bool     scratch;          /* the build is in PF_RUN_DIR (IDE Run), not installed */
 } run_req_t;
 
-static QueueHandle_t s_queue;
+static run_req_t s_req;            /* the run in progress (one at a time) */
 static pf_runner_status_t s_status;
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 
@@ -95,6 +98,8 @@ void pf_runner_get_status(pf_runner_status_t *out)
     portEXIT_CRITICAL(&s_mux);
 }
 
+static void *runner_thread(void *arg);
+
 static esp_err_t submit(const char *app, const char *args, bool scratch, uint32_t *run_id)
 {
     if (!pf_app_name_valid(app)) {
@@ -121,7 +126,28 @@ static esp_err_t submit(const char *app, const char *args, bool scratch, uint32_
     if (run_id) {
         *run_id = req.run_id;
     }
-    xQueueSend(s_queue, &req, portMAX_DELAY);
+    s_req = req;
+    esp_pthread_cfg_t cfg = esp_pthread_get_default_config();
+    cfg.stack_size = RUNNER_STACK;
+    cfg.prio = RUNNER_PRIO;
+    cfg.thread_name = "pf_runner";
+    esp_pthread_set_cfg(&cfg);
+    pthread_t th;
+    if (pthread_create(&th, NULL, runner_thread, NULL) != 0) {
+        /* no 16 KB block free: report it as this run's result */
+        ESP_LOGE(TAG, "no memory for the app thread (%u KB stack, largest free block %u B)",
+                 RUNNER_STACK / 1024, (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+        portENTER_CRITICAL(&s_mux);
+        memset(&s_status.last, 0, sizeof(s_status.last));
+        s_status.last.err = ESP_ERR_NO_MEM;
+        strlcpy(s_status.last.error, "not enough memory to start the app", sizeof(s_status.last.error));
+        s_status.has_last = true;
+        s_status.done_id = req.run_id;
+        s_status.state = PF_RUN_IDLE;
+        portEXIT_CRITICAL(&s_mux);
+        return ESP_ERR_NO_MEM;
+    }
+    pthread_detach(th);
     return ESP_OK;
 }
 
@@ -153,7 +179,7 @@ static int split_args(char *app, char *args, char *argv[], int max)
  * supports in threads made by pthread_create (found on device, P3). */
 static void *runner_thread(void *arg)
 {
-    /* Capture printf from apps running in this task. */
+    /* Capture printf from the app running on this thread. */
     FILE *console = stdout;
     FILE *tee = pf_log_tee_open(console);
     if (tee) {
@@ -162,9 +188,8 @@ static void *runner_thread(void *arg)
         ESP_LOGW(TAG, "stdout tee unavailable; app printf goes to USB only");
     }
 
-    run_req_t req;
-    while (1) {
-        xQueueReceive(s_queue, &req, portMAX_DELAY);
+    run_req_t req = s_req;
+    {
         pf_power_wake();            /* screen on for the app (also when started from the IDE) */
 
         char path[64];
@@ -202,6 +227,10 @@ static void *runner_thread(void *arg)
         fflush(stdout);
         pf_power_wake();            /* the app may have used GPIO38 (backlight) itself */
 
+        if (tee) {
+            stdout = console;
+            fclose(tee);
+        }
         portENTER_CRITICAL(&s_mux);
         s_status.last = res;
         s_status.has_last = true;
@@ -209,25 +238,10 @@ static void *runner_thread(void *arg)
         s_status.state = PF_RUN_IDLE;
         portEXIT_CRITICAL(&s_mux);
     }
-    return NULL;
+    return NULL;                    /* detached: the thread and its stack are freed */
 }
 
 esp_err_t pf_runner_start(void)
 {
-    s_queue = xQueueCreate(1, sizeof(run_req_t));
-    if (!s_queue) {
-        return ESP_ERR_NO_MEM;
-    }
-    esp_pthread_cfg_t cfg = esp_pthread_get_default_config();
-    cfg.stack_size = RUNNER_STACK;
-    cfg.prio = RUNNER_PRIO;
-    cfg.thread_name = "pf_runner";
-    esp_pthread_set_cfg(&cfg);
-
-    pthread_t th;
-    if (pthread_create(&th, NULL, runner_thread, NULL) != 0) {
-        return ESP_ERR_NO_MEM;
-    }
-    pthread_detach(th);
-    return ESP_OK;
+    return ESP_OK;                  /* the thread starts with each app (submit) */
 }

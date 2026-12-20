@@ -547,7 +547,8 @@ again:
     uint32_t id;
     esp_err_t err = pf_runner_submit(app, NULL, &id);
     if (err != ESP_OK) {
-        const char *l[] = {"cannot start app", err == ESP_ERR_INVALID_STATE ? "another app is running" : "bad app name"};
+        const char *l[] = {"cannot start app", err == ESP_ERR_INVALID_STATE ? "another app is running"
+                           : err == ESP_ERR_NO_MEM ? "not enough memory" : "bad app name"};
         message(ttl, l, 2, C_ERR);
         return;
     }

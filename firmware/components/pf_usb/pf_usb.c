@@ -314,24 +314,22 @@ void tud_network_init_cb(void)
 static bool probe_tinyusb(void) { return tud_mounted(); }
 static bool probe_jtag(void) { return usb_serial_jtag_is_connected(); }
 
-static void watch_task(void *arg)
+/* every 500 ms on pf_board's shared power task: the host plugged in or out */
+static void watch_usb(void)
 {
-    bool was = false;
-    while (1) {
-        bool m = tud_mounted();
-        if (m != was) {
-            was = m;
-            s_link = m;
-            ESP_LOGI(TAG, "USB host %s", m ? "attached" : "detached");
-            if (m) {
-                esp_netif_action_connected(s_netif, NULL, 0, NULL);
-                pf_net_interface_up(s_netif);   /* answer cardputer-ide.local on the cable */
-            } else {
-                esp_netif_action_disconnected(s_netif, NULL, 0, NULL);
-                txq_flush();
-            }
+    static bool was;
+    bool m = tud_mounted();
+    if (m != was) {
+        was = m;
+        s_link = m;
+        ESP_LOGI(TAG, "USB host %s", m ? "attached" : "detached");
+        if (m) {
+            esp_netif_action_connected(s_netif, NULL, 0, NULL);
+            pf_net_interface_up(s_netif);   /* answer cardputer-ide.local on the cable */
+        } else {
+            esp_netif_action_disconnected(s_netif, NULL, 0, NULL);
+            txq_flush();
         }
-        vTaskDelay(pdMS_TO_TICKS(500));
     }
 }
 
@@ -393,7 +391,7 @@ static esp_err_t start_network(void)
 
     pf_net_add_interface(s_netif);
     pf_board_set_usb_probe(probe_tinyusb);
-    xTaskCreate(watch_task, "pf_usb", 3072, NULL, 3, NULL);
+    pf_board_add_poll(watch_usb, 500);
     ESP_LOGI(TAG, "USB network: Cardputer is %s on the cable", PF_USB_IP);
     return ESP_OK;
 }

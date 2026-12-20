@@ -132,10 +132,32 @@ static void enter_sleep(void)
 }
 
 
+/* other components' watchers share this task (pf_board_add_poll) */
+#define MAX_POLLS 4
+static struct { void (*fn)(void); int every, left; } s_polls[MAX_POLLS];
+static int s_npolls;
+
+void pf_board_add_poll(void (*fn)(void), int period_ms)
+{
+    if (s_npolls < MAX_POLLS && fn) {
+        int every = period_ms / 250 > 0 ? period_ms / 250 : 1;
+        s_polls[s_npolls].every = every;
+        s_polls[s_npolls].left = every;
+        s_polls[s_npolls].fn = fn;          /* set last: the task reads fn */
+        s_npolls++;
+    }
+}
+
 static void idle_task(void *arg)
 {
     while (1) {
         vTaskDelay(pdMS_TO_TICKS(250));
+        for (int i = 0; i < s_npolls; i++) {
+            if (s_polls[i].fn && --s_polls[i].left <= 0) {
+                s_polls[i].left = s_polls[i].every;
+                s_polls[i].fn();
+            }
+        }
         int64_t now = esp_timer_get_time();
         if (s_keep_on) {
             s_last_us = now;
@@ -168,7 +190,7 @@ void pf_power_start(void)
     ledc_attach();
     s_last_us = esp_timer_get_time();
     apply_state(0);
-    xTaskCreate(idle_task, "pf_idle", 3072, NULL, 2, NULL);
+    xTaskCreate(idle_task, "pf_idle", 3584, NULL, 2, NULL);   /* + the USB watcher (pf_board_add_poll) */
     esp_sleep_wakeup_cause_t c = esp_sleep_get_wakeup_cause();
     ESP_LOGI(TAG, "backlight %d%%, dim %ds, off %ds, sleep %ds%s", s_cfg.bright, s_cfg.t_dim, s_cfg.t_off,
              s_cfg.t_sleep, c == ESP_SLEEP_WAKEUP_EXT1 ? " (woke from sleep)" : "");

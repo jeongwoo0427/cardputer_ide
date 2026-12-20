@@ -35,6 +35,7 @@
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
+#include "esp_heap_caps.h"
 #include "mdns.h"
 #include "nvs.h"
 #include "nvs_flash.h"
@@ -595,6 +596,43 @@ static void apply_ps(void)
     }
 }
 
+/* The Wi-Fi driver (its task and buffers, about 30 KB) is loaded only while it can be
+ * used: Network = Off unloads it (wifi_release), and anything that starts the radio
+ * loads it again first (wifi_load). Wi-Fi mode keeps it loaded, also while the radio
+ * naps between searches, so memory isn't freed and taken again every cycle. */
+static bool s_wifi_loaded;
+
+static esp_err_t wifi_load(void)
+{
+    if (s_wifi_loaded) {
+        return ESP_OK;
+    }
+    wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
+    esp_err_t err = esp_wifi_init(&init);
+    if (err == ESP_OK) {
+        esp_wifi_set_storage(WIFI_STORAGE_RAM);
+        s_wifi_loaded = true;
+        ESP_LOGI(TAG, "Wi-Fi driver loaded");
+    } else {
+        ESP_LOGE(TAG, "esp_wifi_init: %s", esp_err_to_name(err));
+    }
+    return err;
+}
+
+/* caller holds s_radio; only with the radio stopped */
+static void wifi_release(void)
+{
+    if (!s_wifi_loaded || s_radio_mode != WIFI_MODE_NULL) {
+        return;
+    }
+    size_t before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (esp_wifi_deinit() == ESP_OK) {
+        s_wifi_loaded = false;
+        ESP_LOGI(TAG, "Wi-Fi driver unloaded (%d B freed)",
+                 (int)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) - (int)before);
+    }
+}
+
 /* caller holds s_radio. WIFI_MODE_NULL stops the radio. */
 static esp_err_t radio_locked(wifi_mode_t m)
 {
@@ -604,6 +642,8 @@ static esp_err_t radio_locked(wifi_mode_t m)
     esp_err_t err;
     if (m == WIFI_MODE_NULL) {
         err = esp_wifi_stop();
+    } else if ((err = wifi_load()) != ESP_OK) {
+        /* reported by wifi_load */
     } else {
         err = esp_wifi_set_mode(m);
         if (err == ESP_OK && s_radio_mode == WIFI_MODE_NULL) {
@@ -1037,7 +1077,10 @@ static void run_off(void)
         esp_wifi_disconnect();
         xSemaphoreGive(s_radio);
     }
-    radio(WIFI_MODE_NULL);
+    xSemaphoreTake(s_radio, portMAX_DELAY);
+    radio_locked(WIFI_MODE_NULL);
+    wifi_release();                    /* Off: unload the driver too */
+    xSemaphoreGive(s_radio);
     set_state(PF_NET_IDLE, "");
     wait_cmd(portMAX_DELAY);
 }
@@ -1237,9 +1280,7 @@ esp_err_t pf_net_start(void)
     s_ap = esp_netif_create_default_wifi_ap();
     esp_netif_set_hostname(s_sta, s_st.host);
 
-    wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
-    ESP_ERROR_CHECK(esp_wifi_init(&init));
-    ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
+    /* the driver is loaded when the radio first starts (wifi_load), not for Network = Off */
     ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_GOT_IP6, on_event, NULL));

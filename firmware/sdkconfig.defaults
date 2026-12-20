@@ -84,3 +84,11 @@ CONFIG_BT_NIMBLE_ENABLED=y
 CONFIG_BT_CTRL_RUN_IN_FLASH_ONLY=y
 CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
 CONFIG_BT_NIMBLE_NVS_PERSIST=y
+
+# Memory: per-task stack high-water marks (System monitor > tasks, GET /tasks)
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+# Memory: code that doesn't have to run with the flash cache off lives in flash, not RAM
+# (the interrupt-context FreeRTOS / ringbuf functions stay in RAM)
+CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH=y
+CONFIG_RINGBUF_PLACE_FUNCTIONS_INTO_FLASH=y
+CONFIG_HEAP_PLACE_FUNCTION_INTO_FLASH=y

@@ -151,6 +151,30 @@ static void sd_space(unsigned *total_mb, unsigned *free_mb)
     *free_mb = f;
 }
 
+/* GET /tasks: [{"name","stack_free","prio","core"}], smallest stack_free first */
+static esp_err_t h_tasks(httpd_req_t *req)
+{
+    if (!pf_http_authorized(req)) {
+        return ESP_OK;
+    }
+    pf_task_stat_t *t = malloc(32 * sizeof(pf_task_stat_t));
+    if (!t) {
+        return httpd_resp_send_500(req);
+    }
+    int n = pf_board_task_stats(t, 32);
+    httpd_resp_set_type(req, "application/json");
+    char line[96];
+    httpd_resp_sendstr_chunk(req, "[");
+    for (int i = 0; i < n; i++) {
+        snprintf(line, sizeof(line), "%s{\"name\":\"%s\",\"stack_free\":%u,\"prio\":%u,\"core\":%d}",
+                 i ? "," : "", t[i].name, (unsigned)t[i].stack_free, t[i].prio, t[i].core);
+        httpd_resp_sendstr_chunk(req, line);
+    }
+    httpd_resp_sendstr_chunk(req, "]\n");
+    free(t);
+    return httpd_resp_sendstr_chunk(req, NULL);
+}
+
 static esp_err_t h_info(httpd_req_t *req)
 {
     if (!pf_http_authorized(req)) {
@@ -362,6 +386,8 @@ static esp_err_t h_run(httpd_req_t *req)
     esp_err_t err = scratch ? pf_runner_submit_scratch(name, args, &run_id) : pf_runner_submit(name, args, &run_id);
     if (err == ESP_ERR_INVALID_STATE) {
         return send_error(req, "409 Conflict", "another app is running\n");
+    } else if (err == ESP_ERR_NO_MEM) {
+        return send_error(req, "503 Service Unavailable", "not enough memory to start the app\n");
     } else if (err != ESP_OK) {
         return send_error(req, "400 Bad Request", "cannot start app\n");
     }
@@ -581,6 +607,7 @@ esp_err_t pf_http_start(void)
     }
     const httpd_uri_t uris[] = {
         {.uri = "/info",   .method = HTTP_GET,  .handler = h_info},
+        {.uri = "/tasks",  .method = HTTP_GET,  .handler = h_tasks},
         {.uri = "/apps",   .method = HTTP_GET,  .handler = h_apps_list},
         {.uri = "/apps/*", .method = HTTP_PUT,  .handler = h_apps_put},
         {.uri = "/run/*",  .method = HTTP_POST, .handler = h_run},

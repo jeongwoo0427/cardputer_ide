@@ -91,6 +91,16 @@ SD card, `CardputerIDE/`:
 - The web server runs only while the WebIDE screen is open on the Cardputer. Address: `http://cardputer-ide.local/` (mDNS) or the IP. An optional web password protects it.
 - Updates: the device checks `https://jeongwoo0427.github.io/cardputer_ide/latest/manifest.json`.
 
+## Memory
+
+The ESP32-S3 has about 340 KB of internal RAM and no PSRAM. The firmware keeps what it holds permanently small:
+
+- A 72 KB block is reserved at boot for the running app (WebAssembly linear memory or the Python heap), so it never fails because the heap got split into pieces.
+- The app runner thread (16 KB stack) exists only while an app runs.
+- The Wi-Fi driver is unloaded while Network is Off; Bluetooth runs only inside its tools.
+- Code that doesn't have to run with the flash cache off lives in flash.
+- Settings > System monitor shows free memory, the largest free block and each task's stack use (`GET /tasks` gives the same as JSON).
+
 ## Source layout
 
 ```

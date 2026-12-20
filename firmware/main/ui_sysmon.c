@@ -1,5 +1,5 @@
 /*
- * Settings > System monitor (two pages: overview, battery graph) and
+ * Settings > System monitor (overview, battery graph, tasks) and
  * Settings > Auto start (an app that runs right after boot).
  *
  * Auto start safety:
@@ -201,20 +201,55 @@ static void graph(void)
     pf_ui_text_aa(gx + 2, gy + gh - 13, &pf_font_s, C_DIM, C_TILE, bot);
 }
 
+/* page 3: every task and the least stack it had free (the smallest first) */
+#define MAX_TASKS 32
+static int tasks(int top)
+{
+    static pf_task_stat_t t[MAX_TASKS];
+    int n = pf_board_task_stats(t, MAX_TASKS);
+    char l[PF_UI_COLS + 1];
+    if (!n) {
+        pf_ui_line(ROW_FIRST, C_DIM, C_BG, " task list not built in");
+        return 0;
+    }
+    if (top > n - (LIST_ROWS - 1)) {
+        top = n - (LIST_ROWS - 1);
+    }
+    if (top < 0) {
+        top = 0;
+    }
+    snprintf(l, sizeof(l), " %d tasks  stack left (least)", n);
+    pf_ui_line(ROW_FIRST, C_DIM, C_BG, l);
+    for (int r = 0; r < LIST_ROWS - 1; r++) {
+        int i = top + r;
+        if (i >= n) {
+            pf_ui_line(ROW_FIRST + 1 + r, C_FG, C_BG, "");
+            continue;
+        }
+        snprintf(l, sizeof(l), " %-15.15s %5uB p%u", t[i].name, (unsigned)t[i].stack_free, t[i].prio);
+        pf_ui_line(ROW_FIRST + 1 + r, t[i].stack_free < 512 ? C_ERR : t[i].stack_free < 1024 ? C_WARN : C_FG, C_BG, l);
+    }
+    return top;
+}
+
 void sysmon_screen(void)
 {
-    int page = 0;
+    int page = 0, top = 0;
+    static const char *const HINTS[] = {" > battery graph   Esc: back", " < > pages         Esc: back",
+                                        " ;. scroll  < >    Esc: back"};
     title("System monitor");
     clear_body();
     pf_kbd_flush();
     while (1) {
-        hint(page == 0 ? " > battery graph   Esc: back" : " < overview        Esc: back");
+        hint(HINTS[page]);
         if (page == 0) {
             overview();
-        } else {
+        } else if (page == 1) {
             graph();
+        } else {
+            top = tasks(top);
         }
-        status(C_DIM, page == 0 ? "Page 1 of 2" : "Page 2 of 2  (every 30 s)");
+        status(C_DIM, page == 0 ? "Page 1 of 3" : page == 1 ? "Page 2 of 3  (every 30 s)" : "Page 3 of 3  tasks");
         pf_key_t k;
         if (!pf_kbd_get(&k, pdMS_TO_TICKS(1000))) {
             draw_sys_icons(false);
@@ -223,8 +258,11 @@ void sysmon_screen(void)
         if (k_back(&k)) {
             return;
         }
-        if (k_left(&k) || k_right(&k) || k_up(&k) || k_down(&k) || k_enter(&k)) {
-            page ^= 1;
+        if (page == 2 && (k_up(&k) || k_down(&k))) {
+            top += k_up(&k) ? -1 : 1;
+        } else if (k_left(&k) || k_right(&k) || k_enter(&k) || k_up(&k) || k_down(&k)) {
+            page = (page + (k_left(&k) ? 2 : 1)) % 3;
+            top = 0;
             clear_body();
         }
     }

@@ -97,8 +97,22 @@ void pf_power_sleep_now(void);
 void pf_power_screen_off(void);
 /** Screen turned off with G0: keys are ignored until G0 turns it back on. */
 bool pf_power_locked(void);
+/** Run fn about every period_ms on the power task (one shared task instead of a task
+ *  per watcher). fn must return quickly. Up to 4. */
+void pf_board_add_poll(void (*fn)(void), int period_ms);
+
 /** Called when the screen goes on (0), dim (1) or off (2). */
 void pf_power_set_state_cb(void (*fn)(int state));
+
+/* ---- tasks: how much stack each one has left (for tuning stack sizes) ---- */
+typedef struct {
+    char     name[16];
+    uint32_t stack_free;    /* the least free stack it ever had, bytes */
+    uint8_t  prio;
+    int8_t   core;          /* 0, 1, or -1 = either */
+} pf_task_stat_t;
+/** Fill out[] (sorted by stack_free, smallest first); returns the count. */
+int pf_board_task_stats(pf_task_stat_t *out, int max);
 
 /* ---- app arena: one contiguous block reserved at boot for the running app ---- */
 #define PF_ARENA_SIZE (72 * 1024)   /* 1 wasm page (64 KB) + WAMR's extra, or the Python GC heap */

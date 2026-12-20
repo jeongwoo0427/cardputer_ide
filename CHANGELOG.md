@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.5
+
+- More free memory: code that doesn't need to run with the flash cache off moved from RAM to flash (FreeRTOS, ring buffer and heap functions; static RAM 143.6 KB → 119.8 KB)
+- The app runner thread (16 KB stack) exists only while an app runs; if there is no room for it the run reports "not enough memory"
+- Network = Off unloads the Wi-Fi driver; it loads again when the radio is needed (Wi-Fi, hotspot, scans)
+- The USB watcher shares the power task instead of having its own
+- Settings > System monitor, page 3: every task with the least stack it had free; also `GET /tasks`
+
 ## 0.12.4
 
 - WebIDE Vim: Space is the leader key (settings.json `"leader"`); Space h (or K) shows info for the word under the cursor, Space l formats the document, Space alone lists the leader keys in the status bar
