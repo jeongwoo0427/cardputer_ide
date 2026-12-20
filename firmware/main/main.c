@@ -30,6 +30,7 @@
 #include "pf_ui.h"
 #include "pf_wasm.h"
 #include "ui.h"
+#include "charge.h"
 
 static const char *TAG = "cide";
 
@@ -128,6 +129,11 @@ static void mem(const char *step)
 
 void app_main(void)
 {
+    /* a charge-watch wake from deep sleep: back to sleep in a few ms unless a charger went in */
+    if (pf_power_charge_check()) {
+        pf_log_init();
+        charge_mode();
+    }
     static ui_ctx_t ctx;
     pf_crumb_boot(&ctx.crash);   /* read the last breadcrumb before anything overwrites it */
     pf_log_init();               /* first, so the whole boot is visible over Wi-Fi too */

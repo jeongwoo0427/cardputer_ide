@@ -2437,7 +2437,10 @@ static void home_g0(void)
         return;
     }
     pf_ui_fill(0, HINT_Y, PF_UI_W, PF_UI_H - HINT_Y, C_HOME_BG);
-    pf_ui_text_center(HINT_Y, &pf_font_s, C_DIM, C_HOME_BG, "Sleeping. G0 wakes it up");
+    pf_battery_t b;
+    pf_board_battery(&b);
+    bool chg = b.present && b.pct < 100 && pf_board_charger_in();
+    pf_ui_text_center(HINT_Y, &pf_font_s, C_DIM, C_HOME_BG, chg ? "Charge mode. G0 wakes it up" : "Sleeping. G0 wakes it up");
     pf_power_sleep_now();
     vTaskDelay(portMAX_DELAY);
 }

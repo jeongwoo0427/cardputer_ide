@@ -50,6 +50,11 @@ typedef struct {
 /** Battery state (cached for 2 s; safe from any task). */
 void pf_board_battery(pf_battery_t *out);
 
+/** The charger guess: the voltage rose (or stepped up), or a USB host is connected. */
+bool pf_board_charger_in(void);
+/** Set the charger guess (charge mode starts with it on; off before leaving it). */
+void pf_board_set_charger(bool on);
+
 /** How to tell whether a USB host is connected (set by the USB code). */
 void pf_board_set_usb_probe(bool (*fn)(void));
 
@@ -91,6 +96,11 @@ void pf_power_screen_off(void);
 bool pf_power_locked(void);
 /** Called when the screen goes on (0), dim (1) or off (2). */
 void pf_power_set_state_cb(void (*fn)(int state));
+/** First thing in app_main. On a charge-watch wake from deep sleep: read the battery and
+ *  go back to sleep (does not return) unless a charger went in. True: run charge mode. */
+bool pf_power_charge_check(void);
+/** Use these idle settings without saving them (charge mode). */
+void pf_power_set_temp(const pf_power_cfg_t *cfg);
 
 /* ---- app arena: one contiguous block reserved at boot for the running app ---- */
 #define PF_ARENA_SIZE (72 * 1024)   /* 1 wasm page (64 KB) + WAMR's extra, or the Python GC heap */

@@ -83,8 +83,12 @@ static int mv_to_pct(int mv)
 
 void pf_board_battery(pf_battery_t *out)
 {
+    static bool s_restored;
     if (!s_mu) {
         s_mu = xSemaphoreCreateMutex();
+    }
+    if (!s_restored) {
+        s_restored = true;
         esp_reset_reason_t why = esp_reset_reason();
         s_rising = s_rtc_chg == RTC_CHG_ON && why != ESP_RST_POWERON && why != ESP_RST_BROWNOUT;
         if (!s_rising) {
@@ -183,6 +187,24 @@ void pf_board_battery(pf_battery_t *out)
     s_last_us = now;
     *out = b;
     xSemaphoreGive(s_mu);
+}
+
+bool pf_board_charger_in(void)
+{
+    return s_rising || s_last.usb;
+}
+
+void pf_board_set_charger(bool on)
+{
+    if (s_mu) {
+        xSemaphoreTake(s_mu, portMAX_DELAY);
+    }
+    s_rising = on;
+    s_rtc_chg = on ? RTC_CHG_ON : 0;
+    s_trend_mv = -1;                /* a fresh trend window from here */
+    if (s_mu) {
+        xSemaphoreGive(s_mu);
+    }
 }
 
 /* ---- other ADC1 pins (Grove G1 = ADC1_CH0, G2 = ADC1_CH1) on the same unit ---- */
