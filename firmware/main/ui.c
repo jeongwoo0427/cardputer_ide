@@ -1521,11 +1521,10 @@ static void webui_password_menu(void)
  * The web server (HTTP + mDNS) runs only while the WebIDE screen is open on the
  * Cardputer and a way to connect was picked. Leaving the screen stops it (Wi-Fi
  * stays joined; a hotspot started for it goes off). While it runs there is no deep
- * sleep; 30 min without a key or an IDE action ends it.
+ * sleep, and it keeps running until Esc.
  */
 
 #define IDE_NVS_NS     "cide"
-#define IDE_IDLE_US    (30 * 60 * 1000000LL)
 #define IDE_BROWSER_US (15 * 1000000LL)     /* a request this recent = a browser is on */
 
 enum { VIA_WIFI, VIA_HOTSPOT, VIA_USB };
@@ -1668,14 +1667,8 @@ static bool ide_draw_body(int via, int tick)
     while (n < LIST_ROWS - 1) {
         ide_line(n++, C_FG, "");
     }
-    /* last body row: when it stops by itself */
-    int64_t idle = esp_timer_get_time() - pf_power_last_activity_us();
-    int left_min = (int)((IDE_IDLE_US - idle) / 60000000LL) + 1;
-    if (left_min <= 5) {
-        ide_line(n, C_WARN, "stops in %d min (unused)", left_min);
-    } else {
-        ide_line(n, C_DIM, "stops after 30 min unused");
-    }
+    /* last body row: how it ends */
+    ide_line(n, C_DIM, "Esc: stop WebIDE");
     /* status row: is a browser on it? */
     int64_t last = pf_http_last_request_us();
     if (!up) {
@@ -1688,7 +1681,7 @@ static bool ide_draw_body(int via, int tick)
     return true;
 }
 
-/* WebIDE mode itself: server on, no deep sleep, until Esc or 30 min unused. */
+/* WebIDE mode itself: server on, no deep sleep, until Esc. */
 static void webide_run(int via)
 {
     pf_net_mode_t back_mode = pf_net_saved_mode();
@@ -1701,7 +1694,7 @@ static void webide_run(int via)
             return;
         }
     }
-    pf_power_activity();                  /* the 30 min start now */
+    pf_power_activity();
     pf_power_hold(true);
     pf_net_set_services(true);
     ESP_LOGI(TAG, "WebIDE on (%s)", s_via_name[via]);
@@ -1729,10 +1722,6 @@ static void webide_run(int via)
         }
         if (!ide_draw_body(via, tick)) {
             why = "the hotspot went off (unused)";
-            break;
-        }
-        if (esp_timer_get_time() - pf_power_last_activity_us() >= IDE_IDLE_US) {
-            why = "30 min without use";
             break;
         }
         pf_key_t k;

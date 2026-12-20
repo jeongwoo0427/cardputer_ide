@@ -1379,7 +1379,7 @@ function showOffline(on) {
   o = el('div'); o.id = 'offline';
   const box = el('div', 'box');
   box.append(el('h2', null, 'WebIDE is off on the Cardputer'),
-    el('p', null, 'It runs only while the WebIDE screen is open on the Cardputer, and stops after 30 minutes without use.'),
+    el('p', null, 'It runs only while the WebIDE screen is open on the Cardputer (Esc there stops it).'),
     el('p', null, 'On the Cardputer: WebIDE → pick Wi-Fi, Hotspot or USB cable. This page reconnects by itself (unsaved edits stay here).'),
     el('p', 'sub', 'Waiting for the Cardputer…'));
   o.append(box);
@@ -1822,7 +1822,7 @@ function slider(min, max, value, onPreview, onSave) {
 const preview = (pct) => api('/device/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brightness: pct }) }).catch(() => {});
 function tabDisplay(body) {
   if (!needDevice(body)) return;
-  body.append(el('p', 'note', 'Activity = a key on the Cardputer or something done in the IDE (save, build, run, upload, settings). The same on battery and on USB. While WebIDE runs on the Cardputer it does not go to deep sleep (the screen still dims and turns off); WebIDE stops after 30 minutes without activity. It charges only with its power switch on.'));
+  body.append(el('p', 'note', 'Activity = a key on the Cardputer or something done in the IDE (save, build, run, upload, settings). The same on battery and on USB. While WebIDE runs on the Cardputer it does not go to deep sleep (the screen still dims and turns off); WebIDE keeps running until Esc on the Cardputer. It charges only with its power switch on.'));
   body.append(el('h3', null, 'Brightness'),
     field('Screen brightness', 'Normal backlight level.',
       slider(5, 100, dev.brightness, preview, (x) => putDevice({ brightness: x }))),
