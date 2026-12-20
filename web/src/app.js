@@ -174,7 +174,7 @@ const themeComp = new Compartment();
 const roComp = new Compartment();
 
 /* ---- IDE settings: SD card CardputerIDE/ide/settings.json (cached in localStorage for a fast start) ---- */
-const DEFAULT_SETTINGS = { theme: 'dark', vim: false, fontSize: 13.5, tabSize: 4, wordWrap: false,
+const DEFAULT_SETTINGS = { theme: 'dark', vim: false, autoSave: false, fontSize: 13.5, tabSize: 4, wordWrap: false,
   readOnly: ['CardputerIDE/www', 'CardputerIDE/apps'], keybindings: {} };
 let settings = { ...DEFAULT_SETTINGS };
 try { settings = parseSettings(localStorage.getItem('cide.settings') || '{}'); } catch { /* ignore */ }
@@ -285,6 +285,7 @@ function extensions(lang, ro = false) {
         if (dirty !== t.dirty) { t.dirty = dirty; renderTabs(); }
         if (dirty) localStorage.setItem('cide.draft:' + t.path, u.state.doc.toString());
         else localStorage.removeItem('cide.draft:' + t.path);
+        if (dirty) scheduleAutoSave(t);
       }
       if (u.selectionSet || u.docChanged) updatePos(u.state);
     }),
@@ -437,25 +438,53 @@ async function closeTab(t) {
   if (active >= 0) switchTab(active); else renderTabs();
 }
 
-async function saveTab(t) {
+const tabText = (t) => (t === activeTab() ? view.state : t.state).doc.toString();
+
+async function saveTab(t, auto = false) {
   if (!t || t.kind !== 'text') return true;
   if (t.ro) return false;
-  const text = (t === activeTab() ? view.state : t.state).doc.toString();
+  clearTimeout(t.autoTimer);
+  if (t.saving) { await t.saving; if (!t.dirty) return true; }   // one write at a time per file
+  const text = tabText(t);
   if (t.path === SETTINGS_PATH) {
     try { parseSettings(text); } catch (e) { line(`settings.json not saved: ${e.message}`, 'err'); showPanel('output'); return false; }
   }
+  let done;
+  t.saving = new Promise((r) => { done = r; });
   try {
     await fsWrite(t.path, text);
     if (t.path === SETTINGS_PATH) { settings = parseSettings(text); localStorage.setItem('cide.settings', JSON.stringify(settings)); applySettings(); }
     t.saved = text;
-    t.dirty = false;
-    localStorage.removeItem('cide.draft:' + t.path);
+    t.dirty = tabText(t) !== text;            // typed on while it was being written
+    if (!t.dirty) localStorage.removeItem('cide.draft:' + t.path);
     renderTabs();
-    setRun(`saved ${baseName(t.path)}`);
-    refreshDir(parentOf(t.path));
+    setRun(`${auto ? 'auto-saved' : 'saved'} ${baseName(t.path)}`);
+    if (!auto) refreshDir(parentOf(t.path));
+    if (t.dirty) scheduleAutoSave(t);
     return true;
-  } catch (e) { line(e.message, 'err'); return false; }
+  } catch (e) {
+    if (!auto || Date.now() - (saveTab.lastAutoErr || 0) > 10000) {   // offline: once per 10 s, not per pause
+      line(`${auto ? 'auto-save: ' : ''}${e.message}`, 'err');
+      if (auto) saveTab.lastAutoErr = Date.now();
+    }
+    return false;
+  } finally { t.saving = null; done(); }
 }
+
+/* Auto save (Settings > Editor): a file is written 1 s after the typing stops, and when
+ * the IDE goes to the background. settings.json is left to a manual save: it is only
+ * valid JSON now and then while it is being typed. */
+const AUTO_SAVE_MS = 1000;
+function scheduleAutoSave(t) {
+  if (!settings.autoSave || t.ro || t.kind !== 'text' || t.path === SETTINGS_PATH) return;
+  clearTimeout(t.autoTimer);
+  t.autoTimer = setTimeout(() => { if (t.dirty && tabs.includes(t)) saveTab(t, true); }, AUTO_SAVE_MS);
+}
+function autoSaveAll() {
+  if (!settings.autoSave) return;
+  for (const t of tabs) if (t.dirty && !t.ro && t.kind === 'text' && t.path !== SETTINGS_PATH) saveTab(t, true);
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') autoSaveAll(); });
 async function saveAll(prefix = '') {
   for (const t of tabs) if (t.dirty && t.path.startsWith(prefix)) if (!(await saveTab(t))) return false;
   return true;
@@ -1432,6 +1461,8 @@ function tabEditor(body) {
   body.append(
     field('Theme', 'Dark, light, or follow the computer. Also the button above the gear.',
       select([['dark', 'Dark'], ['light', 'Light'], ['system', 'System']], settings.theme || 'dark', (v) => setIde('theme', v))),
+    field('Auto save', 'Save a file 1 s after you stop typing, and when the IDE goes to the background. settings.json still saves by hand.',
+      check(settings.autoSave, (v) => { setIde('autoSave', v); if (v) autoSaveAll(); })),
     field('Vim mode', 'Vim keys in the editor. Ctrl+h/j/k/l move between explorer, editor and panel; Shift+H/L switch tabs; Shift+T closes.',
       check(settings.vim, (v) => setIde('vim', v))),
     field('Font size', 'Editor font size in px (⌘= / ⌘- too).', (() => {
