@@ -20,6 +20,10 @@ self.onmessage = async (e) => {
     const loadMs = await loading;
     if (type === 'init') {
       self.postMessage({ id, ok: true, loadMs });
+    } else if (type === 'checkC') {
+      self.postMessage({ id, ...(await compiler.checkC(e.data.name, e.data.text, e.data.headers, e.data.link)) });
+    } else if (type === 'checkPy') {
+      self.postMessage({ id, ...(await compiler.checkPy(e.data.name, e.data.text)) });
     } else if (type === 'compile') {
       const r = await compiler.compile(e.data.app, e.data.sources);
       self.postMessage({ id, ...r }, r.wasm ? [r.wasm.buffer] : []);

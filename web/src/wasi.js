@@ -1,6 +1,6 @@
-// Minimal WASI (preview1) for running the xcc C compiler (cc.wasm) in a
-// browser worker. Files live in memory: a Map from absolute path to bytes.
-// Only what cc.wasm imports is implemented (14 calls).
+// Minimal WASI (preview1) for running the xcc C compiler (cc.wasm) and the
+// Python checker (pycheck.wasm, wasi-libc) in a browser worker. Files live in
+// memory: a Map from absolute path to bytes. Only what those two import is here.
 
 const E = { SUCCESS: 0, BADF: 8, EXIST: 20, INVAL: 28, ISDIR: 31, NOENT: 44, NOTDIR: 54, SPIPE: 70 };
 const FILETYPE_DIR = 3, FILETYPE_FILE = 4;
@@ -194,6 +194,18 @@ export async function runWasi(module, { args, fs }) {
       if (!p) return E.BADF;
       return fs.remove(p) ? E.SUCCESS : E.NOENT;
     },
+    // fdstat: u8 filetype, u16 flags, u64 rights base, u64 rights inheriting
+    fd_fdstat_get(fd, buf) {
+      const f = fds.get(fd);
+      if (fd > 2 && !f) return E.BADF;
+      const v = dv();
+      for (let i = 0; i < 24; i += 8) v.setBigUint64(buf + i, 0n, true);
+      v.setUint8(buf, fd <= 2 ? 2 : f.isDir ? FILETYPE_DIR : FILETYPE_FILE);
+      v.setBigUint64(buf + 8, 0xffffffffffffffffn, true);
+      v.setBigUint64(buf + 16, 0xffffffffffffffffn, true);
+      return E.SUCCESS;
+    },
+    fd_fdstat_set_flags(fd) { return fd <= 2 || fds.has(fd) ? E.SUCCESS : E.BADF; },
     random_get(buf, len) {
       crypto.getRandomValues(u8().subarray(buf, buf + len));
       return E.SUCCESS;

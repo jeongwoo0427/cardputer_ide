@@ -3,11 +3,12 @@
 // Format: "CIDT" u32 count, then per entry: u16 path length, path (utf-8),
 // u32 size, bytes. Paths are absolute in the compiler's in-memory filesystem.
 //
-//   node tools/pack-toolchain.mjs <xcc dir> <repo sdk/c/include> <out>
+//   node tools/pack-toolchain.mjs <xcc dir> <repo sdk/c/include> <out> [pycheck.wasm]
+// pycheck.wasm (tools/build-pycheck.sh) goes in as /usr/bin/pycheck.wasm.
 import { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-const [xcc, sdk, out] = process.argv.slice(2);
+const [xcc, sdk, out, pycheck] = process.argv.slice(2);
 if (!xcc || !sdk || !out) {
   console.error('usage: pack-toolchain.mjs <xcc dir> <sdk include dir> <out>');
   process.exit(1);
@@ -16,6 +17,7 @@ const entries = [];
 const add = (path, file) => entries.push([path, readFileSync(file)]);
 
 add('/usr/bin/cc.wasm', join(xcc, 'cc.wasm'));
+if (pycheck) add('/usr/bin/pycheck.wasm', pycheck);
 // headers and libs exactly as xcc's own web playground ships them
 const list = JSON.parse(readFileSync(join(xcc, 'src/wcc/www/lib_list.json'), 'utf8'));
 const walk = (node, prefix) => {

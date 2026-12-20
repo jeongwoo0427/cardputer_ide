@@ -11,12 +11,13 @@ import { closeBrackets, closeBracketsKeymap, autocompletion } from '@codemirror/
 import { searchKeymap, highlightSelectionMatches, openSearchPanel } from '@codemirror/search';
 import { setDiagnostics, lintGutter } from '@codemirror/lint';
 import { cpp } from '@codemirror/lang-cpp';
-import { python, pythonLanguage } from '@codemirror/lang-python';
+import { python } from '@codemirror/lang-python';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { vim, Vim, getCM } from '@replit/codemirror-vim';
 import { Keymap, formatKey, portable, normalize, eventKey, WHEN_LABEL } from './keys.js';
 import { TEMPLATES, PY_TEMPLATES } from './templates.js';
 import { bundlePython } from './pybundle.js';
+import { PY_MODULES } from './pymodules.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -174,7 +175,7 @@ const themeComp = new Compartment();
 const roComp = new Compartment();
 
 /* ---- IDE settings: SD card CardputerIDE/ide/settings.json (cached in localStorage for a fast start) ---- */
-const DEFAULT_SETTINGS = { theme: 'dark', vim: false, autoSave: false, fontSize: 13.5, tabSize: 4, wordWrap: false,
+const DEFAULT_SETTINGS = { theme: 'dark', vim: false, autoSave: false, liveCheck: true, fontSize: 13.5, tabSize: 4, wordWrap: false,
   readOnly: ['CardputerIDE/www', 'CardputerIDE/apps'], keybindings: {} };
 let settings = { ...DEFAULT_SETTINGS };
 try { settings = parseSettings(localStorage.getItem('cide.settings') || '{}'); } catch { /* ignore */ }
@@ -286,6 +287,7 @@ function extensions(lang, ro = false) {
         if (dirty) localStorage.setItem('cide.draft:' + t.path, u.state.doc.toString());
         else localStorage.removeItem('cide.draft:' + t.path);
         if (dirty) scheduleAutoSave(t);
+        scheduleLiveCheck(t);
       }
       if (u.selectionSet || u.docChanged) updatePos(u.state);
     }),
@@ -344,6 +346,7 @@ function switchTab(i) {
     view.setState(t.state);
     updatePos(t.state);
     showDiagnosticsFor(t);
+    if (!t.liveChecked) scheduleLiveCheck(t, 0);
     setTimeout(() => view.focus(), 0);
   } else if (t) {
     showViewer(t);
@@ -433,6 +436,8 @@ async function closeTab(t) {
   const i = tabs.indexOf(t);
   if (i < 0) return;
   tabs.splice(i, 1);
+  clearTimeout(t.liveTimer);
+  if (problems.some((p) => p.live && p.path === t.path)) setProblems(problems.filter((p) => !(p.live && p.path === t.path)));
   if (active >= tabs.length) active = tabs.length - 1;
   else if (i < active) active--;
   if (active >= 0) switchTab(active); else renderTabs();
@@ -455,6 +460,7 @@ async function saveTab(t, auto = false) {
     await fsWrite(t.path, text);
     if (t.path === SETTINGS_PATH) { settings = parseSettings(text); localStorage.setItem('cide.settings', JSON.stringify(settings)); applySettings(); }
     t.saved = text;
+    liveFiles.set(t.path, text);
     t.dirty = tabText(t) !== text;            // typed on while it was being written
     if (!t.dirty) localStorage.removeItem('cide.draft:' + t.path);
     renderTabs();
@@ -485,6 +491,78 @@ function autoSaveAll() {
   for (const t of tabs) if (t.dirty && !t.ro && t.kind === 'text' && t.path !== SETTINGS_PATH) saveTab(t, true);
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') autoSaveAll(); });
+
+/* Live check (Settings > Editor): C through the browser compiler, Python through the
+ * device's own MicroPython compiler (pycheck.wasm). Both run in the compiler worker on
+ * the editor's text, 0.7 s after typing stops; the Cardputer is not asked anything
+ * (a header the C file includes is read once from it and then kept). */
+const LIVE_MS = 700;
+const liveFiles = new Map();                     // path -> text: headers read once
+const liveLang = (p) => (/\.c$/i.test(p) ? 'c' : /\.py$/i.test(p) ? 'py' : null);
+function scheduleLiveCheck(t, ms = LIVE_MS) {
+  if (settings.liveCheck === false || !t || t.kind !== 'text' || !liveLang(t.path)) return;
+  clearTimeout(t.liveTimer);
+  t.liveTimer = setTimeout(() => liveCheck(t), ms);
+}
+async function liveHeaders(dir, text) {
+  const out = {};
+  for (const m of text.matchAll(/^\s*#\s*include\s*"([^"]+)"/gm)) {
+    const p = `${dir}/${m[1]}`;
+    const open = tabs.find((x) => x.path === p && x.kind === 'text');
+    if (open) { out[m[1]] = tabText(open); continue; }
+    if (!liveFiles.has(p)) liveFiles.set(p, await fsRead(p).catch(() => null));
+    if (liveFiles.get(p) != null) out[m[1]] = liveFiles.get(p);
+  }
+  return out;
+}
+const dirNames = (dir) => {
+  const n = nodes.get(dir);
+  return n && n.children ? n.children.map((p) => nodes.get(p)?.name).filter(Boolean) : null;
+};
+// imports the device can't satisfy: not one of its modules, not a .py next to this one
+function importWarnings(path, text) {
+  const names = dirNames(parentOf(path));
+  if (!names) return [];                         // folder not listed yet: don't guess
+  const local = new Set(names.filter((n) => n.endsWith('.py')).map((n) => n.slice(0, -3)));
+  const out = [];
+  text.split('\n').forEach((l, i) => {
+    const m = /^\s*(?:import\s+(.+)|from\s+([\w.]+)\s+import\b)/.exec(l.replace(/#.*/, ''));
+    if (!m) return;
+    const mods = m[1] ? m[1].split(',').map((x) => x.trim().split(/\s+/)[0]) : [m[2]];
+    for (const mod of mods) {
+      const root = mod.split('.')[0];
+      if (!root || PY_MODULES.includes(root) || local.has(root)) continue;
+      out.push({ path, line: i + 1, col: l.indexOf(root), len: root.length, severity: 'warning', live: true,
+        message: `no module '${root}' on the Cardputer` });
+    }
+  });
+  return out;
+}
+async function liveCheck(t) {
+  if (!tabs.includes(t) || settings.liveCheck === false || !(await compilerReady)) return;
+  const lang = liveLang(t.path);
+  const text = tabText(t), name = baseName(t.path), dir = parentOf(t.path);
+  const seq = (t.liveSeq = (t.liveSeq || 0) + 1);
+  let r;
+  if (lang === 'c') {
+    const headers = await liveHeaders(dir, text);
+    const others = (dirNames(dir) || []).filter((n) => n.endsWith('.c') && n !== name);
+    const link = /\bmain\s*\(/.test(text) && dirNames(dir) !== null && !others.length;
+    r = await askWorker({ type: 'checkC', name, text, headers, link });
+  } else {
+    r = await askWorker({ type: 'checkPy', name, text });
+  }
+  if (seq !== t.liveSeq || !tabs.includes(t) || r.fatal || !r.diagnostics) return;   // typed on since
+  t.liveChecked = true;
+  const live = r.diagnostics.map((d) => ({ ...d, path: t.path, live: true }));
+  if (lang === 'py') live.push(...importWarnings(t.path, text));
+  setProblems([...problems.filter((p) => p.path !== t.path), ...live]);
+}
+function setLiveCheck(on) {
+  setIde('liveCheck', on);
+  if (on) { for (const t of tabs) t.liveChecked = false; scheduleLiveCheck(activeTab(), 0); }
+  else setProblems(problems.filter((p) => !p.live));
+}
 async function saveAll(prefix = '') {
   for (const t of tabs) if (t.dirty && t.path.startsWith(prefix)) if (!(await saveTab(t))) return false;
   return true;
@@ -946,6 +1024,10 @@ function showDiagnosticsFor(t) {
   const doc = view.state.doc;
   const ds = (t.diags || []).filter((d) => d.line > 0 && d.line <= doc.lines).map((d) => {
     const l = doc.line(d.line);
+    if (d.col >= 0 && d.col <= l.length) {         // the token the compiler pointed at
+      const from = l.from + d.col;
+      return { from, to: Math.min(l.to, from + Math.max(1, d.len || 1)), severity: d.severity, message: d.message };
+    }
     return { from: l.from, to: Math.max(l.from, l.to), severity: d.severity, message: d.message };
   });
   view.dispatch(setDiagnostics(view.state, ds));
@@ -1036,14 +1118,19 @@ async function build() {
     if (app.lang === 'py') {
       const py = Object.fromEntries(Object.entries(srcs).filter(([n]) => n.endsWith('.py')));
       const diags = [];
-      for (const [name, text] of Object.entries(py)) {          // syntax check in the browser (lezer)
-        let count = 0;
-        pythonLanguage.parser.parse(text).iterate({ enter(n) {
-          if (n.type.isError && count++ < 3) {
-            const ln = text.slice(0, n.from).split('\n').length;
-            diags.push({ path: `${dir}/${name}`, line: ln, severity: 'warning', message: 'syntax error? (checked in the browser)' });
-          }
-        } });
+      if (await compilerReady) {                                 // the device's compiler, in the browser
+        for (const [name, text] of Object.entries(py)) {
+          const r = await askWorker({ type: 'checkPy', name, text });
+          for (const d of r.diagnostics || []) diags.push({ ...d, path: `${dir}/${name}` });
+          diags.push(...importWarnings(`${dir}/${name}`, text).map((d) => ({ ...d, live: false })));
+        }
+      }
+      if (diags.some((d) => d.severity === 'error')) {
+        setProblems(diags);
+        for (const d of diags) line(`${baseName(d.path)}:${d.line}: ${d.severity}: ${d.message}`, d.severity === 'error' ? 'err' : 'warn');
+        setRun('build failed', 'err');
+        showPanel('problems');
+        return null;
       }
       let b;
       try { b = bundlePython(py); } catch (e) { setProblems([{ path: '', line: 0, severity: 'error', message: e.message }]); line(e.message, 'err'); setRun('build failed', 'err'); return null; }
@@ -1461,6 +1548,8 @@ function tabEditor(body) {
   body.append(
     field('Theme', 'Dark, light, or follow the computer. Also the button above the gear.',
       select([['dark', 'Dark'], ['light', 'Light'], ['system', 'System']], settings.theme || 'dark', (v) => setIde('theme', v))),
+    field('Live check', 'Mark C and Python errors while you type. Runs in the browser (Python with the Cardputer\'s own MicroPython compiler); the Cardputer does no work.',
+      check(settings.liveCheck !== false, (v) => setLiveCheck(v))),
     field('Auto save', 'Save a file 1 s after you stop typing, and when the IDE goes to the background. settings.json still saves by hand.',
       check(settings.autoSave, (v) => { setIde('autoSave', v); if (v) autoSaveAll(); })),
     field('Vim mode', 'Vim keys in the editor. Ctrl+h/j/k/l move between explorer, editor and panel; Shift+H/L switch tabs; Shift+T closes.',
