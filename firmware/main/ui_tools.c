@@ -862,8 +862,8 @@ static void tool_level(void)
         snprintf(l, sizeof(l), "Y %+6.1f", r);
         pf_ui_text_aa(10, 58, &pf_font_l, flat ? C_OK : PF_WHITE, C_BG, l);
         pf_ui_text_aa(10, 86, &pf_font_s, C_DIM, C_BG, flat ? "level          " : "degrees        ");
-        /* bubble moves to the high side (like a real one) */
-        int nx = cx + (int)(-p * R / 20), ny = cy + (int)(r * R / 20);
+        /* shown X grows -> bubble goes left; shown Y grows -> bubble goes down */
+        int nx = cx - (int)(-p * R / 20), ny = cy + (int)(r * R / 20);
         float dx = nx - cx, dy = ny - cy, dd = sqrtf(dx * dx + dy * dy);
         if (dd > R - 6) {
             nx = cx + (int)(dx * (R - 6) / dd);
