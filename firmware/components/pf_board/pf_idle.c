@@ -9,11 +9,6 @@
  * The same rules on battery and on USB (defaults: dim 1 min, screen off 10 min, sleep 1 h).
  * Deep sleep waits while WebIDE mode runs on the Cardputer (pf_power_hold); its timer
  * then starts from when that ended.
- *
- * Charge watch: deep sleep also wakes every CHARGE_POLL_S for a quick battery reading
- * (pf_power_charge_check, first thing in app_main) and goes straight back to sleep
- * unless the voltage jumped (a charger was plugged in). Then the firmware boots into
- * charge mode. Going to sleep with the charger already in starts charge mode too.
  */
 #include <string.h>
 #include "freertos/FreeRTOS.h"
@@ -24,7 +19,6 @@
 #include "esp_sleep.h"
 #include "esp_timer.h"
 #include "esp_log.h"
-#include "esp_attr.h"
 #include "nvs.h"
 #include "board_pins.h"
 #include "pf_board.h"
@@ -41,16 +35,6 @@ static volatile bool s_forced_off;         /* screen off by hand (G0 on home) un
 static int64_t s_hold_last;                /* last time something held sleep off */
 static void (*s_pre_sleep)(void);
 static bool s_ledc;
-
-/* charge watch: kept in RTC memory across deep sleep */
-#define CHARGE_POLL_S   120
-#define CW_MAGIC        0x43575431u    /* "CWT1" */
-#define CW_JUMP_MV      30             /* rise since the last reading: a charger went in */
-#define CW_RISE_MV      50             /* rise above the lowest reading of this sleep */
-static RTC_DATA_ATTR uint32_t s_cw_magic;
-static RTC_DATA_ATTR int16_t s_cw_prev;   /* last reading (0: none yet this sleep) */
-static RTC_DATA_ATTR int16_t s_cw_min;
-static RTC_DATA_ATTR uint8_t s_cw_now;    /* start charge mode on the next wake */
 
 static void ledc_attach(void)
 {
@@ -119,9 +103,15 @@ static void load(void)
     nvs_close(h);
 }
 
-/* the pins and wake sources for deep sleep, then sleep (does not return) */
-static void sleep_start(uint64_t timer_us)
+static void enter_sleep(void)
 {
+    ESP_LOGW(TAG, "deep sleep (G0 wakes)");
+    if (s_pre_sleep) {
+        s_pre_sleep();              /* keyboard FIFO cleared, Wi-Fi off, LCD off */
+    }
+    set_level(0, false);
+    ledc_stop(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, 0);
+    gpio_set_level(BOARD_LCD_BL, 0);
     gpio_hold_en(BOARD_LCD_BL);
     gpio_deep_sleep_hold_en();
     const uint64_t mask = 1ULL << BOARD_BTN_G0;   /* only G0: keys in a bag must not wake it */
@@ -131,66 +121,8 @@ static void sleep_start(uint64_t timer_us)
     rtc_gpio_pulldown_dis(BOARD_KBD_INT);
     esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);   /* keep the pull-ups */
     esp_sleep_enable_ext1_wakeup_io(mask, ESP_EXT1_WAKEUP_ANY_LOW);
-    esp_sleep_enable_timer_wakeup(timer_us);
-    esp_deep_sleep_start();
-}
-
-static void enter_sleep(void)
-{
-    pf_battery_t b;
-    pf_board_battery(&b);
-    bool chg = b.present && b.pct < 100 && pf_board_charger_in();
-    ESP_LOGW(TAG, "%s", chg ? "charger in: charge mode" : "deep sleep (G0 wakes)");
-    if (s_pre_sleep) {
-        s_pre_sleep();              /* keyboard FIFO cleared, Wi-Fi off, LCD off */
-    }
-    set_level(0, false);
-    ledc_stop(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, 0);
-    gpio_set_level(BOARD_LCD_BL, 0);
-    s_cw_magic = CW_MAGIC;
-    s_cw_prev = 0;
-    s_cw_min = 0;
-    s_cw_now = chg;
     vTaskDelay(pdMS_TO_TICKS(50));
-    sleep_start(chg ? 20000 : CHARGE_POLL_S * 1000000ULL);   /* charge mode: wake right away */
-}
-
-bool pf_power_charge_check(void)
-{
-    if (esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_TIMER || s_cw_magic != CW_MAGIC) {
-        s_cw_magic = 0;
-        return false;               /* power on, reset, or G0: a normal boot */
-    }
-    if (s_cw_now) {
-        s_cw_now = 0;
-        s_cw_magic = 0;
-        return true;
-    }
-    int mv = 0;
-    if (pf_board_adc_mv(BOARD_BAT_ADC, &mv) == ESP_OK) {
-        mv *= 2;                    /* 1:2 divider */
-        /* a charger lifts the cell at once (its current through the cell's resistance);
-         * the slow recovery after the load went away is a few mV per poll */
-        bool up = s_cw_prev > 0 && mv < 4150 &&
-                  (mv - s_cw_prev >= CW_JUMP_MV || mv - s_cw_min >= CW_RISE_MV);
-        if (s_cw_min == 0 || mv < s_cw_min) {
-            s_cw_min = (int16_t)mv;
-        }
-        s_cw_prev = (int16_t)mv;
-        if (up) {
-            s_cw_magic = 0;
-            return true;
-        }
-    }
-    sleep_start(CHARGE_POLL_S * 1000000ULL);
-    return false;
-}
-
-void pf_power_set_temp(const pf_power_cfg_t *c)
-{
-    s_cfg = *c;
-    s_last_us = esp_timer_get_time();
-    apply_state(0);
+    esp_deep_sleep_start();
 }
 
 static void idle_task(void *arg)

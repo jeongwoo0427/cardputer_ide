@@ -1656,7 +1656,6 @@ static void webide_run(int via)
             return;
         }
     }
-    ide_nvs_set("ide_last", via);
     pf_power_activity();                  /* the 30 min start now */
     pf_power_hold(true);
     pf_net_set_services(true);
@@ -1845,8 +1844,7 @@ static void webide_tile_status(int sel)
  */
 static void webui_screen(void)
 {
-    int last = ide_nvs_get("ide_last", VIA_WIFI);
-    int sel = last == VIA_HOTSPOT ? 0 : last == VIA_USB ? 2 : 1;
+    int sel = 1;                          /* Wi-Fi (the middle button) first */
     int tile = sel;
     while (1) {
         title("WebIDE");
@@ -2437,10 +2435,7 @@ static void home_g0(void)
         return;
     }
     pf_ui_fill(0, HINT_Y, PF_UI_W, PF_UI_H - HINT_Y, C_HOME_BG);
-    pf_battery_t b;
-    pf_board_battery(&b);
-    bool chg = b.present && b.pct < 100 && pf_board_charger_in();
-    pf_ui_text_center(HINT_Y, &pf_font_s, C_DIM, C_HOME_BG, chg ? "Charge mode. G0 wakes it up" : "Sleeping. G0 wakes it up");
+    pf_ui_text_center(HINT_Y, &pf_font_s, C_DIM, C_HOME_BG, "Sleeping. G0 wakes it up");
     pf_power_sleep_now();
     vTaskDelay(portMAX_DELAY);
 }

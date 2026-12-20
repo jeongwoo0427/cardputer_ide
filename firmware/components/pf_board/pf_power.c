@@ -189,24 +189,6 @@ void pf_board_battery(pf_battery_t *out)
     xSemaphoreGive(s_mu);
 }
 
-bool pf_board_charger_in(void)
-{
-    return s_rising || s_last.usb;
-}
-
-void pf_board_set_charger(bool on)
-{
-    if (s_mu) {
-        xSemaphoreTake(s_mu, portMAX_DELAY);
-    }
-    s_rising = on;
-    s_rtc_chg = on ? RTC_CHG_ON : 0;
-    s_trend_mv = -1;                /* a fresh trend window from here */
-    if (s_mu) {
-        xSemaphoreGive(s_mu);
-    }
-}
-
 /* ---- other ADC1 pins (Grove G1 = ADC1_CH0, G2 = ADC1_CH1) on the same unit ---- */
 
 esp_err_t pf_board_adc_mv(int gpio, int *mv)
