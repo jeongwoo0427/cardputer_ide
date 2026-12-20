@@ -8,9 +8,9 @@ One app = one file on the SD card: `CardputerIDE/apps/<name>.wasm` or `.elf`. If
 | App | What |
 |---|---|
 | `_template/` | the template that `cide new <name>` copies |
-| `selftest/` | P3 self-test (WebAssembly): GPIO, registers, timing, CRC checks |
-| `crash/` | P3: checks that writing registers through a pointer stops only the app (WebAssembly) |
-| `hello/` | P1 check (ELF). Prints its arguments, reads the heap, blinks the backlight (G38) 3 times, returns 42 from `main()` |
+| `selftest/` | runtime self-test (WebAssembly): GPIO, registers, timing, CRC checks |
+| `crash/` | checks that writing registers through a pointer stops only the app (WebAssembly) |
+| `hello/` | ELF example. Prints its arguments, reads the heap, blinks the backlight (G38) 3 times, returns 42 from `main()` |
 
 ## Rules
 

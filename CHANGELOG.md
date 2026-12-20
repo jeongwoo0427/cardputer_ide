@@ -1,0 +1,132 @@
+# Changelog
+
+## 0.12.3
+
+- WebIDE code navigation: hover info (declaration + description) for C and Python, go to definition into the SDK headers, Python module stubs or the app's own files (F12, Ctrl/Cmd+click, Vim gd; Alt+Left back), missing #include hints with a quick fix
+- Doc comments for the older SDK headers (gpio, FreeRTOS, esp_err, soc)
+
+## 0.12.2
+
+- Esc or G0 always stop a running app (from Apps or from Run), also one that reads the keyboard or the keyboard chip itself
+- G0 no longer has to be held
+- Tutorial 02 reads G4 on the top header instead of G0
+
+## 0.12.1
+
+- WebIDE no longer stops after 30 min unused: it runs until Esc on the Cardputer
+
+## 0.12.0
+
+- Device API for apps: C apps use real ESP-IDF drivers (LEDC, ADC oneshot + calibration, I2C master, esp_lcd panel, esp_codec_dev) and an esp-bsp style board header
+- Python apps get `machine` (Pin, PWM, ADC, I2C, I2S), `framebuf`, `random`, `lcd` and `cardputer`
+- Eleven tutorials, each in C and Python, created in src/tutorials when the IDE first opens (`Tutorials: Restore Originals` brings them back)
+- Run starts an app without installing it, Install puts it on the Apps screen
+- Hold G0 for 1 s to stop any app (0.12.2: Esc or a G0 press)
+
+## 0.11.11
+
+- WebIDE live check: C and Python errors marked while you type, all in the browser (C: the browser compiler, unsupported calls too; Python: the firmware's own MicroPython compiler as pycheck.wasm, plus warnings for modules the Cardputer lacks)
+- Python builds stop on syntax errors
+
+## 0.11.10
+
+- WebIDE: Auto save in Settings > Editor (off by default; writes a file 1 s after typing stops and when the IDE goes to the background; settings.json still saves by hand)
+- Typing during a save no longer marks the file as saved
+
+## 0.11.9
+
+- Tools > Ports > Voltmeter: six inputs (G1, G2, G3-G6) 10 times a second with min / max / average, a divider ratio per input for higher voltages (kept), a 24 s graph per input, CSV log to the SD card once a second (CardputerIDE/logs/volt_NNN.csv)
+- Every ADC1 pin gets its own calibration
+
+## 0.11.8
+
+- `< value >` rows step with the left / right arrows too (right = next, left = previous; Enter still goes to the next) on every screen: Display & power, GPIO tester, serial terminal, logic analyzer, USB port, Wi-Fi
+
+## 0.11.7
+
+- GPIO tester: the top 14-pin header too (G3, G4, G5, G6, G13, G15 next to Grove G1, G2), input changes counted by interrupt with 20 ms debounce, live value 10 times a second
+
+## 0.11.6
+
+- Charge mode (0.11.5) taken out again: deep sleep is always plain deep sleep (it charges faster than any awake mode), WebIDE opens on the Wi-Fi button
+
+## 0.11.4
+
+- Only G0 wakes deep sleep and a screen turned off with G0 (an idle screen-off still wakes on any key)
+
+## 0.11.3
+
+- Wi-Fi modem power save while the screen is off (not while WebIDE runs)
+
+## 0.11.2
+
+- G0 on the home screen: short press = screen off (any key back), hold 1 s = deep sleep
+
+## 0.11.1
+
+- Level: bubble moves left when X grows
+
+## 0.11.0
+
+- Tools in six categories (Wi-Fi: scanner, channels, signal meter, ping, speed test, LAN devices; BLE: scanner, keyboard, serial; Ports: serial terminal, I2C scan / registers, GPIO tester, logic analyzer; Audio: speaker, mic, spectrum, recorder; Sensors: motion, level; Device: keyboard, display, IR, SD speed), all of them only use memory while open
+
+## 0.10.1
+
+- Motion sensor ball follows the right axes
+
+## 0.10.0
+
+- Files: SD card browser with copy / move / rename / delete, and a vim-style text editor
+- USB drive mode: the SD card as a drive on the computer, next to the USB network
+- Tools: keyboard, display, speaker, microphone, motion sensor, IR, Grove I2C scan, SD speed
+- Settings: system monitor and auto start
+- WebIDE as three buttons; button rules on every screen (`>` opens, `< value >` steps with Enter or the arrows)
+- Home: Apps, WebIDE, Files, Network, Tools, Settings
+
+## 0.9.x and earlier
+
+- LCD column offset 40, as in M5GFX (39 left stray pixels along the right edge)
+- Whole LCD RAM blanked at boot
+- Status icons kept off the bezel
+- WebIDE mode: the web server runs only while WebIDE is open on the Cardputer and a way in (Wi-Fi / Hotspot / USB cable) was started; no deep sleep while it runs, it stops after 30 min unused (removed in 0.12.1), the hotspot goes off with it, the browser shows how to restart it
+- WebIDE screen: Connection (Wi-Fi / Hotspot / USB, switches at once) + Settings (address, password)
+- Address on the bottom line
+- QR codes removed
+- Brightness scale starts where the panel is still lit (defaults 70 % / dimmed 25 %)
+- Charging bolt from a sustained plug-in voltage step or a slow rise (5-minute window) and kept across soft reboots
+- Charging bolt within seconds of plugging in (voltage jump)
+- Battery level follows a charger too (3-point hysteresis instead of down-only)
+- Charging guessed from a rising voltage
+- FAT buffers sized to the SD card (512 B, not 4 KB)
+- No TLS update check at boot unless the IDE is missing (kept the heap from splitting)
+- Idle: dim after 1 min, screen off after 10 min, sleep after 1 h, the same on USB
+- Boot logs free RAM per step
+- 8 KB more free while a C app runs (one wasm exec env, not two)
+- Steadier battery level (slow average; on battery it only goes down, on USB only up)
+- WebAssembly linear memory really comes from the reserved app block (os_mmap wrapped)
+- IDE sign-in survives reboots and updates
+- A 72 KB block for the running app is reserved at boot (the heap was getting split into pieces)
+- Wi-Fi code in flash and fewer Wi-Fi buffers
+- No Wi-Fi scans while an app runs
+- Every screen in the home screen's colours
+- Wi-Fi icon for connected / connecting / not connected
+- 2 s boot logo
+- WebIDE address editable on the Cardputer
+- IDE status popover (battery, memory, SD, Wi-Fi)
+- Fixed the crash after joining Wi-Fi (update check read the SD card with interrupts off)
+- No Wi-Fi modem power save (crashed right after joining)
+- Crash dumps saved to flash (GET /coredump)
+- Network mode (Wi-Fi / Hotspot / Off, hotspot off by default and off after 10 min unused, Wi-Fi radio sleeps when there is nothing to join)
+- WebIDE shows every way in (USB, Wi-Fi, hotspot) and walks through setting one up
+- Screen stays on while a computer is connected over USB
+- IPv6 link-local so mDNS answers AAAA (name lookups took 5 s)
+- USB network sends queued frames back to back (was dropping them: pages took 10+ s)
+- mDNS name `cardputer-ide.local` (also over the USB cable)
+- Backlight PWM at 256 Hz (at 5 kHz the screen stayed dark)
+- Screen brightness and automatic dim / off / sleep
+- IDE settings dialog (all settings and device control)
+- Dark / light theme
+- Internet updates
+- App icon grid
+- USB network
+- OTA

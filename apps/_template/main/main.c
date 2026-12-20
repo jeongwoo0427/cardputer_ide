@@ -2,7 +2,7 @@
  * New cide app.
  *
  * Runs inside the platform's app runner task. printf output streams to your
- * Mac (`cide run`). Return from main() to finish; the return value is shown
+ * computer (`cide run`). Return from main() to finish; the return value is shown
  * as the exit code.
  */
 #include <stdio.h>

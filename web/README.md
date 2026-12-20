@@ -1,17 +1,18 @@
-# Web IDE (P6)
+# Web IDE
 
-A C app development environment that the Cardputer serves straight from `CardputerIDE/www` on its SD card. One browser does it all: edit → compile → upload → run → read the output.
+The development environment that the Cardputer serves from `CardputerIDE/www` on its SD card, for C and Python apps. One browser does it all: edit → compile → upload → run → read the output.
 
-- Editor: CodeMirror 6, C highlighting, Vim keys (checkbox, `:w` saves)
-- Compiler: xcc (`cc.wasm`) runs in a browser Web Worker. The file system lives in memory (`src/wasi.js`, which implements only 14 WASI functions)
-- Calling a function the device doesn't have is reported as an error before upload (`DEVICE_IMPORTS` in `src/compiler.js` — keep it in sync with `pf_wasm.c`)
-- Sources: `CardputerIDE/src/<app>/main.c`, executables: `CardputerIDE/apps/<app>.wasm`
+- Editor: CodeMirror 6, C and Python highlighting, optional Vim keys
+- Compiler: xcc (`cc.wasm`) runs in a browser Web Worker. The file system lives in memory (`src/wasi.js`, a minimal WASI)
+- Calling a function the device doesn't have is reported as an error before upload (`DEVICE_IMPORTS` in `src/compiler.js`, kept in sync with `pf_wasm.c` / `pf_wasm_dev.c`)
+- Sources: `CardputerIDE/src/<app>/` (`main.c` or `main.py`); installed apps: `CardputerIDE/apps/`
 
 | Keys | Action |
 |---|---|
 | Ctrl/⌘+S, Vim `:w` | save |
-| Ctrl/⌘+B, Vim `:make` | build (errors are shown on their lines) |
-| Ctrl/⌘+Enter | save → build → upload → run |
+| Ctrl/⌘+B, Vim `:make` | build: compile and check (errors are shown on their lines) |
+| Ctrl/⌘+Enter, F5 | build and run on the Cardputer (not installed) |
+| toolbar ⤓, Vim `:install` | install on the Cardputer's Apps screen |
 
 ## Build and install
 
@@ -25,7 +26,7 @@ node deploy.mjs           # copies to CardputerIDE/www on the device's SD card (
 
 `http://cardputer-ide.local/` opens the IDE, `/wifi` the Wi-Fi setup. Without the IDE files, `/` shows the Wi-Fi setup too.
 
-## Settings and keys (0.9)
+## Settings and keys
 
 Settings live on the SD card in `CardputerIDE/ide/settings.json` (Settings page: ⌘, ; JSON: "Preferences: Open settings.json").
 
@@ -46,22 +47,23 @@ Defaults (⌘ = mod):
 | Keys | Action |
 |---|---|
 | ⌘↵ / F5 | build & run · ⌘⇧↵ run without building · ⇧F5 / ⌘. stop · ⌘⇧F5 restart |
-| ⌘B | build to `CardputerIDE/apps` (also converts `src/<app>/icon.png` → `CardputerIDE/apps/<app>.icon`) |
+| ⌘B | build: compile and check, nothing is uploaded (Install also converts `src/<app>/icon.png` → `CardputerIDE/apps/<app>.icon`) |
 | ⇧⌥F | format document (C: re-indent; all: tabs→spaces, trailing spaces) · ⌘/ comment · ⌃G go to line |
 | ⌘P / ⌘⇧P / F1 | quick open / commands · ⌘, settings · ⌘K ⌘S shortcuts |
+| F12 / ⌘-click | go to definition · ⌥← back · ⌘⌥I add missing #includes |
 | ⌘J panel · ⌘⇧E explorer · ⌘⌥B side bar · ⌘= / ⌘- font size · ⌥Z word wrap |
-| vim mode | ⌃h explorer · ⌃l editor · ⌃j panel · ⌃k back up (also ⌃w h/j/k/l) · ⇧H / ⇧L previous / next tab · ⇧T close tab · `gt` `gT` · `:w :wa :make :run :stop :format :q` |
+| vim mode | ⌃h explorer · ⌃l editor · ⌃j panel · ⌃k back up (also ⌃w h/j/k/l) · ⇧H / ⇧L previous / next tab · ⇧T close tab · `gt` `gT` · `gd` go to definition, ⌃T back · `:w :wa :make :run :install :stop :format :q` |
 | explorer focused | j/k move · l/Enter/o open · h close · Tab open keep focus · a new (end with `/` = folder) · r rename · d delete · y / ⇧Y copy name / path · ⇧R refresh · ⇧W collapse · gg / ⇧G · ⇧Enter run app · q back to editor |
 | panel focused | j/k · Enter open problem · ] / [ next / previous tab · c clear · q close |
 
-## Run and Install (0.12.0)
+## Run and Install
 
 - **Build** (Ctrl/⌘+B) compiles and checks; nothing goes to the Cardputer.
 - **Run** (Ctrl/⌘+Enter) builds, uploads to a hidden slot (`CardputerIDE/.run`, one app at a time) and runs it there. The app does not show up on the Cardputer's Apps screen.
 - **Install** (toolbar ⤓, `App: Install on Cardputer`, Vim `:install`) puts the build in `CardputerIDE/apps`, the Apps screen. The apps list marks installed apps (✓) and ones changed since they were installed (↻); `App: Remove from Cardputer` takes one off again.
 - Apps live in `CardputerIDE/src/<app>/` and `CardputerIDE/src/tutorials/<app>/`.
 
-## Device API (0.12.0)
+## Device API
 
 Apps talk to the hardware through real ESP-IDF APIs (C, compiled to WebAssembly in the browser, run by WAMR on the device) or MicroPython (run by the firmware's MicroPython). The calls go to the real drivers on the Cardputer.
 
@@ -79,11 +81,11 @@ Apps talk to the hardware through real ESP-IDF APIs (C, compiled to WebAssembly 
 
 Anything an app takes (display, backlight, PWM, I2C, keyboard, audio) is given back when it ends. Stopping: Esc or G0 on the Cardputer always stop an app (also one that reads the keyboard or the keyboard chip itself), or Stop in the IDE.
 
-## Tutorials (0.12.0)
+## Tutorials
 
 `web/tutorials/` holds eleven lessons, each in C and in Python with the same topic: hello, button, backlight, display, text, keys, keyboard chip, sound, battery, motion, game. `build.mjs` bundles them (`src/tutorials.gen.js`); the IDE writes them to `CardputerIDE/src/tutorials/` the first time it opens. `Tutorials: Restore Originals` writes them again (and tells you on start when the bundled set is newer). Deleting the folder turns them off until the next Restore (`CardputerIDE/.tutorials` keeps the version and the off flag).
 
-## Code navigation (0.12.3)
+## Code navigation
 
 - **Hover info**: rest the mouse on a function, macro, type, enum value, struct field or Python module member to see its declaration and its description (Settings > Editor > Hover info).
 - **Go to definition**: F12, Ctrl/Cmd+click, or Vim `gd`. SDK headers and the Python module stubs open as read-only `sdk:` tabs; the app's own files open normally. **Alt+Left** (Vim `Ctrl+T`) goes back. On an `#include` line it opens that header; on an `import` line, that module.
@@ -91,7 +93,7 @@ Anything an app takes (display, backlight, PWM, I2C, keyboard, audio) is given b
 - Python: `import x as y`, `from x import a`, and variables made by a class (`button = Pin(...)`, then `button.value()`) are followed.
 - The index is built in the browser from the files in `toolchain.bin` (`sdk/c/include`, the C library headers, and `sdk/python/*.pyi`, stubs that describe the device's Python modules) plus the app's own files. Keep the stubs in sync with `moddev.c` / `modcide.c`.
 
-## Live check (0.11.11)
+## Live check
 
 Errors are marked while you type (0.7 s after typing stops), all in the browser's compiler worker; the Cardputer does no work (a header a C file includes is read from it once).
 
@@ -100,13 +102,13 @@ Errors are marked while you type (0.7 s after typing stops), all in the browser'
 - Builds of Python apps use the same check and stop on a syntax error.
 - Settings > Editor > Live check turns it off.
 
-## Settings dialog (0.9.3)
+## Settings dialog
 
 The gear at the bottom left opens one dialog for everything (⌘, ; the moon/sun button above it switches dark / light / system):
 
 | Tab | What |
 |---|---|
-| Editor | theme, live check, auto save, vim, font size, tab size, word wrap |
+| Editor | theme, live check, hover info, auto save, vim, font size, tab size, word wrap |
 | Keyboard Shortcuts | every command; record keys, reset |
 | Files | read-only list (`readOnly` in settings.json) |
 | Display & Power | Cardputer brightness (live preview), dimmed brightness, dim / screen off / deep sleep after (default 1 min / 10 min / 1 h, the same on battery and USB). Activity = keys or IDE actions (save, build, run, upload, settings); no deep sleep while WebIDE runs on the Cardputer (it runs until Esc) |

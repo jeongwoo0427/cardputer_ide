@@ -1,0 +1,127 @@
+# Architecture
+
+CardputerIDE is firmware for the M5Stack **Cardputer ADV** (ESP32-S3FN8, 8 MB flash, no PSRAM) together with a web IDE that the Cardputer serves itself. Apps are written in C or Python in a browser and run on the device.
+
+## Overview
+
+```
+Browser (computer or tablet)                     Cardputer ADV
+┌──────────────────────────────┐   HTTP     ┌──────────────────────────────────┐
+│ Web IDE (from SD card)       │ ─────────▶ │ pf_net: HTTP server, files, OTA  │
+│  editor, file explorer       │  Wi-Fi /   │ pf_runner: one app at a time     │
+│  C → WebAssembly (xcc)       │  hotspot / │   ├─ pf_wasm   (WAMR)   .wasm    │
+│  live check (xcc, MicroPython│  USB cable │   ├─ pf_python (MicroPython) .py │
+│  compiled to WASI)           │            │   └─ pf_loader (ELF)    .elf     │
+└──────────────────────────────┘            │ pf_appapi: hardware for apps     │
+                                            │ device UI: Apps, WebIDE, Files … │
+                                            └──────────────────────────────────┘
+```
+
+- **C** is compiled to WebAssembly in the browser by [xcc](https://github.com/tyfkda/xcc) (a small C compiler that itself runs as WebAssembly). The device runs it with [WAMR](https://github.com/bytecodealliance/wasm-micro-runtime) in interpreter mode. A faulty app cannot crash the firmware: memory accesses are bounds-checked.
+- **Python** runs on the device with MicroPython (embed port, compiled into the firmware). No build step on the device side; the IDE checks syntax with the same MicroPython compiled to WASI.
+- **Native ELF** apps (ESP-IDF projects built with `tools/cide`) are supported for code that needs full speed or direct register pointers.
+
+## App runtimes
+
+| Runtime | File on the SD card | Built by | Hardware access |
+|---|---|---|---|
+| C (WebAssembly) | `apps/<app>.wasm` | web IDE (any browser), `tools/wasmcc` | ESP-IDF-named functions implemented by the firmware (`sdk/c/include`) |
+| Python | `apps/<app>.py` (bundled) | web IDE | `machine`, `framebuf`, `lcd`, `cardputer`, `time`, `random` … (`sdk/python/*.pyi`) |
+| C (native ELF) | `apps/<app>.elf` | ESP-IDF + `tools/cide` | symbols exported by `pf_loader` |
+
+App API (C and Python share `components/pf_appapi`):
+
+| Area | C | Python |
+|---|---|---|
+| GPIO | `driver/gpio.h` | `machine.Pin` |
+| PWM | `driver/ledc.h` | `machine.PWM` |
+| ADC | `esp_adc/adc_oneshot.h`, `adc_cali_scheme.h` | `machine.ADC` |
+| I2C | `driver/i2c_master.h` | `machine.I2C` |
+| Display | `esp_lcd_panel_ops.h`, `bsp/esp-bsp.h` | `lcd`, `framebuf` |
+| Keyboard | `bsp_keyboard_read()`, or the TCA8418 over I2C | `cardputer.read_key()`, or `machine.I2C` |
+| Audio | `esp_codec_dev.h` | `machine.I2S` |
+| Motion sensor | BMI270 over I2C after `bsp_imu_init()` | `machine.I2C` after `cardputer.imu_init()` |
+| Time | `vTaskDelay`, `esp_timer_get_time` | `time` |
+| Registers | `REG_READ` / `REG_WRITE` (peripheral window only) | `reg` |
+
+Rules the firmware enforces:
+
+- One app runs at a time. Everything an app takes (display, backlight, PWM channels, I2C devices, keyboard, audio) is released when it ends.
+- **Esc** or **G0** on the Cardputer always stops the running app, also one that reads the keyboard or the keyboard chip itself. The IDE's Stop button does the same.
+- GPIO 19, 20 and 26-32 (USB, flash) are refused.
+
+## Hardware map (Cardputer ADV)
+
+| Function | Part | Connection |
+|---|---|---|
+| LCD 240×135 | ST7789V2 | SPI: MOSI G35, SCK G36, CS G37, DC G34, RST G33, backlight G38 |
+| Internal I2C | — | SDA G8, SCL G9 |
+| Keyboard | TCA8418 | I2C 0x34, INT G11 |
+| Audio codec | ES8311 | I2C 0x18, I2S SCLK G41, LRCK G43, DSDIN G42, ASDOUT G46 |
+| Motion sensor | BMI270 | I2C 0x69 |
+| IR transmitter | IR LED | G44 |
+| microSD | — | SPI: CLK G40, MOSI G14, MISO G39, CS G12 |
+| Battery voltage | 1:2 divider | G10 (ADC1) |
+| G0 button | — | GPIO0 |
+| Grove | — | G1, G2, 5 V, GND |
+| 14-pin header | — | G3, G4, G5, G6, G8, G9, G13, G14, G15, G39, G40, 5VIN, 5VOUT, GND (no 3.3 V) |
+
+Signals are 3.3 V. The header's SPI pins are shared with the SD card and its I2C pins with the internal bus.
+
+## Flash and SD card
+
+Flash (`firmware/partitions.csv`): NVS, two 3.5 MB app slots for over-the-air updates (a new image that fails within 20 seconds rolls back), and a core dump partition.
+
+SD card, `CardputerIDE/`:
+
+| Path | Contents |
+|---|---|
+| `www/` | the web IDE (gzipped files) |
+| `src/<app>/`, `src/tutorials/<app>/` | app sources |
+| `apps/` | installed apps (`.wasm`, `.py`, `.elf`, `.icon`): the Apps screen |
+| `.run/` | the app started with Run (not installed) |
+| `ide/settings.json` | IDE settings and key bindings |
+| `logs/`, `recordings/` | files written by the Tools |
+
+## Network
+
+- **Wi-Fi**: joins a saved network (credentials in NVS, namespace `cide`).
+- **Hotspot**: `CardputerIDE-xxxx` with a per-device password, captive portal at `192.168.4.1`. Turns itself off after 10 minutes with nobody connected.
+- **USB cable**: USB network (NCM), the Cardputer is `192.168.7.1`. The USB port can be switched to serial for flashing and logs.
+- The web server runs only while the WebIDE screen is open on the Cardputer. Address: `http://cardputer-ide.local/` (mDNS) or the IP. An optional web password protects it.
+- Updates: the device checks `https://jeongwoo0427.github.io/cardputer_ide/latest/manifest.json`.
+
+## Source layout
+
+```
+firmware/                 ESP-IDF project (v5.5)
+  main/                   device UI: home, Apps, WebIDE, Files, Network, Tools, Settings
+  components/
+    pf_board/             pins, buses, power and idle handling, battery
+    pf_ui/                LCD drawing, fonts
+    pf_kbd/               keyboard (TCA8418), G0 button
+    pf_log/               log ring buffer (shown in the IDE)
+    pf_net/               Wi-Fi, hotspot, mDNS, HTTP API, file API, sign-in
+    pf_usb/               USB network (NCM), USB drive (MSC)
+    pf_update/            over-the-air updates
+    pf_runner/            app task, stop, cleanup
+    pf_appapi/            hardware layer shared by the C and Python runtimes
+    pf_wasm/              WAMR and the ESP-IDF-named natives
+    pf_python/            MicroPython (embed port) and its device modules
+    pf_loader/            native ELF apps
+web/                      web IDE (CodeMirror 6, esbuild), tutorials
+sdk/c/include/            headers for C apps (ESP-IDF shape)
+sdk/python/               stubs that describe the device's Python modules
+tools/                    release, install, flashing and build helpers
+apps/                     example apps and the ELF app template
+tests/wasm-host/          host tests of the WebAssembly runtime
+```
+
+## References
+
+- Cardputer-Adv: https://docs.m5stack.com/en/core/Cardputer-Adv
+- ESP-IDF Programming Guide, ESP32-S3 Technical Reference Manual
+- xcc: https://github.com/tyfkda/xcc
+- WAMR: https://components.espressif.com/components/espressif/wasm-micro-runtime
+- MicroPython embed port: https://github.com/micropython/micropython/tree/master/ports/embed
+- elf_loader: https://components.espressif.com/components/espressif/elf_loader
