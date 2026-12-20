@@ -837,6 +837,36 @@ int pf_net_scan(pf_net_ap_t *out, int max)
     return n;
 }
 
+/* Every access point the radio hears (hidden ones too, one entry per BSSID). */
+int pf_net_scan_raw(wifi_ap_record_t *out, int max)
+{
+    if (!s_started) {
+        return -1;
+    }
+    if (xSemaphoreTake(s_radio, pdMS_TO_TICKS(40000)) != pdTRUE) {
+        return -1;
+    }
+    bool woke = s_radio_mode == WIFI_MODE_NULL;
+    if (woke && radio_locked(WIFI_MODE_STA) != ESP_OK) {
+        xSemaphoreGive(s_radio);
+        return -1;
+    }
+    wifi_scan_config_t sc = {.show_hidden = true};
+    int n = -1;
+    if (esp_wifi_scan_start(&sc, true) == ESP_OK) {
+        uint16_t num = (uint16_t)max;
+        if (esp_wifi_scan_get_ap_records(&num, out) == ESP_OK) {
+            n = num;
+        }
+        esp_wifi_clear_ap_list();
+    }
+    xSemaphoreGive(s_radio);
+    if (woke) {
+        xEventGroupSetBits(s_ev, BIT_CMD);
+    }
+    return n;
+}
+
 /* ---------- connect ---------- */
 
 /* caller holds s_radio. Returns true once an IP is assigned. */

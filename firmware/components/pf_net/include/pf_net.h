@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include "esp_wifi_types.h"
 #include <stdint.h>
 #include "esp_err.h"
 #include "esp_netif.h"
@@ -75,6 +76,8 @@ void pf_net_get_status(pf_net_status_t *out);
 /** Scan for networks (blocking, ~2-4 s; wakes the radio in any mode). Sorted by signal,
  *  de-duplicated. Returns count, -1 on error. */
 int pf_net_scan(pf_net_ap_t *out, int max);
+/** Raw scan: every BSSID (hidden ones too), as the driver reports them. -1 on error. */
+int pf_net_scan_raw(wifi_ap_record_t *out, int max);
 
 /**
  * Join @p ssid now (saved to NVS when it works, and the mode becomes Wi-Fi; from

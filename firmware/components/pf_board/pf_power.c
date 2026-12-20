@@ -184,3 +184,61 @@ void pf_board_battery(pf_battery_t *out)
     *out = b;
     xSemaphoreGive(s_mu);
 }
+
+/* ---- other ADC1 pins (Grove G1 = ADC1_CH0, G2 = ADC1_CH1) on the same unit ---- */
+
+esp_err_t pf_board_adc_mv(int gpio, int *mv)
+{
+    if (!s_mu) {
+        s_mu = xSemaphoreCreateMutex();
+    }
+    adc_unit_t unit;
+    adc_channel_t ch;
+    if (adc_oneshot_io_to_channel(gpio, &unit, &ch) != ESP_OK || unit != ADC_UNIT_1) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    xSemaphoreTake(s_mu, portMAX_DELAY);
+    if (!init_adc()) {
+        xSemaphoreGive(s_mu);
+        return ESP_FAIL;
+    }
+    adc_oneshot_chan_cfg_t cc = {.atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT};
+    adc_oneshot_config_channel(s_adc, ch, &cc);
+    static adc_cali_handle_t cal[2];
+    static adc_channel_t cal_ch[2] = {-1, -1};
+    adc_cali_handle_t c = NULL;
+    for (int i = 0; i < 2 && !c; i++) {
+        if (cal_ch[i] == ch) {
+            c = cal[i];
+        }
+    }
+    for (int i = 0; i < 2 && !c; i++) {
+        if (cal_ch[i] == (adc_channel_t)-1) {
+            adc_cali_curve_fitting_config_t cf = {.unit_id = ADC_UNIT_1, .chan = ch, .atten = ADC_ATTEN_DB_12,
+                                                  .bitwidth = ADC_BITWIDTH_DEFAULT};
+            if (adc_cali_create_scheme_curve_fitting(&cf, &cal[i]) == ESP_OK) {
+                cal_ch[i] = ch;
+                c = cal[i];
+            }
+            break;
+        }
+    }
+    int sum = 0, n = 0;
+    for (int i = 0; i < 16; i++) {
+        int raw, v;
+        if (adc_oneshot_read(s_adc, ch, &raw) != ESP_OK) {
+            continue;
+        }
+        if (!c || adc_cali_raw_to_voltage(c, raw, &v) != ESP_OK) {
+            v = raw * 3100 / 4095;
+        }
+        sum += v;
+        n++;
+    }
+    xSemaphoreGive(s_mu);
+    if (!n) {
+        return ESP_FAIL;
+    }
+    *mv = sum / n;
+    return ESP_OK;
+}

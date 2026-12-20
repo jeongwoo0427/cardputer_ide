@@ -1,0 +1,59 @@
+/*
+ * Tools: shared pieces of the tool screens (ui_tools*.c).
+ * Every tool allocates what it needs when it opens and frees it when it closes:
+ * nothing stays in memory between uses (Bluetooth included).
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+#include "driver/i2c_master.h"
+#include "driver/i2s_std.h"
+
+/* ---- audio: ES8311 codec + I2S (speaker out on G42, mic in on G46) ---- */
+typedef struct {
+    i2c_master_dev_handle_t codec;
+    i2s_chan_handle_t ch;
+    bool tx;
+    uint32_t rate;
+} tools_audio_t;
+
+/* tx = speaker, else microphone; false with a message already shown */
+bool tools_audio_open(tools_audio_t *a, bool tx, uint32_t rate, const char *ttl);
+void tools_audio_close(tools_audio_t *a);
+/* speaker volume 0..100 */
+void tools_audio_volume(tools_audio_t *a, int pct);
+/* blocking tone (speaker open at a->rate) */
+void tools_audio_tone(tools_audio_t *a, int hz, int ms, int amp);
+
+/* ---- small I2C helpers on the internal bus ---- */
+i2c_master_dev_handle_t tools_dev_open(uint8_t addr);
+bool tools_wr8(i2c_master_dev_handle_t d, uint8_t reg, uint8_t v);
+bool tools_rd(i2c_master_dev_handle_t d, uint8_t reg, uint8_t *out, size_t n);
+
+/* ---- tile grid (category screens): items with an icon and a name ---- */
+typedef struct {
+    const uint16_t *icon;
+    const char *name;
+    const char *about;      /* one line in the hint row */
+} tools_tile_t;
+/* returns the chosen index or -1; *sel keeps the cursor */
+int tools_tiles(const char *ttl, const tools_tile_t *t, int n, int *sel);
+
+/* ---- the tools themselves ---- */
+void tool_wifi_scan(void);
+void tool_wifi_channels(void);
+void tool_wifi_signal(void);
+void tool_wifi_ping(void);
+void tool_wifi_speed(void);
+void tool_wifi_lan(void);
+
+void tool_ble_scan(void);
+void tool_ble_keyboard(void);
+void tool_ble_serial(void);
+
+void tool_serial(void);
+void tool_i2c_scan(void);
+void tool_i2c_explorer(void);
+void tool_gpio(void);
+void tool_logic(void);

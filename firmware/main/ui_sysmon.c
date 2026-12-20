@@ -281,7 +281,13 @@ static uint8_t nvs_u8(const char *key)
 #define AS_MAX 24
 void autostart_screen(void)
 {
-    static char names[AS_MAX][32];
+    char (*names)[32] = calloc(AS_MAX, 32);
+    char (*rows)[PF_UI_COLS + 1] = calloc(AS_MAX + 1, PF_UI_COLS + 1);
+    if (!names || !rows) {
+        free(names);
+        free(rows);
+        return;
+    }
     int n = 0;
     DIR *d = opendir(APPS_DIR);
     if (d) {
@@ -302,21 +308,20 @@ void autostart_screen(void)
                 dup |= strcmp(names[i], nm) == 0;
             }
             if (!dup) {
-                strlcpy(names[n++], nm, sizeof(names[0]));
+                strlcpy(names[n++], nm, 32);
             }
         }
         closedir(d);
     }
     char cur[32];
     ui_autostart_name(cur, sizeof(cur));
-    static char rows[AS_MAX + 1][PF_UI_COLS + 1];
     const char *items[AS_MAX + 3];
     int sel = 0;
-    snprintf(rows[0], sizeof(rows[0]), "(%c) Off", cur[0] ? ' ' : '*');
+    snprintf(rows[0], PF_UI_COLS + 1, "(%c) Off", cur[0] ? ' ' : '*');
     items[0] = rows[0];
     for (int i = 0; i < n; i++) {
         bool on = strcmp(cur, names[i]) == 0;
-        snprintf(rows[i + 1], sizeof(rows[i + 1]), "(%c) %.24s", on ? '*' : ' ', names[i]);
+        snprintf(rows[i + 1], PF_UI_COLS + 1, "(%c) %.24s", on ? '*' : ' ', names[i]);
         items[i + 1] = rows[i + 1];
         if (on) {
             sel = i + 1;
@@ -326,11 +331,12 @@ void autostart_screen(void)
     items[cnt++] = "\x02";
     items[cnt++] = "\x02" "Esc at boot skips it";
     int pick = list_menu("Auto start", items, cnt, &sel, " Enter: choose  Esc: back", NULL);
-    if (pick < 0 || pick > n) {
-        return;
+    if (pick >= 0 && pick <= n) {
+        nvs_set("autostart", pick == 0 ? "" : names[pick - 1], 0);
+        nvs_set("as_fail", NULL, 0);
     }
-    nvs_set("autostart", pick == 0 ? "" : names[pick - 1], 0);
-    nvs_set("as_fail", NULL, 0);
+    free(names);
+    free(rows);
 }
 
 void ui_autostart_boot(void)

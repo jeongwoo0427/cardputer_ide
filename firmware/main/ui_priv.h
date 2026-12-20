@@ -43,9 +43,9 @@ static inline bool k_back(const pf_key_t *k)
     return k->key == PF_KEY_ESC || k->key == '`' || k->key == PF_KEY_BACKSPACE || k->key == PF_KEY_G0;
 }
 
-/* list items: LIST_HEAD = section heading (dim, never selected),
+/* list items: LIST_SEC = section heading (dim, never selected),
  * LIST_INFO = information line (dim, never selected) */
-#define LIST_HEAD '\x01'
+#define LIST_SEC '\x01'
 #define LIST_INFO '\x02'
 #define LIST_DIM  '\x03'    /* selectable, drawn dim (system files) */
 
@@ -54,6 +54,8 @@ typedef void (*status_fn)(void);
  * may move *sel. Set right before one list_menu call. */
 typedef bool (*list_key_fn)(const pf_key_t *k, int *sel, int *ret);
 void ui_list_key_hook(list_key_fn fn);
+/* the next list_menu reads its item count from *n on every redraw (a list that grows) */
+void ui_list_count_ptr(int *n);
 
 #define title       ui_title
 #define hint        ui_hint

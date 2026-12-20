@@ -123,8 +123,58 @@ def tools():
     d.rectangle((1, 12, 5, 15), fill=r); d.point((2, 13), fill=(255, 170, 150))  # handle grip
     return img
 
+def bt():
+    img, d = new()
+    rr(d, (3, 0, 12, 15), (40, 110, 230))
+    w = (255, 255, 255)
+    d.line((7, 2, 7, 13), fill=w)                     # spine
+    d.line((7, 2, 10, 5), fill=w); d.line((10, 5, 5, 10), fill=w)
+    d.line((7, 13, 10, 10), fill=w); d.line((10, 10, 5, 5), fill=w)
+    return img
+
+def ports():
+    img, d = new()
+    body = (60, 170, 110); pin = (235, 200, 90)
+    rr(d, (1, 4, 14, 12), body)                       # header block
+    for x in (3, 7, 11):
+        d.rectangle((x, 0, x + 1, 4), fill=pin)       # pins up
+        d.rectangle((x, 12, x + 1, 15), fill=pin)     # pins down
+        d.rectangle((x, 7, x + 1, 9), fill=(20, 60, 40))
+    return img
+
+def audio():
+    img, d = new()
+    c = (230, 120, 220); w = (255, 210, 250)
+    d.rectangle((1, 5, 4, 10), fill=c)                # box
+    d.polygon([(4, 5), (9, 1), (9, 14), (4, 10)], fill=c)   # cone
+    for r, col in ((3.5, w), (6.0, c)):
+        for a in range(-45, 46, 6):
+            x = 9 + r * math.cos(math.radians(a)); y = 7.5 + r * math.sin(math.radians(a))
+            d.point((round(x), round(y)), fill=col)
+    return img
+
+def sensors():
+    img, d = new()
+    ring = (90, 200, 220); dot = (255, 140, 60)
+    d.ellipse((1, 1, 14, 14), outline=ring)
+    d.ellipse((4, 4, 11, 11), outline=(60, 140, 160))
+    d.line((7, 0, 8, 15), fill=(60, 140, 160)); d.line((0, 7, 15, 8), fill=(60, 140, 160))
+    d.rectangle((9, 4, 11, 6), fill=dot)              # the "ball"
+    return img
+
+def device():
+    img, d = new()
+    body = (150, 160, 180); key = (230, 234, 242)
+    rr(d, (0, 3, 15, 13), body)
+    for y in (5, 8):
+        for x in range(2, 14, 3):
+            d.rectangle((x, y, x + 1, y + 1), fill=key)
+    d.rectangle((4, 11, 11, 11), fill=key)            # space bar
+    return img
+
 ICONS = [("apps", apps), ("webui", webui), ("wifi", wifi), ("settings", settings), ("about", about),
-         ("hotspot", hotspot), ("usb", usb), ("files", files), ("tools", tools)]
+         ("hotspot", hotspot), ("usb", usb), ("files", files), ("tools", tools),
+         ("bt", bt), ("ports", ports), ("audio", audio), ("sensors", sensors), ("device", device)]
 
 def rgb565(c):
     r, g, b = c

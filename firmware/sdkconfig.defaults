@@ -76,3 +76,11 @@ CONFIG_FATFS_USE_DYN_BUFFERS=y
 
 # LCD column offset as M5GFX (39 left garbage on the right edge)
 CONFIG_PF_LCD_GAP_X=40
+
+# Bluetooth LE (NimBLE) for the Tools > BLE screens: started only inside them.
+# Controller code in flash keeps ~20 KB of internal RAM free the rest of the time.
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_CTRL_RUN_IN_FLASH_ONLY=y
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
+CONFIG_BT_NIMBLE_NVS_PERSIST=y

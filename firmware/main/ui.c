@@ -245,9 +245,11 @@ void ui_list_dirty(void) { s_list_dirty = true; }
 
 static list_key_fn s_list_key;     /* one call of list_menu: keys it does not use */
 void ui_list_key_hook(list_key_fn fn) { s_list_key = fn; }
+static int *s_list_np;             /* one call of list_menu: the item count may grow */
+void ui_list_count_ptr(int *n) { s_list_np = n; }
 
 /* Section headings and information lines are drawn dim and never selected. */
-static bool is_head(const char *const items[], int i) { return items[i][0] == LIST_HEAD || items[i][0] == LIST_INFO; }
+static bool is_head(const char *const items[], int i) { return items[i][0] == LIST_SEC || items[i][0] == LIST_INFO; }
 
 /* Returns the chosen index, or -1 for back. *sel keeps the cursor. */
 int list_menu(const char *ttl, const char *const items[], int n, int *sel,
@@ -256,6 +258,8 @@ int list_menu(const char *ttl, const char *const items[], int n, int *sel,
     int top = 0, drawn_sel = -1, drawn_top = -1;
     list_key_fn key_hook = s_list_key;
     s_list_key = NULL;
+    int *np = s_list_np;
+    s_list_np = NULL;
     title(ttl);
     clear_body();
     hint(hint_text);
@@ -264,6 +268,9 @@ int list_menu(const char *ttl, const char *const items[], int n, int *sel,
         (*sel)++;
     }
     while (1) {
+        if (np) {
+            n = *np;
+        }
         if (*sel >= n) {
             *sel = n ? n - 1 : 0;
         }

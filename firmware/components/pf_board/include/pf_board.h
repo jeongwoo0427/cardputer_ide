@@ -74,6 +74,8 @@ void pf_power_set(const pf_power_cfg_t *cfg);
 /** Show a brightness for a moment without saving (slider preview). */
 void pf_power_preview(int pct);
 /** WebIDE mode runs: no deep sleep while held (the screen still dims). */
+/** Millivolts on another ADC1 pin (Grove G1 / G2), shared with the battery reader. */
+esp_err_t pf_board_adc_mv(int gpio, int *mv);
 void pf_power_hold(bool on);          /* true: no deep sleep (WebIDE mode) */
 /** esp_timer time of the last key press or IDE action. */
 int64_t pf_power_last_activity_us(void);
