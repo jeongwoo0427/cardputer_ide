@@ -72,9 +72,16 @@ static void set_level(int pct, bool on)
     ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1);
 }
 
+static void (*s_state_cb)(int);
+void pf_power_set_state_cb(void (*fn)(int)) { s_state_cb = fn; }
+
 static void apply_state(int st)
 {
+    bool changed = st != s_state;
     s_state = st;
+    if (changed && s_state_cb) {
+        s_state_cb(st);
+    }
     set_level(st == 0 ? s_cfg.bright : s_cfg.dim_bright, st <= 1);
 }
 

@@ -87,6 +87,8 @@ void pf_power_set_pre_sleep(void (*fn)(void));
 void pf_power_sleep_now(void);
 /** Backlight off now (like the screen-off timeout); the next key turns it back on. */
 void pf_power_screen_off(void);
+/** Called when the screen goes on (0), dim (1) or off (2). */
+void pf_power_set_state_cb(void (*fn)(int state));
 
 /* ---- app arena: one contiguous block reserved at boot for the running app ---- */
 #define PF_ARENA_SIZE (72 * 1024)   /* 1 wasm page (64 KB) + WAMR's extra, or the Python GC heap */

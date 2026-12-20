@@ -68,6 +68,7 @@ static volatile bool s_want_services;   /* WebIDE mode: HTTP + mDNS run only whi
 static pf_net_mode_t s_saved_mode = PF_NET_MODE_WIFI;   /* Wi-Fi or Off (the hotspot is never saved) */
 static wifi_mode_t s_radio_mode = WIFI_MODE_NULL;   /* NULL = radio stopped; owned under s_radio */
 static int s_ps = -1;                 /* current wifi_ps_type_t */
+static volatile bool s_low_power;     /* screen off: modem power save */
 
 static cred_t s_saved[PF_NET_MAX_SAVED];
 static int s_nsaved;
@@ -516,6 +517,18 @@ void pf_net_set_services(bool on)
 
 bool pf_net_services_on(void) { return s_services; }
 
+void pf_net_set_low_power(bool on)
+{
+    if (on == s_low_power) {
+        return;
+    }
+    s_low_power = on;
+    ESP_LOGI(TAG, "Wi-Fi power save %s", on ? "on (screen off)" : "off");
+    if (s_ev) {
+        xEventGroupSetBits(s_ev, BIT_CMD);       /* net_task applies it */
+    }
+}
+
 pf_net_mode_t pf_net_saved_mode(void) { return s_saved_mode; }
 
 void pf_net_add_interface(esp_netif_t *nif)
@@ -568,15 +581,15 @@ static void ap_prepare(void)
     esp_netif_dhcps_start(s_ap);
 }
 
-/* Modem power save stays off: with it on (0.9.11) the Cardputer hit an interrupt
- * watchdog right after joining a network. Battery is saved by keeping the radio
- * off whenever there is nothing to join instead. */
+/* Modem power save: off while the screen is on (fast replies; 0.9.11 crashed with
+ * it on, though the cause turned out to be a stat() with interrupts off). On while
+ * the screen is off, unless WebIDE runs: the radio then naps between beacons. */
 static void apply_ps(void)
 {
     if (s_radio_mode == WIFI_MODE_NULL) {
         return;
     }
-    int want = WIFI_PS_NONE;
+    int want = s_low_power && !s_services ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE;
     if (want != s_ps && esp_wifi_set_ps((wifi_ps_type_t)want) == ESP_OK) {
         s_ps = want;
     }
@@ -1069,6 +1082,7 @@ static void run_connected(void)
     }
     if (b & BIT_CMD) {
         xEventGroupClearBits(s_ev, BIT_CMD);   /* join or mode change: handled at the top */
+        apply_ps();                            /* or the screen went on / off */
         return;
     }
     xEventGroupClearBits(s_ev, BIT_DISC);

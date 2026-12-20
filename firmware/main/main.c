@@ -66,6 +66,12 @@ static void mark_valid(void *arg)
     }
 }
 
+/* screen off: Wi-Fi modem power save on; screen on (or dim): off again */
+static void on_screen(int state)
+{
+    pf_net_set_low_power(state == 2);
+}
+
 static void before_sleep(void)
 {
     pf_kbd_prepare_sleep();
@@ -174,6 +180,7 @@ void app_main(void)
     pf_net_start();   /* settings in NVS "cide"; imports an old SD wifi.txt once */
     mem("net");
     pf_power_set_pre_sleep(before_sleep);
+    pf_power_set_state_cb(on_screen);
     pf_power_start(); /* backlight PWM + dim / off / sleep timers (NVS "cide") */
     mem("power");
     pf_usb_start();   /* USB port: serial or network (Settings > USB) */

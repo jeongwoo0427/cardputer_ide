@@ -99,6 +99,8 @@ bool pf_net_is_saved(const char *ssid);
  *  nothing listens until the Cardputer's WebIDE screen turns it on. */
 void pf_net_set_services(bool on);
 bool pf_net_services_on(void);
+/** Screen off: let the Wi-Fi modem nap between beacons (ignored while WebIDE runs). */
+void pf_net_set_low_power(bool on);
 /** The mode kept in NVS (Wi-Fi or Off); the hotspot is never saved. */
 pf_net_mode_t pf_net_saved_mode(void);
 /** esp_timer time of the last request from a browser (0 = none yet). */
