@@ -215,11 +215,57 @@ async function loadSettings() {
   }
   applySettings();
 }
+/* ---- UI scale: per browser (localStorage), everything in style.css is px * --s ----
+   Touch screens start at 125%. Narrow windows (< 900 px at that scale, e.g. a tablet held
+   upright) get the side bar as a drawer over the editor. */
+const UI_SCALES = [0.8, 0.9, 1, 1.1, 1.2, 1.25, 1.3, 1.4, 1.5, 1.6, 1.75, 1.8, 2];
+const touchFirst = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+let uiScale = (() => {
+  const v = +localStorage.getItem('cide.uiScale');
+  return v >= 0.8 && v <= 2 ? v : touchFirst ? 1.25 : 1;
+})();
+const S = (n) => n * uiScale;                     // scaled px for JS-made styles
+function applyUiScale() {
+  document.documentElement.style.setProperty('--s', String(uiScale));
+  layoutMode();
+}
+function setUiScale(v) {
+  uiScale = Math.round(Math.max(0.8, Math.min(2, v)) * 100) / 100;
+  localStorage.setItem('cide.uiScale', String(uiScale));
+  applyUiScale();
+  applySettings();                                // the editor font follows
+  setRun(`UI scale: ${Math.round(uiScale * 100)}%`);
+}
+function stepUiScale(d) {
+  if (!d) return setUiScale(touchFirst ? 1.25 : 1);
+  const i = UI_SCALES.findIndex((x) => x >= uiScale - 0.001);
+  const j = Math.max(0, Math.min(UI_SCALES.length - 1, (i < 0 ? UI_SCALES.length - 1 : i) + d));
+  setUiScale(UI_SCALES[j]);
+}
+let narrow = null;
+function layoutMode() {
+  const n = innerWidth / uiScale < 900;
+  if (n === narrow) return;
+  narrow = n;
+  document.documentElement.classList.toggle('narrow', n);
+  if (n) { $('sidebar').hidden = true; $('sash').hidden = true; }   // a drawer: closed to start
+  else { $('sidebar').hidden = false; $('sash').hidden = false; $('sidebar').style.width = ''; }
+}
+addEventListener('resize', layoutMode);
+// the on-screen keyboard shrinks the visual viewport: keep the IDE inside it
+if (window.visualViewport) {
+  const fit = () => document.documentElement.style.setProperty('--app-h', `${visualViewport.height}px`);
+  visualViewport.addEventListener('resize', fit);
+  fit();
+}
+document.documentElement.classList.toggle('touch', touchFirst);
+const closeDrawer = () => { if (narrow && !$('sidebar').hidden) { $('sidebar').hidden = true; $('sash').hidden = true; } };
+
 const prefsExt = () => [
   EditorState.tabSize.of(Math.max(1, Math.min(16, +settings.tabSize || 4))),
   indentUnit.of(' '.repeat(Math.max(1, Math.min(8, +settings.tabSize || 4)))),
   settings.wordWrap ? EditorView.lineWrapping : [],
-  EditorView.theme({ '&': { fontSize: `${Math.max(8, Math.min(32, +settings.fontSize || 13.5))}px` } }),
+  EditorView.theme({ '&': { fontSize: `${S(Math.max(8, Math.min(32, +settings.fontSize || 13.5)))}px` } }),
 ];
 /* ---- theme: dark / light / system ---- */
 const darkMq = matchMedia('(prefers-color-scheme: dark)');
@@ -370,6 +416,7 @@ function switchTab(i) {
 }
 
 async function openFile(path, { line: goLine } = {}) {
+  closeDrawer();
   const i = tabs.findIndex((t) => t.path === path);
   if (i >= 0) { switchTab(i); if (goLine) gotoLine(goLine); return; }
   const name = baseName(path);
@@ -597,7 +644,7 @@ nodes.set('/', { path: '/', name: 'SD', dir: true, children: null, open: true })
 function fmtSize(n) { return n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`; }
 function fileIcon(name, dir, open) {
   const s = el('span', 'ficon');
-  if (dir) { s.textContent = open ? '▾' : '▸'; s.style.color = '#c5c5c5'; s.style.fontSize = '11px'; return s; }
+  if (dir) { s.textContent = open ? '▾' : '▸'; s.style.color = '#c5c5c5'; s.style.fontSize = `${S(11)}px`; return s; }
   const ext = name.includes('.') ? name.split('.').pop().toLowerCase() : '';
   const map = { c: ['C', '#519aba'], h: ['h', '#a074c4'], py: ['py', '#ffca28'], wasm: ['wa', '#654ff0'], bin: ['01', '#8b8b8b'],
     elf: ['elf', '#8b8b8b'], gz: ['gz', '#8b8b8b'], json: ['{}', '#cbcb41'], md: ['M', '#519aba'], txt: ['≡', '#bbb'],
@@ -668,7 +715,7 @@ function renderTree() {
       const sys = isSystem(p);
       const row = el('div', 'row' + (p === selected ? ' sel' : '') + (sys ? ' sys' : ''));
       row.dataset.path = p;
-      row.style.paddingLeft = `${8 + depth * 12}px`;
+      row.style.paddingLeft = `${S(8 + depth * 12)}px`;
       row.draggable = true;
       if (sys) row.title = 'read-only (settings.json → readOnly)';
       row.append(fileIcon(c.name, c.dir, c.open), el('span', 'name', c.name));
@@ -683,13 +730,35 @@ function renderTree() {
   tree.scrollTop = scroll;
 }
 
+/* touch: a long press opens the context menu (iOS has no contextmenu event) */
+let lpSuppress = false;
+function longPress(elm) {
+  let t = null, x0 = 0, y0 = 0;
+  elm.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch') return;
+    x0 = e.clientX; y0 = e.clientY;
+    clearTimeout(t);
+    const target = e.target;
+    t = setTimeout(() => {
+      t = null;
+      lpSuppress = true;
+      target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x0, clientY: y0 }));
+    }, 500);
+  });
+  elm.addEventListener('pointermove', (e) => { if (t && Math.hypot(e.clientX - x0, e.clientY - y0) > 10) { clearTimeout(t); t = null; } });
+  for (const ev of ['pointerup', 'pointercancel']) elm.addEventListener(ev, () => { clearTimeout(t); t = null; });
+  elm.addEventListener('click', (e) => { if (lpSuppress) { lpSuppress = false; e.stopPropagation(); e.preventDefault(); } }, true);
+}
+longPress($('tree'));
+$('center').addEventListener('pointerdown', () => closeDrawer());
+
 $('tree').addEventListener('click', (e) => {
   const row = e.target.closest('.row');
   if (!row) return;
   const p = row.dataset.path;
   selected = p;
   const n = nodes.get(p);
-  if (n.dir) expand(p, !n.open); else { renderTree(); openFile(p); }
+  if (n.dir) expand(p, !n.open); else { renderTree(); openFile(p); closeDrawer(); }
 });
 $('tree').addEventListener('contextmenu', (e) => {
   e.preventDefault();
@@ -738,7 +807,7 @@ function ctxMenu(items, x, y) {
   m.style.left = Math.max(4, Math.min(x, innerWidth - r.width - 4)) + 'px';
   m.style.top = Math.max(4, Math.min(y, innerHeight - r.height - 4)) + 'px';
 }
-document.addEventListener('mousedown', (e) => { if (!e.target.closest('#ctxmenu')) $('ctxmenu').hidden = true; });
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#ctxmenu')) $('ctxmenu').hidden = true; });
 
 async function newFile(dir) {
   if (isSystem(dir) && !(await guardRO(dir, 'Add a file to'))) return;
@@ -1465,7 +1534,7 @@ function closeInfo() {
   if (!infoBox) return;
   infoBox.remove(); infoBox = null;
   document.removeEventListener('keydown', infoKey, true);
-  document.removeEventListener('mousedown', infoClick, true);
+  document.removeEventListener('pointerdown', infoClick, true);
 }
 function infoKey(e) {
   if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
@@ -1492,7 +1561,7 @@ async function showInfoAtCursor() {
   infoBox.style.top = `${below ? at.bottom + 4 : Math.max(4, at.top - r.height - 4)}px`;
   setTimeout(() => {
     document.addEventListener('keydown', infoKey, true);
-    document.addEventListener('mousedown', infoClick, true);
+    document.addEventListener('pointerdown', infoClick, true);
   }, 0);
 }
 const shortPath = (p) => (p.startsWith('/cide/') || p.startsWith('/usr/') ? sdkShort(p) : p.startsWith(SRC + '/') ? p.slice(SRC.length + 1) : p);
@@ -2008,7 +2077,7 @@ function gauge(frac, cls) { const g = el('div', 'gauge ' + (cls || '')); const i
 function sigBars(rssi) {
   const n = rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : 1;
   const b = el('span', 'bars');
-  for (let k = 0; k < 4; k++) { const i = el('i', k < n ? 'on' : null); i.style.height = `${4 + k * 2.6}px`; b.append(i); }
+  for (let k = 0; k < 4; k++) { const i = el('i', k < n ? 'on' : null); i.style.height = `${S(4 + k * 2.6)}px`; b.append(i); }
   return b;
 }
 function renderStatus() {
@@ -2048,7 +2117,7 @@ function toggleStatus(show = $('statuspop').hidden) {
   if (show) { renderStatus(); pollDevice(); }
 }
 $('statusbtn').onclick = (e) => { e.stopPropagation(); toggleStatus(); };
-document.addEventListener('mousedown', (e) => {
+document.addEventListener('pointerdown', (e) => {
   if (!$('statuspop').hidden && !e.target.closest('#statuspop') && !e.target.closest('#statusbtn')) toggleStatus(false);
 });
 
@@ -2146,15 +2215,16 @@ for (const b of document.querySelectorAll('#activity button[data-view]')) {
 }
 $('settingsbtn').onclick = () => openSettings();
 function drag(sash, onMove) {
-  sash.onmousedown = (e) => {
+  sash.onpointerdown = (e) => {                   // mouse, pen and touch
     e.preventDefault();
+    sash.setPointerCapture(e.pointerId);
     const mv = (ev) => onMove(ev);
-    const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); };
-    addEventListener('mousemove', mv); addEventListener('mouseup', up);
+    const up = () => { sash.removeEventListener('pointermove', mv); sash.removeEventListener('pointerup', up); sash.removeEventListener('pointercancel', up); };
+    sash.addEventListener('pointermove', mv); sash.addEventListener('pointerup', up); sash.addEventListener('pointercancel', up);
   };
 }
-drag($('sash'), (e) => { $('sidebar').style.width = Math.max(160, Math.min(600, e.clientX - 48)) + 'px'; });
-drag($('psash'), (e) => { $('panel').style.height = Math.max(80, Math.min(innerHeight - 200, innerHeight - e.clientY - 22)) + 'px'; });
+drag($('sash'), (e) => { $('sidebar').style.width = Math.max(S(160), Math.min(S(600), e.clientX - $('activity').offsetWidth)) + 'px'; });
+drag($('psash'), (e) => { $('panel').style.height = Math.max(S(80), Math.min(innerHeight - S(200), innerHeight - e.clientY - $('statusbar').offsetHeight)) + 'px'; });
 
 /* ================= settings dialog ================= */
 // Everything in one place: IDE settings, shortcuts, files, and the Cardputer itself (/device, /wifi/*).
@@ -2187,7 +2257,7 @@ function closeSettings() {
   focusEditor();
 }
 $('sd-close').onclick = closeSettings;
-$('settings-dlg').addEventListener('mousedown', (e) => { if (e.target === $('settings-dlg')) closeSettings(); });
+$('settings-dlg').addEventListener('pointerdown', (e) => { if (e.target === $('settings-dlg')) closeSettings(); });
 
 async function loadDevice() {
   try { dev = await apiJson('/device'); } catch (e) { dev = { error: e.message }; }
@@ -2262,7 +2332,9 @@ function tabEditor(body) {
       check(settings.autoSave, (v) => { setIde('autoSave', v); if (v) autoSaveAll(); })),
     field('Vim mode', 'Vim keys in the editor. Ctrl+h/j/k/l move between explorer, editor and panel; Shift+H/L switch tabs; Shift+T closes.',
       check(settings.vim, (v) => setIde('vim', v))),
-    field('Font size', 'Editor font size in px (⌘= / ⌘- too).', (() => {
+    field('UI scale', 'Size of the whole IDE, text included (⌘= / ⌘- / ⌘0). Kept in this browser only, so a tablet and a computer can each have their own.',
+      select(UI_SCALES.map((v) => [v, `${Math.round(v * 100)}%`]), uiScale, (v) => setUiScale(+v))),
+    field('Font size', 'Editor font size in px at 100% UI scale.', (() => {
       const n = el('input'); n.type = 'number'; n.min = 9; n.max = 28; n.step = 0.5; n.value = settings.fontSize;
       n.onchange = () => { const x = +n.value; if (x >= 9 && x <= 28) setIde('fontSize', x); };
       return n;
@@ -2387,7 +2459,7 @@ function tabFiles(body) {
 let previewTimer = 0;
 function slider(min, max, value, onPreview, onSave) {
   const wrap = el('span');
-  wrap.style.display = 'inline-flex'; wrap.style.alignItems = 'center'; wrap.style.gap = '10px';
+  wrap.style.display = 'inline-flex'; wrap.style.alignItems = 'center'; wrap.style.gap = `${S(10)}px`;
   const r = el('input'); r.type = 'range'; r.min = min; r.max = max; r.value = value;
   const v = el('span', 'val', `${value}%`);
   r.oninput = () => {
@@ -2436,7 +2508,7 @@ const postForm = (url, o) => api(url, { method: 'POST', headers: { 'Content-Type
 function bars(rssi) {
   const n = rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : rssi ? 1 : 0;
   const b = el('span', 'bars');
-  for (let i = 0; i < 4; i++) { const x = el('i', i < n ? 'on' : ''); x.style.height = `${4 + i * 3}px`; b.append(x); }
+  for (let i = 0; i < 4; i++) { const x = el('i', i < n ? 'on' : ''); x.style.height = `${S(4 + i * 3)}px`; b.append(x); }
   return b;
 }
 async function joinWifi(ssid, open, saved) {
@@ -2815,9 +2887,12 @@ const COMMANDS = [
   C('view.problems', 'View: Problems', () => showPanel('problems'), ['mod+shift+m']),
   C('view.devlog', 'View: Device Log', () => showPanel('devlog'), ['mod+shift+y']),
   C('view.clearOutput', 'View: Clear Output', () => clearPanel()),
-  C('view.zoomIn', 'View: Editor Font Bigger', () => zoom(1), ['mod+=']),
-  C('view.zoomOut', 'View: Editor Font Smaller', () => zoom(-1), ['mod+-']),
-  C('view.zoomReset', 'View: Reset Editor Font', () => zoom(0), ['mod+0']),
+  C('view.uiBigger', 'View: Zoom In (whole IDE, this browser)', () => stepUiScale(1), ['mod+=']),
+  C('view.uiSmaller', 'View: Zoom Out (whole IDE, this browser)', () => stepUiScale(-1), ['mod+-']),
+  C('view.uiReset', 'View: Reset Zoom', () => stepUiScale(0), ['mod+0']),
+  C('view.zoomIn', 'View: Editor Font Bigger', () => zoom(1)),
+  C('view.zoomOut', 'View: Editor Font Smaller', () => zoom(-1)),
+  C('view.zoomReset', 'View: Reset Editor Font', () => zoom(0)),
   // focus (vim mode, like nvim window moves)
   C('focus.left', 'Focus: Explorer (left)', focusLeft, ['ctrl+h', 'ctrl+w h'], 'vim'),
   C('focus.down', 'Focus: Panel (below)', focusDown, ['ctrl+j', 'ctrl+w j'], 'vim'),
@@ -3008,6 +3083,9 @@ $('pal-input').onkeydown = (e) => {
 };
 $('pal-input').onblur = () => setTimeout(closePalette, 120);
 $('cmdcenter').onclick = () => openPalette('');
+$('sb-info').onclick = () => showInfoAtCursor();
+$('sb-def').onclick = () => gotoDefinition();
+$('sb-back').onclick = () => jumpBack();
 for (const a of document.querySelectorAll('#welcome a[data-cmd]')) {
   a.onclick = () => ({ newApp, palette: () => openPalette('>'), quickOpen: () => openPalette(''), settings: () => openSettings() })[a.dataset.cmd]();
 }
@@ -3017,6 +3095,7 @@ for (const a of document.querySelectorAll('#welcome a[data-cmd]')) {
 /* ================= start ================= */
 
 (async () => {
+  applyUiScale();
   applySettings();
   renderTabs();
   setProblems([]);

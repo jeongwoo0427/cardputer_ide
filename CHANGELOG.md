@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.1
+
+- WebIDE: UI scale for the whole IDE, text included (Settings > Editor > UI scale, or ⌘= / ⌘- / ⌘0), kept per browser. Touch screens start at 125%
+- WebIDE on tablets: narrow windows (a tablet held upright) get the side bar as a drawer that closes when a file opens; touch-sized rows and buttons; a long press opens the context menu; Info / Definition / Back buttons in the status bar; the layout stays above the on-screen keyboard
+- Side bar and panel resize with touch and pen too
+- Fix: View: Toggle Side Bar now hides the side bar
+- The editor font size commands are in the command palette without shortcuts (the shortcuts zoom the whole IDE)
+
 ## 0.14.0
 
 - Home screen: new **Keyboard Mode** and **Remote**; the order is Apps, WebIDE, Files, Keyboard Mode, Remote, Network, Tools, Settings

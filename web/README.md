@@ -95,6 +95,10 @@ Anything an app takes (display, backlight, PWM, I2C, keyboard, audio, files, HTT
 
 `web/tutorials/` holds seventeen lessons, each in C and in Python with the same topic: hello, button, backlight, display, text, keys, keyboard chip, sound, battery, motion, game, files, web, LED strip, servo, IR remote, ENV sensor. `build.mjs` bundles them (`src/tutorials.gen.js`); the IDE writes them to `CardputerIDE/src/tutorials/` the first time it opens. `Tutorials: Restore Originals` writes them again (and tells you on start when the bundled set is newer). Deleting the folder turns them off until the next Restore (`CardputerIDE/.tutorials` keeps the version and the off flag).
 
+## Tablets and UI scale
+
+Settings > Editor > UI scale (or ⌘= / ⌘- / ⌘0) sizes the whole IDE, text included; each browser keeps its own. Touch screens start at 125%. In a narrow window (a tablet held upright) the side bar is a drawer; a long press opens context menus, and the status bar has Info, Definition and Back buttons.
+
 ## Code navigation
 
 - **Autocomplete** (C and Python) from the same index: SDK functions (picking one adds its `#include`), struct fields after `.` / `->` and in `{ .field = }`, module members, `#include` / `import` names.
