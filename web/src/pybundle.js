@@ -28,7 +28,9 @@ export function importedModules(src) {
 }
 
 // files: { 'main.py': text, 'util.py': text, ... } -> { text, modules: [...] }
-export function bundlePython(files, entry = 'main.py') {
+// libs: Map name -> text of the IDE's Python libraries (servo, sht3x, ...); one the app
+// imports (and has no file of its own for) goes into the bundle too.
+export function bundlePython(files, entry = 'main.py', libs = new Map()) {
   if (!(entry in files)) throw new Error(`${entry} not found in the app`);
   const order = [];
   const seen = new Set();
@@ -36,14 +38,14 @@ export function bundlePython(files, entry = 'main.py') {
     if (seen.has(name)) return;
     seen.add(name);
     order.push(name);
-    for (const mod of importedModules(files[name])) {
-      if (`${mod}.py` in files) visit(`${mod}.py`);
+    for (const mod of importedModules(files[name] ?? libs.get(name.slice(0, -3)))) {
+      if (`${mod}.py` in files || libs.has(mod)) visit(`${mod}.py`);
     }
   };
   visit(entry);
   const parts = ['#@cide-bundle 1\n'];
   for (const name of order) {
-    const src = files[name];
+    const src = files[name] ?? libs.get(name.slice(0, -3));
     parts.push(`#@cide-module ${name}\n`, src.endsWith('\n') ? src : src + '\n');
   }
   return { text: parts.join(''), modules: order };

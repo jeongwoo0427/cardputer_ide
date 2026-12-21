@@ -14,6 +14,8 @@ void pf_wasm_dev_register(void);
 void pf_wasm_fs_register(void);
 /* esp_http_client_* (pf_wasm_net.c) */
 void pf_wasm_net_register(void);
+/* led_strip_* and ir_* (pf_wasm_parts.c) */
+void pf_wasm_parts_register(void);
 void pf_wasm_fs_reset(void);                  /* close what the app left open */
 bool pf_wasm_fs_is_file(int32_t fd);
 int32_t pf_wasm_fs_read(wasm_exec_env_t env, int32_t fd, uint32_t iovs, uint32_t n, uint32_t *nread);

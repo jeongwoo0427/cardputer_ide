@@ -26,6 +26,12 @@ app and starts it on the Cardputer without adding it to the Apps screen; use
 | 09 | battery | the ADC, calibration, voltage dividers |
 | 10 | motion | the BMI270 motion sensor, raw values to real units |
 | 11 | game | a game loop that uses everything above |
+| 12 | files | reading and writing files on the SD card (`/sdcard`) |
+| 13 | web | HTTP and HTTPS requests, JSON replies (needs Wi-Fi) |
+| 14 | led_strip | WS2812 / NeoPixel RGB LED strips on G2 |
+| 15 | servo | servo motors: pulse widths and smooth moves |
+| 16 | ir_remote | IR remote: NEC send from the IR LED, receive with a module on G1 |
+| 17 | env_sensor | Grove ENV units: temperature, humidity, air pressure |
 
 Stopping an app: Esc or the G0 button on the Cardputer (always, whatever the app
 reads), or Stop in the IDE.

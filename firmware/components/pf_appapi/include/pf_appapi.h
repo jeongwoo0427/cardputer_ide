@@ -99,6 +99,26 @@ esp_err_t pf_app_http_close(int id);
 esp_err_t pf_app_http_cleanup(int id);
 void pf_app_http_reset(void);
 
+/* ---- WS2812 / SK6812 LED strips on a free pin (RMT); ids 1..2 ----
+ * bpp 3 (RGB) or 4 (RGBW); order 0 = GRB (WS2812), 1 = RGB */
+int pf_app_strip_new(int gpio, int n, int bpp, int order);           /* id, or -esp_err_t */
+esp_err_t pf_app_strip_set(int id, int index, uint8_t r, uint8_t g, uint8_t b, uint8_t w);
+esp_err_t pf_app_strip_get(int id, int index, uint8_t rgbw[4]);
+int pf_app_strip_len(int id);
+esp_err_t pf_app_strip_refresh(int id);
+esp_err_t pf_app_strip_clear(int id);
+esp_err_t pf_app_strip_del(int id);
+
+/* ---- IR remote: send from the IR LED (G44); receive with a module on a free pin ---- */
+esp_err_t pf_app_ir_send_nec(uint16_t addr, uint8_t cmd);
+/** marks / spaces in us, starting with a mark (up to 255); carrier 0 = 38 kHz */
+esp_err_t pf_app_ir_send_raw(const uint16_t *us, int count, uint32_t carrier_hz);
+esp_err_t pf_app_ir_rx_start(int gpio);
+int pf_app_ir_rx_raw(uint16_t *out, int max, int timeout_ms);       /* count; 0 = timeout */
+int pf_app_ir_rx_nec(uint16_t *addr, uint8_t *cmd, int timeout_ms); /* 1 frame, 2 repeat, 0 none */
+void pf_app_ir_rx_stop(void);
+void pf_app_parts_reset(void);
+
 #ifdef __cplusplus
 }
 #endif

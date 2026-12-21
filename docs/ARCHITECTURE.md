@@ -43,6 +43,10 @@ App API (C and Python share `components/pf_appapi`):
 | Motion sensor | BMI270 over I2C after `bsp_imu_init()` | `machine.I2C` after `cardputer.imu_init()` |
 | Time | `vTaskDelay`, `esp_timer_get_time` | `time` |
 | Registers | `REG_READ` / `REG_WRITE` (peripheral window only) | `reg` |
+| Files | WASI `stdio` under `/sdcard` (`pf_wasm_fs.c`) | `open`, `os` (VfsPosix on `/sdcard`) |
+| HTTP / HTTPS | `esp_http_client.h` (`pf_wasm_net.c`) | `requests` |
+| LED strips, IR | `led_strip.h`, `ir_remote.h` (`pf_wasm_parts.c`, RMT) | `neopixel`, `ir` |
+| Servos, Grove sensors | `iot_servo.h`, `sht3x.h`, `bmp280.h` (header only) | `servo`, `sht3x`, `bmp280` (`sdk/python/lib`, bundled by the IDE) |
 
 Rules the firmware enforces:
 

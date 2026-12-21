@@ -153,6 +153,12 @@ static int pin_of(mp_obj_t o)
     return mp_obj_get_int(o);
 }
 
+/* for the other modules (neopixel, ir) */
+int pf_py_pin_of(mp_obj_t o)
+{
+    return pin_of(o);
+}
+
 /* ======================= machine.PWM ======================= */
 
 /* LEDC channels 0, 2-7 and timers 0, 2, 3 (1 is the backlight's); PWMs with the same

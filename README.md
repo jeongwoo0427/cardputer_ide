@@ -9,7 +9,8 @@ Write C and Python apps in your browser and run them on the **M5Stack Cardputer 
 - **Web IDE** served by the Cardputer: editor with Vim keys, file explorer for the SD card, live error checking, hover info and go to definition.
 - **C apps** use ESP-IDF APIs (`driver/gpio.h`, `driver/i2c_master.h`, `esp_lcd`, …). They are compiled to WebAssembly in the browser and run sandboxed on the device.
 - **Python apps** run on MicroPython with `machine`, `framebuf` and board modules for the display, keyboard and sensors.
-- **Tutorials**: eleven lessons, each in C and Python: GPIO, PWM, display, keyboard, I2C, sound, ADC, motion sensor and a small game.
+- **Parts and network for apps**: files on the SD card, HTTP/HTTPS, WS2812 LED strips, servos, IR remote send/receive, Grove ENV sensors.
+- **Tutorials**: seventeen lessons, each in C and Python: GPIO, PWM, display, keyboard, I2C, sound, ADC, motion sensor, a small game, files, the web, LED strips, servos, IR and a weather station.
 - **On the device**: app launcher, file manager and text editor, Wi-Fi and Bluetooth tools, GPIO tester, voltmeter, logic analyzer, USB drive mode.
 - **Updates over the air**, with automatic rollback if a new version fails to start.
 

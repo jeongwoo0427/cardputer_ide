@@ -14,6 +14,8 @@ typedef int esp_err_t;
 #define ESP_ERR_NOT_FOUND       0x105   /*!< nothing there (no device answered, ...) */
 #define ESP_ERR_NOT_SUPPORTED   0x106   /*!< the Cardputer can't do that */
 #define ESP_ERR_TIMEOUT         0x107   /*!< it took too long (no key within the timeout, ...) */
+#define ESP_ERR_INVALID_RESPONSE 0x108  /*!< a device answered with something unexpected */
+#define ESP_ERR_INVALID_CRC     0x109   /*!< a reply failed its checksum */
 
 /* Platform prints the error like ESP-IDF and stops the app. */
 void cide_abort_on_error(esp_err_t err, const char *file, int line, const char *expr);

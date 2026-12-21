@@ -52,6 +52,10 @@ extern const struct _mp_obj_module_t cide_gpio_module;
 #undef MODULE_DEF_GPIO
 #define MODULE_DEF_GPIO { MP_ROM_QSTR(MP_QSTR_gpio), MP_ROM_PTR(&cide_gpio_module) },
 
+extern const struct _mp_obj_module_t cide_ir_module;
+#undef MODULE_DEF_IR
+#define MODULE_DEF_IR { MP_ROM_QSTR(MP_QSTR_ir), MP_ROM_PTR(&cide_ir_module) },
+
 extern const struct _mp_obj_module_t cide_lcd_module;
 #undef MODULE_DEF_LCD
 #define MODULE_DEF_LCD { MP_ROM_QSTR(MP_QSTR_lcd), MP_ROM_PTR(&cide_lcd_module) },
@@ -67,6 +71,10 @@ extern const struct _mp_obj_module_t mp_module_math;
 extern const struct _mp_obj_module_t mp_module_micropython;
 #undef MODULE_DEF_MICROPYTHON
 #define MODULE_DEF_MICROPYTHON { MP_ROM_QSTR(MP_QSTR_micropython), MP_ROM_PTR(&mp_module_micropython) },
+
+extern const struct _mp_obj_module_t cide_neopixel_module;
+#undef MODULE_DEF_NEOPIXEL
+#define MODULE_DEF_NEOPIXEL { MP_ROM_QSTR(MP_QSTR_neopixel), MP_ROM_PTR(&cide_neopixel_module) },
 
 extern const struct _mp_obj_module_t cide_reg_module;
 #undef MODULE_DEF_REG
@@ -91,10 +99,12 @@ extern const struct _mp_obj_module_t cide_time_module;
     MODULE_DEF_FRAMEBUF \
     MODULE_DEF_GC \
     MODULE_DEF_GPIO \
+    MODULE_DEF_IR \
     MODULE_DEF_LCD \
     MODULE_DEF_MACHINE \
     MODULE_DEF_MATH \
     MODULE_DEF_MICROPYTHON \
+    MODULE_DEF_NEOPIXEL \
     MODULE_DEF_REG \
     MODULE_DEF_REQUESTS \
     MODULE_DEF_SYS \

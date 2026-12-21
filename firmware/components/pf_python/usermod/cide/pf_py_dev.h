@@ -55,3 +55,16 @@ int  pf_py_http_status(int id);
 int  pf_py_http_redirect(int id);
 int  pf_py_http_close(int id);
 void pf_py_http_cleanup(int id);
+
+/* LED strips and IR (pf_appapi_parts.c) */
+int  pf_py_strip_new(int gpio, int n, int bpp, int order);
+int  pf_py_strip_set(int id, int index, int r, int g, int b, int w);
+int  pf_py_strip_get(int id, int index, uint8_t rgbw[4]);
+int  pf_py_strip_refresh(int id);
+int  pf_py_strip_del(int id);
+int  pf_py_ir_send_nec(int addr, int cmd);
+int  pf_py_ir_send_raw(const uint16_t *us, int count, int carrier_hz);
+int  pf_py_ir_rx_start(int gpio);
+int  pf_py_ir_rx_raw(uint16_t *out, int max, int timeout_ms);
+int  pf_py_ir_rx_nec(uint16_t *addr, uint8_t *cmd, int timeout_ms);
+void pf_py_ir_rx_stop(void);

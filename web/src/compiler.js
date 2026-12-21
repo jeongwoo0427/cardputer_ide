@@ -26,7 +26,11 @@ export const DEVICE_IMPORTS = {
     'esp_http_client_fetch_headers', 'esp_http_client_read', 'esp_http_client_read_response',
     'esp_http_client_get_status_code', 'esp_http_client_get_content_length',
     'esp_http_client_is_chunked_response', 'esp_http_client_set_redirection', 'esp_http_client_close',
-    'esp_http_client_cleanup', 'esp_crt_bundle_attach'],
+    'esp_http_client_cleanup', 'esp_crt_bundle_attach',
+    // parts (pf_wasm_parts.c)
+    'led_strip_new_rmt_device', 'led_strip_set_pixel', 'led_strip_set_pixel_rgbw', 'led_strip_refresh',
+    'led_strip_clear', 'led_strip_del', 'ir_send_nec', 'ir_send_raw', 'ir_receiver_start', 'ir_receive_nec',
+    'ir_receive_raw', 'ir_receiver_stop'],
   wasi_snapshot_preview1: ['fd_write', 'fd_read', 'fd_seek', 'fd_close', 'fd_filestat_get',
     'fd_prestat_get', 'args_sizes_get', 'args_get', 'environ_sizes_get', 'environ_get',
     'clock_time_get', 'random_get', 'proc_exit',

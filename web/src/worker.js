@@ -27,7 +27,7 @@ self.onmessage = async (e) => {
     } else if (type === 'sources') {
       // headers and Python stubs as text, for hover info and go to definition
       const files = {};
-      for (const [p, d] of compiler.files) if (/\.(h|pyi)$/.test(p)) files[p] = new TextDecoder().decode(d);
+      for (const [p, d] of compiler.files) if (/\.(h|pyi)$/.test(p) || p.startsWith('/cide/pylib/')) files[p] = new TextDecoder().decode(d);
       self.postMessage({ id, files });
     } else if (type === 'compile') {
       const r = await compiler.compile(e.data.app, e.data.sources);

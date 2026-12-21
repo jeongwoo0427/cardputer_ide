@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.13.0
+
+- WebIDE autocomplete for C and Python: SDK functions (adds the missing `#include`), struct fields after `.` / `->` and in `{ .field = }` initializers, module and class members, `#include` and `import` names
+- Apps can use files on the SD card (`/sdcard` only): C through `stdio.h` / `unistd.h` / `sys/stat.h`, Python through `open()` and `os`; Python also gets `json`
+- Apps can make HTTP and HTTPS requests: `esp_http_client.h` in C (certificates checked with ESP-IDF's bundle), `requests` in Python
+- Parts: WS2812 / SK6812 LED strips (`led_strip.h`, `neopixel`), servos (`iot_servo.h`, `servo`), IR remote send and receive (`ir_remote.h`, `ir`), Grove SHT3x / SHT4x and BMP280 sensors (`sht3x.h`, `bmp280.h`, `sht3x`, `bmp280`)
+- Python libraries in `sdk/python/lib` (servo, sht3x, bmp280) are added to an app's bundle when it imports them
+- Tutorials 12-17: files, web, LED strip, servo, IR remote, ENV sensor
+
 ## 0.12.5
 
 - More free memory: code that doesn't need to run with the flash cache off moved from RAM to flash (FreeRTOS, ring buffer and heap functions; static RAM 143.6 KB → 119.8 KB)

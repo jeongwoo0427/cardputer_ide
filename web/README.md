@@ -80,14 +80,24 @@ Apps talk to the hardware through real ESP-IDF APIs (C, compiled to WebAssembly 
 | Audio | `esp_codec_dev.h` + `bsp_audio_codec_speaker_init()` / `_microphone_init()` | `machine.I2S` + `cardputer.speaker_volume()` |
 | Motion | BMI270 over I2C after `bsp_imu_init()` | `machine.I2C` after `cardputer.imu_init()` |
 | Board | `bsp/esp-bsp.h` (pins, colours, helpers) | `cardputer` (pins, addresses, key codes) |
+| Files | `stdio.h` / `unistd.h` / `sys/stat.h` (WASI) under `/sdcard` | `open()`, `os` (cwd `/sdcard`), `json` |
+| Network | `esp_http_client.h` (HTTP and HTTPS, `esp_crt_bundle.h`) | `requests` (`get`, `post`, … `.json()`) |
+| LED strips | `led_strip.h` (WS2812 / SK6812) | `neopixel` |
+| Servos | `iot_servo.h` (header only, on LEDC) | `servo` library |
+| IR remote | `ir_remote.h` (NEC and raw, send on G44, receive on a free pin) | `ir` |
+| Grove sensors | `sht3x.h` (SHT3x / SHT4x), `bmp280.h` (header only, on I2C) | `sht3x`, `bmp280` libraries |
 
-Anything an app takes (display, backlight, PWM, I2C, keyboard, audio) is given back when it ends. Stopping: Esc or G0 on the Cardputer always stop an app (also one that reads the keyboard or the keyboard chip itself), or Stop in the IDE.
+Files are limited to `/sdcard`; imports still come only from the app. The Python libraries (`sdk/python/lib/*.py`: servo, sht3x, bmp280) are plain Python: the IDE adds the ones an app imports to its bundle, and go to definition opens them.
+
+Anything an app takes (display, backlight, PWM, I2C, keyboard, audio, files, HTTP connections, RMT channels) is given back when it ends. Stopping: Esc or G0 on the Cardputer always stop an app (also one that reads the keyboard or the keyboard chip itself), or Stop in the IDE.
 
 ## Tutorials
 
-`web/tutorials/` holds eleven lessons, each in C and in Python with the same topic: hello, button, backlight, display, text, keys, keyboard chip, sound, battery, motion, game. `build.mjs` bundles them (`src/tutorials.gen.js`); the IDE writes them to `CardputerIDE/src/tutorials/` the first time it opens. `Tutorials: Restore Originals` writes them again (and tells you on start when the bundled set is newer). Deleting the folder turns them off until the next Restore (`CardputerIDE/.tutorials` keeps the version and the off flag).
+`web/tutorials/` holds seventeen lessons, each in C and in Python with the same topic: hello, button, backlight, display, text, keys, keyboard chip, sound, battery, motion, game, files, web, LED strip, servo, IR remote, ENV sensor. `build.mjs` bundles them (`src/tutorials.gen.js`); the IDE writes them to `CardputerIDE/src/tutorials/` the first time it opens. `Tutorials: Restore Originals` writes them again (and tells you on start when the bundled set is newer). Deleting the folder turns them off until the next Restore (`CardputerIDE/.tutorials` keeps the version and the off flag).
 
 ## Code navigation
+
+- **Autocomplete** (C and Python) from the same index: SDK functions (picking one adds its `#include`), struct fields after `.` / `->` and in `{ .field = }`, module members, `#include` / `import` names.
 
 - **Info under the cursor**: Vim **Space h** (or K), Ctrl/Cmd+K Ctrl/Cmd+I without Vim; also local variables and parameters, with their type.
 - **Hover info**: rest the mouse on a function, macro, type, enum value, struct field or Python module member to see its declaration and its description (Settings > Editor > Hover info).
@@ -101,7 +111,7 @@ Anything an app takes (display, backlight, PWM, I2C, keyboard, audio) is given b
 Errors are marked while you type (0.7 s after typing stops), all in the browser's compiler worker; the Cardputer does no work (a header a C file includes is read from it once).
 
 - **C**: the browser compiler (xcc) compiles the open file on its own (`-c`). A file with `main` that is the app's only `.c` is also linked, so calls the device doesn't have (`fopen`, ...) are marked too. A missing `;` is put at the end of the line that needs it.
-- **Python**: `pycheck.wasm` is the firmware's own MicroPython (same generated sources and `mpconfigport.h`) built as a compile-only WASI program by `tools/build-pycheck.sh` (wasi-sdk 25). It gives the same `SyntaxError` the device would, and nothing runs. Imports that are neither a device module (`web/src/pymodules.js`, generated from the firmware) nor a `.py` next to the file get a warning.
+- **Python**: `pycheck.wasm` is the firmware's own MicroPython (same generated sources and `mpconfigport.h`) built as a compile-only WASI program by `tools/build-pycheck.sh` (wasi-sdk 25). It gives the same `SyntaxError` the device would, and nothing runs. Imports that are neither a device module (`web/src/pymodules.js`, generated from the firmware) nor a `.py` next to the file nor an SDK Python library get a warning.
 - Builds of Python apps use the same check and stop on a syntax error.
 - Settings > Editor > Live check turns it off.
 

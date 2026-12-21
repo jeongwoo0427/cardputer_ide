@@ -542,7 +542,7 @@ function importWarnings(path, text) {
     const mods = m[1] ? m[1].split(',').map((x) => x.trim().split(/\s+/)[0]) : [m[2]];
     for (const mod of mods) {
       const root = mod.split('.')[0];
-      if (!root || PY_MODULES.includes(root) || local.has(root)) continue;
+      if (!root || PY_MODULES.includes(root) || pyLibs.has(root) || local.has(root)) continue;
       out.push({ path, line: i + 1, col: l.indexOf(root), len: root.length, severity: 'warning', live: true,
         message: `no module '${root}' on the Cardputer` });
     }
@@ -568,7 +568,7 @@ async function liveCheck(t) {
   let live = r.diagnostics.map((d) => ({ ...d, path: t.path, live: true }));
   if (lang === 'c') live = await includeHints(t.path, live);
   if (seq !== t.liveSeq || !tabs.includes(t)) return;
-  if (lang === 'py') live.push(...importWarnings(t.path, text));
+  if (lang === 'py') { await sdkIndex(); live.push(...importWarnings(t.path, text)); }
   setProblems([...problems.filter((p) => p.path !== t.path), ...live]);
 }
 function setLiveCheck(on) {
@@ -1104,8 +1104,9 @@ async function deleteApp(name) {
  * is only asked for app files that are not open. SDK files open as read-only tabs
  * named "sdk:<header>". */
 const SDK_TAB = 'sdk:';
-const sdkShort = (p) => p.replace(/^\/cide\/include\/|^\/usr\/include\/|^\/cide\/python\//, '');
+const sdkShort = (p) => p.replace(/^\/cide\/include\/|^\/usr\/include\/|^\/cide\/python\/|^\/cide\/pylib\//, '');
 let sdkIndexP = null;
+const pyLibs = new Map();                       // Python libraries the IDE bundles: name -> source
 function sdkIndex() {
   if (!sdkIndexP) {
     sdkIndexP = (async () => {
@@ -1122,7 +1123,8 @@ function sdkIndex() {
             c.get(s.name).push({ ...s, path: p, inc, sdk: !p.startsWith('/usr/') });
           }
         } else {
-          const mod = sdkShort(p).replace(/\.pyi$/, '');
+          const mod = sdkShort(p).replace(/\.pyi?$/, '');
+          if (p.startsWith('/cide/pylib/')) pyLibs.set(mod, text);
           const r2 = scanPy(text);
           py.set(mod, { doc: r2.doc, path: p, symbols: r2.symbols.map((s) => ({ ...s, path: p, module: mod })) });
         }
@@ -1605,7 +1607,7 @@ async function openSdkFile(full, lineNo) {
     const idx = await sdkIndex();
     const text = idx && idx.files.get(full);
     if (text == null) { line(`${sdkShort(full)}: not in the toolchain`, 'err'); return; }
-    const lang = full.endsWith('.pyi') ? 'py' : 'c';
+    const lang = /\.pyi?$/.test(full) ? 'py' : 'c';
     tabs.push({ path, sdk: full, kind: 'text', lang, size: text.length, ro: true, saved: text, dirty: false, diags: [],
       state: EditorState.create({ doc: text, extensions: extensions(lang, true) }) });
     i = tabs.length - 1;
@@ -1814,6 +1816,7 @@ async function build() {
       const py = Object.fromEntries(Object.entries(srcs).filter(([n]) => n.endsWith('.py')));
       const diags = [];
       if (await compilerReady) {                                 // the device's compiler, in the browser
+        await sdkIndex();
         for (const [name, text] of Object.entries(py)) {
           const r = await askWorker({ type: 'checkPy', name, text });
           for (const d of r.diagnostics || []) diags.push({ ...d, path: `${dir}/${name}` });
@@ -1828,7 +1831,7 @@ async function build() {
         return null;
       }
       let b;
-      try { b = bundlePython(py); } catch (e) { setProblems([{ path: '', line: 0, severity: 'error', message: e.message }]); line(e.message, 'err'); setRun('build failed', 'err'); return null; }
+      try { b = bundlePython(py, 'main.py', pyLibs); } catch (e) { setProblems([{ path: '', line: 0, severity: 'error', message: e.message }]); line(e.message, 'err'); setRun('build failed', 'err'); return null; }
       setProblems(diags);
       line(`built ${app.name}: ${b.modules.join(' + ')} (${b.text.length} bytes)`, 'ok');
       setRun(`built ${app.name}`, 'ok');

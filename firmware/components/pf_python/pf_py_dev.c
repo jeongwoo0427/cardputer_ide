@@ -114,3 +114,15 @@ int pf_py_http_status(int id) { return pf_app_http_status(id); }
 int pf_py_http_redirect(int id) { return pf_app_http_redirect(id); }
 int pf_py_http_close(int id) { return pf_app_http_close(id); }
 void pf_py_http_cleanup(int id) { pf_app_http_cleanup(id); }
+
+int pf_py_strip_new(int gpio, int n, int bpp, int order) { return pf_app_strip_new(gpio, n, bpp, order); }
+int pf_py_strip_set(int id, int i, int r, int g, int b, int w) { return pf_app_strip_set(id, i, r, g, b, w); }
+int pf_py_strip_get(int id, int i, uint8_t rgbw[4]) { return pf_app_strip_get(id, i, rgbw); }
+int pf_py_strip_refresh(int id) { return pf_app_strip_refresh(id); }
+int pf_py_strip_del(int id) { return pf_app_strip_del(id); }
+int pf_py_ir_send_nec(int addr, int cmd) { return pf_app_ir_send_nec((uint16_t)addr, (uint8_t)cmd); }
+int pf_py_ir_send_raw(const uint16_t *us, int count, int carrier_hz) { return pf_app_ir_send_raw(us, count, carrier_hz); }
+int pf_py_ir_rx_start(int gpio) { return pf_app_ir_rx_start(gpio); }
+int pf_py_ir_rx_raw(uint16_t *out, int max, int timeout_ms) { return pf_app_ir_rx_raw(out, max, timeout_ms); }
+int pf_py_ir_rx_nec(uint16_t *addr, uint8_t *cmd, int timeout_ms) { return pf_app_ir_rx_nec(addr, cmd, timeout_ms); }
+void pf_py_ir_rx_stop(void) { pf_app_ir_rx_stop(); }

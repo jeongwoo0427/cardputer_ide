@@ -285,19 +285,20 @@ export function scanPy(text) {
     return out.join('\n').replace(/^\n+|\s+$/g, '');
   };
   const moduleDoc = docAt(0);
-  let cls = null, clsIndent = -1;
+  let cls = null, clsIndent = -1, bodyIndent = -1;
   for (let k = 0; k < L.length; k++) {
     const l = L[k];
     if (!l.trim() || /^\s*#/.test(l)) continue;
     const ind = indentOf(l);
     if (cls && ind <= clsIndent) cls = null;
+    if (cls && bodyIndent < 0) bodyIndent = ind;          // the class body's indent
     let m = /^(\s*)class\s+([A-Za-z_]\w*)\s*(\([^)]*\))?\s*:/.exec(l);
     if (m) {
       if (ind === 0 || cls) { /* top level, or nested in a class (rare) */ }
       if (ind > 0 && !cls) continue;
       const s = { name: m[2], kind: 'class', owner: cls ? cls.name : null, sig: `class ${m[2]}${m[3] || ''}`, doc: docAt(k + 1), line: k + 1 };
       symbols.push(s);
-      if (!cls) { cls = s; clsIndent = ind; }
+      if (!cls) { cls = s; clsIndent = ind; bodyIndent = -1; }
       continue;
     }
     m = /^(\s*)(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/.exec(l);
@@ -315,12 +316,17 @@ export function scanPy(text) {
     }
     // constants: NAME = 1  # doc     NAME: int = 1  # doc     NAME: int  # doc
     m = /^(\s*)([A-Za-z_]\w*)\s*(?::\s*([^=#]+?))?\s*(?:=\s*([^#]*?))?\s*(?:#\s?(.*))?$/.exec(l);
-    if (m && (m[3] || m[4] !== undefined) && (ind === 0 || (cls && ind === clsIndent + 4) || (cls && ind > clsIndent))) {
-      if (cls && ind > clsIndent && ind !== indentOf(L[k])) continue;
-      const owner = cls && ind > clsIndent ? cls.name : null;
+    if (m && (m[3] || m[4] !== undefined) && (ind === 0 || (cls && ind === bodyIndent))) {
+      const owner = cls && ind === bodyIndent ? cls.name : null;
       if (ind > 0 && !owner) continue;
       const val = m[4] !== undefined && m[4] !== '...' ? ` = ${m[4]}` : '';
       symbols.push({ name: m[2], kind: 'const', owner, sig: `${owner ? owner + '.' : ''}${m[2]}${m[3] ? ': ' + m[3].trim() : ''}${val}`, doc: m[5] || '', line: k + 1 });
+      continue;
+    }
+    // attributes set in methods: self.name = ...
+    m = /^\s*self\.([A-Za-z]\w*)\s*(?::[^=]+)?=(?!=)/.exec(l);
+    if (m && cls && ind > bodyIndent && !symbols.some((x) => x.owner === cls.name && x.name === m[1])) {
+      symbols.push({ name: m[1], kind: 'const', owner: cls.name, sig: `${cls.name}.${m[1]}`, doc: '', line: k + 1 });
     }
   }
   return { symbols, doc: moduleDoc };

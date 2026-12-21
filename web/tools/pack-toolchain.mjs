@@ -5,7 +5,8 @@
 //
 //   node tools/pack-toolchain.mjs <xcc dir> <repo sdk/c/include> <out> [pycheck.wasm] [sdk/python]
 // pycheck.wasm (tools/build-pycheck.sh) goes in as /usr/bin/pycheck.wasm; the Python
-// module stubs (*.pyi, for hover info and go to definition) as /cide/python/.
+// module stubs (*.pyi, for hover info and go to definition) as /cide/python/, and the
+// Python libraries (sdk/python/lib/*.py) as /cide/pylib/.
 import { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
@@ -39,6 +40,9 @@ const walkDir = (dir) => {
 };
 walkDir(sdk);
 if (pystubs) for (const name of readdirSync(pystubs)) if (name.endsWith('.pyi')) add('/cide/python/' + name, join(pystubs, name));
+// Python libraries for parts (servo, sensors): the IDE adds the ones an app imports to its bundle
+const pylib = pystubs && join(pystubs, 'lib');
+if (pylib) for (const name of readdirSync(pylib)) if (name.endsWith('.py')) add('/cide/pylib/' + name, join(pylib, name));
 
 const enc = new TextEncoder();
 let size = 8;

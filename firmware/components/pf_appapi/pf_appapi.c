@@ -51,6 +51,7 @@ static void audio_close_all(void);
 void pf_appapi_reset(void)
 {
     pf_app_http_reset();
+    pf_app_parts_reset();
     audio_close_all();
     for (int i = 0; i < MAX_DEV; i++) {
         if (s_dev[i]) {
