@@ -5,7 +5,7 @@ The development environment that the Cardputer serves from `CardputerIDE/www` on
 - Editor: CodeMirror 6, C and Python highlighting, optional Vim keys
 - Compiler: xcc (`cc.wasm`) runs in a browser Web Worker. The file system lives in memory (`src/wasi.js`, a minimal WASI)
 - Calling a function the device doesn't have is reported as an error before upload (`DEVICE_IMPORTS` in `src/compiler.js`, kept in sync with `pf_wasm.c` / `pf_wasm_dev.c`)
-- Sources: `CardputerIDE/src/<app>/` (`main.c` or `main.py`); installed apps: `CardputerIDE/apps/`
+- Apps: any folder with an `app.json` (see Projects below); installed apps: `CardputerIDE/apps/`
 
 | Keys | Action |
 |---|---|
@@ -47,7 +47,7 @@ Defaults (⌘ = mod):
 | Keys | Action |
 |---|---|
 | ⌘↵ / F5 | build & run · ⌘⇧↵ run without building · ⇧F5 / ⌘. stop · ⌘⇧F5 restart |
-| ⌘B | build: compile and check, nothing is uploaded (Install also converts `src/<app>/icon.png` → `CardputerIDE/apps/<app>.icon`) |
+| ⌘B | build: compile and check, nothing is uploaded (Install also converts the project's icon → `CardputerIDE/apps/<id>.icon`) |
 | ⇧⌥F | format document (C: re-indent; all: tabs→spaces, trailing spaces) · ⌘/ comment · ⌃G go to line |
 | ⌘P / ⌘⇧P / F1 | quick open / commands · ⌘, settings · ⌘K ⌘S shortcuts |
 | F12 / ⌘-click | go to definition · ⌥← / ⌥→ back / forward · ⌘K ⌘I info under the cursor · ⌘⌥I add missing #includes |
@@ -62,8 +62,24 @@ Defaults (⌘ = mod):
 
 - **Build** (Ctrl/⌘+B) compiles and checks; nothing goes to the Cardputer.
 - **Run** (Ctrl/⌘+Enter) builds, uploads to a hidden slot (`CardputerIDE/.run`, one app at a time) and runs it there. The app does not show up on the Cardputer's Apps screen.
-- **Install** (toolbar ⤓, `App: Install on Cardputer`, Vim `:install`) puts the build in `CardputerIDE/apps`, the Apps screen. The apps list marks installed apps (✓) and ones changed since they were installed (↻); `App: Remove from Cardputer` takes one off again.
-- Apps live in `CardputerIDE/src/<app>/` and `CardputerIDE/src/tutorials/<app>/`.
+- **Install** (toolbar ⤓, `App: Install on Cardputer`, Vim `:install`) puts the build in `CardputerIDE/apps`, the Apps screen, with the app's name. The project label marks installed apps (✓) and ones changed since they were installed (↻); `App: Remove from Cardputer` takes one off again.
+
+## Projects
+
+An app is a folder with an `app.json`, anywhere on the SD card:
+
+```json
+{ "name": "Snake Game", "id": "snake", "main": "main.c", "icon": "icon.png" }
+```
+
+| Field | |
+|---|---|
+| `name` | shown in the IDE and on the Cardputer's Apps screen (its font has A-Z only: other letters show as `?`) |
+| `id` | the installed file `CardputerIDE/apps/<id>.wasm` / `.py`: letters, numbers, `_`, `-` (made from the name when left out) |
+| `main` | the start file. `.c`: every `.c` / `.h` under the folder is built, sub-folders too (a sub-folder with its own `app.json` is a separate app). `.py`: runs this file; it imports the `.py` files next to it |
+| `icon` | optional picture for the Apps screen (`icon.png` next to `app.json` is used too) |
+
+Build, Run and Install act on the project of the open file: the nearest `app.json` above it. The label next to the logo shows that project (click it for Run, Build, Install, Open app.json, Go to Project…); a file outside any project (an SDK header, settings.json) keeps the last one, shown as "last used". The status bar shows the open file's own project. **App: New App…** makes a folder with an `app.json` and a start file; **App: Go to Project…** (or `@` in the command palette) lists every project on the card. Project folders show `▣` and their name in the explorer.
 
 ## Device API
 

@@ -81,8 +81,8 @@ SD card, `CardputerIDE/`:
 | Path | Contents |
 |---|---|
 | `www/` | the web IDE (gzipped files) |
-| `src/<app>/`, `src/tutorials/<app>/` | app sources |
-| `apps/` | installed apps (`.wasm`, `.py`, `.elf`, `.icon`): the Apps screen |
+| `src/`, `src/tutorials/` | app sources (an app is any folder with an `app.json`; new ones go here) |
+| `apps/` | installed apps (`.wasm`, `.py`, `.elf`, `.icon`, `.json` with the name): the Apps screen |
 | `.run/` | the app started with Run (not installed) |
 | `ide/settings.json` | IDE settings and key bindings |
 | `logs/`, `recordings/` | files written by the Tools |

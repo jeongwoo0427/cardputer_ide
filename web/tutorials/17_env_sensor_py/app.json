@@ -1,0 +1,5 @@
+{
+  "name": "17 ENV Sensor (Python)",
+  "id": "17_env_sensor_py",
+  "main": "main.py"
+}

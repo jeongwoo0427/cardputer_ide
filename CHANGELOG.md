@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.15.0
+
+- WebIDE projects: an app is any folder with an `app.json` (`name`, `id`, `main`, `icon`), anywhere on the SD card. Build, Run and Install act on the project of the open file (the nearest app.json above it); a file outside any project keeps the last one
+- The app list (title bar drop-down and the Apps side view) is gone. In its place, a project label shows the target with Run / Build / Install / Open app.json / Go to Project…; the status bar shows the open file's project; project folders show their name in the explorer
+- C apps build every .c / .h under the project folder, sub-folders included; Python apps start at the `main` file
+- App: Go to Project… (`@` in the command palette) lists every project on the SD card; New App asks for a name, an ID and a folder
+- Existing app folders and the tutorials get an `app.json` the first time the new IDE opens
+- Cardputer Apps screen shows the app's name from `app.json` (written at install as `apps/<id>.json`)
+
 ## 0.14.1
 
 - WebIDE: UI scale for the whole IDE, text included (Settings > Editor > UI scale, or ⌘= / ⌘- / ⌘0), kept per browser. Touch screens start at 125%

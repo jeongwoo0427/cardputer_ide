@@ -1,0 +1,5 @@
+{
+  "name": "09 Battery (C)",
+  "id": "09_battery_c",
+  "main": "main.c"
+}

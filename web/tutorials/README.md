@@ -9,7 +9,7 @@ lesson comes twice, with the same topic and the same behaviour:
 - `NN_topic_py` in MicroPython, using `machine` (Pin, PWM, ADC, I2C, I2S), `framebuf`,
   and two board modules: `lcd` (the screen) and `cardputer` (keys, pins, chips)
 
-Open a lesson's `main.c` or `main.py` and press **Run** (Ctrl/Cmd+Enter). Run builds the
+Each lesson folder is a project with its own `app.json`. Open a lesson's `main.c` or `main.py` and press **Run** (Ctrl/Cmd+Enter). Run builds the
 app and starts it on the Cardputer without adding it to the Apps screen; use
 **App: Install on Cardputer** if you want to keep one there.
 

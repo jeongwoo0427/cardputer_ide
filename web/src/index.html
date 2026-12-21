@@ -11,7 +11,7 @@
 <div id="titlebar">
   <span class="brand" title="CardputerIDE"><svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg"><rect x="2" y="5" width="28" height="22" rx="4" fill="#e87518"/><rect x="5" y="8" width="22" height="10" rx="1.5" fill="#14161d"/><path d="M11 11l-2.5 2 2.5 2M21 11l2.5 2-2.5 2M17.5 10.5l-3 5" fill="none" stroke="#ffb46b" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><g fill="#14161d" opacity=".55"><rect x="6" y="20" width="3" height="2" rx=".5"/><rect x="10.5" y="20" width="3" height="2" rx=".5"/><rect x="15" y="20" width="3" height="2" rx=".5"/><rect x="19.5" y="20" width="3" height="2" rx=".5"/><rect x="24" y="20" width="2" height="2" rx=".5"/><rect x="8" y="23" width="16" height="1.6" rx=".5"/></g></svg><span>CardputerIDE</span></span>
   <div id="runbar">
-    <select id="appsel" title="App to build and run"></select>
+    <button id="projbtn" title="Project"></button>
     <button id="build" class="tb" title="Build: compile and check (⌘B)"><svg viewBox="0 0 16 16"><path d="M3 2h7l3 3v9H3z M10 2v3h3" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M5.5 9.5l1.5 1.5 3-3.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></button>
     <button id="install" class="tb" title="Install on Cardputer (Apps screen)"><svg viewBox="0 0 16 16"><path d="M8 2v8 M4.5 6.5L8 10l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M3 11.5v2h10v-2" fill="none" stroke="currentColor" stroke-width="1.2"/></svg></button>
     <button id="run" class="tb run" title="Run without installing (⌘Enter)"><svg viewBox="0 0 16 16"><path d="M4 2.5v11l9-5.5z" fill="currentColor"/></svg></button>
@@ -27,7 +27,6 @@
 <div id="main">
   <nav id="activity">
     <button data-view="explorer" class="active" title="Explorer (⌘⇧E)"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z M14 3v5h5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
-    <button data-view="apps" title="Apps (⌘⇧D)"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M14.5 13.5v6l5-3z" fill="currentColor"/></svg></button>
     <button data-view="device" title="Device"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" stroke="currentColor" stroke-width="1.5"/></svg></button>
     <span class="grow"></span>
     <button id="settingsbtn" title="Settings (⌘,)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
@@ -45,15 +44,6 @@
       <div class="sectionhead">SD CARD <span id="sdinfo"></span></div>
       <div id="tree" tabindex="0"></div>
       <input type="file" id="filepick" multiple hidden>
-    </section>
-    <section id="view-apps" class="view" hidden>
-      <div class="viewhead"><span>APPS</span><span class="grow"></span><button class="ib" id="newapp2" title="New App…">＋</button></div>
-      <div class="sectionhead">SOURCES <span class="dim">CardputerIDE/src</span></div>
-      <div id="applist"></div>
-      <div class="sectionhead" id="tuthead" hidden>TUTORIALS <span class="dim">CardputerIDE/src/tutorials</span></div>
-      <div id="tutlist"></div>
-      <div class="sectionhead">INSTALLED ON CARDPUTER <span class="dim">CardputerIDE/apps</span></div>
-      <div id="builtlist"></div>
     </section>
     <section id="view-device" class="view" hidden>
       <div class="viewhead"><span>DEVICE</span></div>

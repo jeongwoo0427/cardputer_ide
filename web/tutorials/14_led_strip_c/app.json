@@ -1,0 +1,5 @@
+{
+  "name": "14 LED Strip (C)",
+  "id": "14_led_strip_c",
+  "main": "main.c"
+}

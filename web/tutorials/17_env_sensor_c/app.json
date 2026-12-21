@@ -1,0 +1,5 @@
+{
+  "name": "17 ENV Sensor (C)",
+  "id": "17_env_sensor_c",
+  "main": "main.c"
+}

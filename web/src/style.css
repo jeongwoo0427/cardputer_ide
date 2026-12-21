@@ -48,8 +48,19 @@ svg { width: calc(16px * var(--s)); height: calc(16px * var(--s)); display: bloc
 #welcome h1.welcome-brand svg { width: calc(64px * var(--s)); height: calc(64px * var(--s)); }
 #runbar { display: flex; align-items: center; gap: calc(2px * var(--s)); background: var(--surface); border: 1px solid var(--border);
   border-radius: calc(5px * var(--s)); padding: 1px calc(3px * var(--s)); }
-#appsel { background: transparent; color: var(--fg); border: 0; font: inherit; padding: calc(3px * var(--s)) calc(4px * var(--s)); max-width: calc(180px * var(--s)); }
-#appsel option { background: var(--surface); }
+#projbtn { display: inline-flex; align-items: center; gap: calc(6px * var(--s)); padding: calc(3px * var(--s)) calc(8px * var(--s));
+  border-radius: calc(4px * var(--s)); max-width: calc(240px * var(--s)); white-space: nowrap; }
+#projbtn:hover { background: var(--hover); }
+#projbtn::before { content: "▣"; color: var(--orange); }
+#projbtn .pname { overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--fg-strong); }
+#projbtn .plang { color: var(--dim); font-size: calc(11px * var(--s)); }
+#projbtn .pinst { color: #6cc070; font-size: calc(11px * var(--s)); } #projbtn .pinst.stale { color: var(--warn); }
+#projbtn.outside .pname { color: var(--dim); font-style: italic; }
+#projbtn.outside::after { content: "last used"; color: var(--dim2); font-size: calc(10px * var(--s)); }
+.row.proj .ficon, .row.proj .name { color: #e8b46b; }
+.row.proj .name { flex: none; }
+.row .pjname { color: var(--dim); margin-left: calc(8px * var(--s)); font-size: calc(11px * var(--s)); overflow: hidden; text-overflow: ellipsis; flex: 1 1 0; min-width: 0; }
+#sb-app.dim { opacity: .7; }
 .tb { padding: calc(4px * var(--s)) calc(6px * var(--s)); border-radius: calc(4px * var(--s)); color: var(--fg); }
 .tb:hover:not(:disabled) { background: var(--hover); }
 .tb.run { color: var(--run); } .tb.stop { color: var(--stop); }

@@ -1,8 +1,8 @@
 // CardputerIDE web IDE (VS Code style).
 // Everything goes through the device's generic API (/fs, /apps, /run, /log,
 // /stop, /info, /auth), so IDE features can grow without new firmware.
-//   sources: /CardputerIDE/src/<app>/  (C: *.c *.h, Python: main.py + modules)
-//   builds:  /CardputerIDE/apps/<app>.wasm | .py   (one file per app)
+//   apps:    any folder with an app.json (name, id, start file); new ones go to /CardputerIDE/src
+//   builds:  /CardputerIDE/apps/<id>.wasm | .py, <id>.json (the name), <id>.icon
 import { EditorState, Compartment } from '@codemirror/state';
 import { EditorView, hoverTooltip, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab, toggleComment, deleteTrailingWhitespace, undo } from '@codemirror/commands';
@@ -374,7 +374,7 @@ function renderTabs() {
     else d.append(fileIcon(baseName(t.path), false), el('span', null, baseName(t.path)));
     if (t.sdk) { const h = el('span', 'hint ro', '🔒 SDK'); h.title = `${t.sdk} (inside the IDE's toolchain, read-only)`; d.append(h); }
     else if (t.ro) { const h = el('span', 'hint ro', '🔒 read-only'); h.title = 'Click to allow editing'; h.onclick = (e) => { e.stopPropagation(); unlockTab(t); }; d.append(h); }
-    if (tabs.filter((o) => baseName(o.path) === baseName(t.path)).length > 1) d.append(el('span', 'hint', parentOf(t.path).split('/').pop()));
+    if (tabs.filter((o) => baseName(o.path) === baseName(t.path)).length > 1) d.append(el('span', 'hint', cachedProjectOf(t.path)?.name || parentOf(t.path).split('/').pop()));
     const x = el('span', 'x');
     x.onclick = (e) => { e.stopPropagation(); closeTab(t); };
     d.append(x);
@@ -407,11 +407,8 @@ function switchTab(i) {
   } else if (t) {
     showViewer(t);
   }
-  if (t && t.path.startsWith('/')) {
-    const app = appOfPath(t.path);
-    if (app) setApp(app);
-    revealInTree(t.path);
-  }
+  if (t && t.path.startsWith('/')) revealInTree(t.path);
+  syncProject();
   renderTabs();
 }
 
@@ -518,7 +515,8 @@ async function saveTab(t, auto = false) {
     if (t.path === SETTINGS_PATH) { settings = parseSettings(text); localStorage.setItem('cide.settings', JSON.stringify(settings)); applySettings(); }
     t.saved = text;
     liveFiles.set(t.path, text);
-    { const a = appOfPath(t.path); if (a && apps.find((x) => x.name === a)?.built && !isChanged(a)) { localStorage.setItem(changedKey(a), '1'); renderApps(); } }
+    if (baseName(t.path) === APP_JSON) { projCache.delete(parentOf(t.path)); syncProject(); }
+    projectOf(t.path).then((p) => { if (p && isBuilt(p) && !isChanged(p.id)) { localStorage.setItem(changedKey(p.id), '1'); renderProject(); } });
     t.dirty = tabText(t) !== text;            // typed on while it was being written
     if (!t.dirty) localStorage.removeItem('cide.draft:' + t.path);
     renderTabs();
@@ -672,6 +670,7 @@ async function loadDir(path) {
       kids.push(p);
     }
     n.children = kids;
+    projCache.delete(path);                 // its app.json may have come or gone
   } catch (e) {
     n.children = [];
     line(e.message, 'err');
@@ -679,7 +678,7 @@ async function loadDir(path) {
 }
 async function refreshDir(path) {
   const n = nodes.get(path);
-  if (n && n.children) { await loadDir(path); renderTree(); renderApps(); }
+  if (n && n.children) { await loadDir(path); renderTree(); syncProject(); }
 }
 async function expand(path, open = true) {
   const n = nodes.get(path);
@@ -721,7 +720,14 @@ function renderTree() {
       row.append(fileIcon(c.name, c.dir, c.open), el('span', 'name', c.name));
       if (sys && parentOf(p) !== '/' && !isSystem(parentOf(p))) row.append(el('span', 'lock', '🔒'));
       if (!c.dir) row.append(el('span', 'size', fmtSize(c.size)));
-      if (c.dir && parentOf(p) === SRC) row.querySelector('.name').style.color = '#e8b46b';
+      if (c.dir && isProjectDir(p)) {                 // a project: its name from app.json
+        row.classList.add('proj');
+        row.querySelector('.name').style.color = '#e8b46b';
+        row.querySelector('.name').textContent = `▣ ${c.name}`;
+        const pj = projCache.get(p);
+        if (pj) { if (pj.name !== c.name) row.append(el('span', 'pjname', pj.name)); row.title = `App "${pj.name}" (${pj.lang === 'py' ? 'Python' : 'C'})`; }
+        else if (!projCache.has(p)) projectAt(p).then((x) => { if (x) renderTree(); });
+      }
       tree.appendChild(row);
       if (c.dir && c.open) walk(p, depth + 1);
     }
@@ -771,19 +777,20 @@ $('tree').addEventListener('contextmenu', (e) => {
 function treeMenu(p, x, y) {
   const n = nodes.get(p);
   const dir = n.dir ? p : parentOf(p);
-  const isApp = n.dir && apps.some((a) => a.dir === p);
+  const isApp = n.dir && isProjectDir(p);
   const items = [
     ['New File…', () => newFile(dir)],
     ['New Folder…', () => newFolder(dir)],
     ['Upload Files…', () => pickUpload(dir)],
     '-',
   ];
-  if (isApp) items.push(['▶ Run App', () => { setApp(baseName(p)); run(); }], ['Build App (check)', () => { setApp(baseName(p)); build(); }],
-    ['Install on Cardputer', () => { setApp(baseName(p)); installApp(); }], '-');
+  const target = async () => { const x = await projectAt(p); if (x) { project = x; renderProject(); } return x; };
+  if (isApp) items.push(['▶ Run App', async () => { if (await target()) run(); }], ['Build App (check)', async () => { if (await target()) build(); }],
+    ['Install on Cardputer', async () => { if (await target()) installApp(); }], '-');
   if (!n.dir) items.push(['Open', () => openFile(p)], ['Download', () => download(p)]);
   if (p !== '/') {
     items.push(['Rename…', () => renamePath(p), 'F2'], ['Copy Path', () => navigator.clipboard.writeText(p)], '-');
-    if (isApp) items.push(['Delete App…', () => deleteApp(baseName(p)), '', true]);
+    if (isApp) items.push(['Delete App…', () => deleteProject(p), '', true]);
     else items.push(['Delete', () => deletePath(p), 'Del', true]);
   }
   items.push('-', ['Refresh', () => refreshDir(dir)]);
@@ -821,7 +828,7 @@ async function newFile(dir) {
     selected = p;
     renderTree();
     if (!name.endsWith('/')) openFile(p);
-    if (p.startsWith(SRC + '/')) await loadApps();
+    if (baseName(p) === APP_JSON) await refreshProjects();
   } catch (e) { line(e.message, 'err'); }
 }
 async function newFolder(dir) {
@@ -841,7 +848,7 @@ async function renamePath(p) {
     await loadDir(parentOf(p));
     selected = to;
     renderTree(); renderTabs();
-    if (parentOf(p) === SRC) await loadApps(); else renderApps();
+    await refreshProjects();
   } catch (e) { line(e.message, 'err'); }
 }
 async function deletePath(p) {
@@ -855,7 +862,7 @@ async function deletePath(p) {
     await loadDir(parentOf(p));
     selected = parentOf(p);
     renderTree();
-    if (p.startsWith(SRC + '/') || p.startsWith(APPS)) await loadApps();
+    await refreshProjects();
     line(`deleted ${p}`, 'dim');
   } catch (e) { line(e.message, 'err'); }
 }
@@ -887,7 +894,7 @@ async function uploadFiles(dir, files) {
   if (n) n.open = true;
   for (const d of new Set(files.map(({ rel }) => parentOf(join(dir, rel))))) if (nodes.get(d) && d !== dir) await loadDir(d);
   renderTree();
-  if (dir.startsWith('/CardputerIDE')) await loadApps();
+  await refreshProjects();
 }
 async function entriesToFiles(items) {
   const out = [];
@@ -950,7 +957,7 @@ $('sidebar').addEventListener('drop', async (e) => {
     try {
       await fsMove(from, to);
       for (const t of tabs) if (t.path === from || t.path.startsWith(from + '/')) t.path = to + t.path.slice(from.length);
-      await loadDir(parentOf(from)); await loadDir(dir); renderTree(); renderTabs(); await loadApps();
+      await loadDir(parentOf(from)); await loadDir(dir); renderTree(); renderTabs(); await refreshProjects();
     } catch (err) { line(err.message, 'err'); }
     return;
   }
@@ -975,21 +982,143 @@ function selectedDir() {
   return !n ? '/' : n.dir ? n.path : parentOf(n.path);
 }
 
-/* ================= apps ================= */
+/* ================= projects =================
+ * A project is a folder with an app.json, anywhere on the SD card:
+ *   { "name": "Snake Game", "id": "snake", "main": "main.c", "icon": "icon.png" }
+ *   name  shown in the WebIDE and on the Cardputer's Apps screen
+ *   id    the installed file, CardputerIDE/apps/<id>.wasm or .py (letters, numbers, _ -)
+ *   main  the start file: .c builds every .c / .h under the folder (sub-folders too, not
+ *         nested projects); .py starts there and imports from its folder
+ *   icon  optional picture for the Apps screen (icon.png next to app.json is used too)
+ * Build / Run / Install act on the project of the open file; a file outside any project
+ * (an SDK header, settings.json) keeps the last one. */
+const APP_JSON = 'app.json';
+const TUT = `${SRC}/tutorials`;           // the tutorials: src/tutorials/<lesson>/
+const projCache = new Map();              // folder -> project, or null (no app.json there)
+let project = null;                       // the target of Build / Run / Install
+let fileProject;                          // the open file's project (null: none)
+const slugId = (s) => String(s).toLowerCase().replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 32);
+const changedKey = (id) => 'cide.changed:' + id;   // "changed since it was installed"
+const isChanged = (id) => localStorage.getItem(changedKey(id)) === '1';
+const isProjectDir = (dir) => (nodes.get(dir)?.children || []).includes(join(dir, APP_JSON));
+const isBuilt = (p) => !!p && ['wasm', 'py', 'elf'].some((x) => (nodes.get(APPS)?.children || []).includes(`${APPS}/${p.id}.${x}`));
 
-let apps = [];            // [{name, lang, dir, tutorial, built}]
-let currentApp = localStorage.getItem('cide.app') || '';
-const TUT = `${SRC}/tutorials`;           // tutorial apps: src/tutorials/<name>/
-const appDir = (name) => (apps.find((a) => a.name === name) || {}).dir || `${SRC}/${name}`;
-const appMain = (a) => `${a.dir}/${a.lang === 'py' ? 'main.py' : 'main.c'}`;
-const appOfPath = (p) => {
-  let best = null;
-  for (const a of apps) if (p.startsWith(a.dir + '/') && (!best || a.dir.length > best.dir.length)) best = a;
-  return best ? best.name : null;
-};
-// "changed since it was installed" marks (the Cardputer's copy is older than the sources)
-const changedKey = (name) => 'cide.changed:' + name;
-const isChanged = (name) => localStorage.getItem(changedKey(name)) === '1';
+async function readProject(dir) {
+  let j = {}, error = '';
+  try {
+    j = JSON.parse(await fsRead(join(dir, APP_JSON)));
+    if (!j || typeof j !== 'object' || Array.isArray(j)) { j = {}; error = 'app.json: not a JSON object'; }
+  } catch (e) { error = `app.json: ${e.message}`; }
+  const id = NAME_RE.test(j.id || '') ? j.id : slugId(j.name || '') || slugId(baseName(dir)) || 'app';
+  if (j.id && !NAME_RE.test(j.id)) error ||= `app.json: "id" takes 1-32 letters, numbers, _ or - (using "${id}")`;
+  let main = typeof j.main === 'string' ? j.main.trim().replace(/^\.?\//, '') : '';
+  if (!main) {
+    if (!nodes.get(dir)?.children) await loadDir(dir);
+    const names = dirNames(dir) || [];
+    main = names.includes('main.c') ? 'main.c' : names.find((n) => n.endsWith('.c')) || (names.includes('main.py') ? 'main.py' : 'main.c');
+  }
+  const icon = typeof j.icon === 'string' && j.icon.trim() ? join(dir, j.icon.trim().replace(/^\.?\//, '')) : null;
+  return { dir, id, name: String(j.name || id).slice(0, 64), main: join(dir, main), lang: /\.py$/i.test(main) ? 'py' : 'c', icon, error };
+}
+// the project whose app.json is in dir, or null
+async function projectAt(dir) {
+  if (projCache.has(dir)) return projCache.get(dir);
+  const n = nodes.get(dir);
+  if (n && !n.dir) return null;
+  if (n && !n.children) await loadDir(dir);
+  let has;
+  if (n) has = isProjectDir(dir);
+  else { try { await fsRead(join(dir, APP_JSON)); has = true; } catch { return null; } }   // not in the tree yet
+  const p = has ? await readProject(dir) : null;
+  if (n) projCache.set(dir, p);
+  return p;
+}
+// the nearest app.json above a file
+async function projectOf(path) {
+  for (let d = parentOf(path); ; d = parentOf(d)) {
+    const p = await projectAt(d);
+    if (p) return p;
+    if (d === '/') return null;
+  }
+}
+// what is known already (no SD card access): for tab labels
+function cachedProjectOf(path) {
+  for (let d = parentOf(path); ; d = parentOf(d)) {
+    const p = projCache.get(d);
+    if (p) return p;
+    if (d === '/') return null;
+  }
+}
+function forgetProjects(prefix = '/') {
+  for (const k of [...projCache.keys()]) if (k === prefix || k.startsWith(prefix === '/' ? '/' : prefix + '/')) projCache.delete(k);
+}
+// the open file decides the target; outside a project the last one stays
+async function syncProject() {
+  const t = activeTab();
+  fileProject = t && t.path.startsWith('/') && !t.sdk ? await projectOf(t.path) : null;
+  if (fileProject) project = fileProject;
+  else if (project) project = (await projectAt(project.dir)) || null;
+  if (project) localStorage.setItem('cide.project', project.dir);
+  renderProject();
+  if (project && project.error && fileProject === project) setRun(project.error, 'warn');
+}
+async function refreshProjects() {
+  forgetProjects();
+  if (nodes.get(APPS)?.children) await loadDir(APPS);
+  await syncProject();
+  renderTree();
+}
+function renderProject() {
+  const b = $('projbtn');
+  b.innerHTML = '';
+  if (project) {
+    b.append(el('span', 'pname', project.name));
+    if (!/\((C|Python)\)$/.test(project.name)) b.append(el('span', 'plang', project.lang === 'py' ? 'Python' : 'C'));
+    if (isBuilt(project)) b.append(el('span', 'pinst' + (isChanged(project.id) ? ' stale' : ''), isChanged(project.id) ? '↻' : '✓'));
+    b.title = `Build, Run and Install act on this project\n${project.dir.slice(1)}/${APP_JSON}` +
+      (fileProject === project ? '' : '\n(the open file is not in a project: the last one stays)');
+  } else {
+    b.append(el('span', 'pname dim', 'No project'));
+    b.title = 'Open a file of a project (a folder with an app.json), or make one: New App…';
+  }
+  b.classList.toggle('outside', !!project && fileProject !== project);
+  const s = $('sb-app');
+  const t = activeTab();
+  if (!t) { s.textContent = ''; s.title = ''; return; }
+  s.classList.toggle('dim', !fileProject);
+  s.textContent = fileProject ? `▣ ${fileProject.name}` : '▢ not in a project';
+  s.title = fileProject ? `${baseName(t.path)} belongs to ${fileProject.name}  (${fileProject.dir.slice(1)})`
+    : `${baseName(t.path)} is in no project${project ? `: Build and Run use ${project.name}` : ''}`;
+}
+function projectMenu(x, y) {
+  const p = project;
+  const items = [];
+  if (p) {
+    items.push(['▶ Run', () => run(), 'F5'], ['Build (check)', () => build(), '⌘B'],
+      [isBuilt(p) ? 'Install on Cardputer again' : 'Install on Cardputer', () => installApp()]);
+    if (isBuilt(p)) items.push(['Remove from Cardputer', () => uninstallApp()]);
+    items.push('-', ['Open app.json', () => openFile(join(p.dir, APP_JSON))], ['Open Start File', () => openFile(p.main)],
+      ['Reveal in Explorer', () => { showView('explorer'); expand(p.dir, true); revealInTree(join(p.dir, APP_JSON)); }], '-');
+  }
+  items.push(['Go to Project…', () => openPalette('@')], ['New App…', () => newApp()]);
+  ctxMenu(items, x, y);
+}
+$('projbtn').onclick = (e) => { e.stopPropagation(); const r = $('projbtn').getBoundingClientRect(); projectMenu(r.left, r.bottom + 2); };
+$('install').onclick = () => installApp();
+
+// every app.json on the SD card (for Go to Project…)
+async function findProjects() {
+  const out = [];
+  const skip = new Set([APPS, '/CardputerIDE/ide', '/CardputerIDE/.run']);
+  const walk = async (d, depth) => {
+    if (depth > 6 || skip.has(d)) return;
+    if (!nodes.get(d)?.children) await loadDir(d);
+    if (isProjectDir(d)) { const p = await projectAt(d); if (p) out.push(p); }
+    for (const c of nodes.get(d)?.children || []) if (nodes.get(c).dir && !baseName(c).startsWith('.')) await walk(c, depth + 1);
+  };
+  await walk('/', 0);
+  return out;
+}
 
 /* tutorials: bundled from web/tutorials, written to src/tutorials on first open.
    /CardputerIDE/.tutorials remembers the version written, and "off" once the user
@@ -1036,134 +1165,86 @@ async function restoreTutorials() {
   try {
     await writeTutorials();
     renderTabs();
-    await loadApps();
+    await refreshProjects();
     line('tutorials restored', 'ok');
   } catch (e) { line(e.message, 'err'); }
 }
 
-async function loadApps() {
-  if (!nodes.get('/').children) await loadDir('/');
-  if (!nodes.get('/CardputerIDE')) { try { await fsMkdir('/CardputerIDE'); } catch { /* no SD */ } await loadDir('/'); }
-  if (!nodes.get('/CardputerIDE').children) await loadDir('/CardputerIDE');
-  if (!nodes.get(SRC)) { try { await fsMkdir(SRC); } catch { /* no SD */ } await loadDir('/CardputerIDE'); }
-  await loadDir(SRC);
-  const list = [];
-  const scan = async (parent, tutorial) => {
+// Once: an app.json for every app folder made before projects (src/<app>, the tutorials).
+const PROJ_MARK = '/CardputerIDE/ide/.projects';
+async function migrateProjects() {
+  try { await fsRead(PROJ_MARK); return; } catch { /* not done yet */ }
+  let n = 0;
+  const scan = async (parent) => {
+    await loadDir(parent);
     for (const p of nodes.get(parent)?.children || []) {
-      const n = nodes.get(p);
-      if (!n.dir || !NAME_RE.test(n.name) || (!tutorial && p === TUT)) continue;
+      const c = nodes.get(p);
+      if (!c.dir || p === TUT) continue;
       await loadDir(p);
-      const files = (n.children || []).map(baseName);
-      if (!files.some((f) => f === 'main.py' || f.endsWith('.c'))) continue;
-      if (list.some((a) => a.name === n.name)) continue;          // one app per name
-      list.push({ name: n.name, dir: p, tutorial,
-        lang: files.includes('main.py') && !files.some((f) => f.endsWith('.c')) ? 'py' : 'c' });
+      const files = (c.children || []).map(baseName);
+      if (files.includes(APP_JSON) || !files.some((f) => f === 'main.py' || f.endsWith('.c'))) continue;
+      const bundled = parent === TUT ? TUTORIALS.files[`${c.name}/${APP_JSON}`] : null;
+      const main = files.includes('main.c') ? 'main.c' : files.find((f) => f.endsWith('.c')) || 'main.py';
+      const id = NAME_RE.test(c.name) ? c.name : slugId(c.name) || 'app';
+      await fsWrite(join(p, APP_JSON), bundled || `${JSON.stringify({ name: c.name, id, main }, null, 2)}\n`);
+      await loadDir(p);
+      n++;
     }
   };
-  await scan(SRC, false);
-  if (nodes.get(TUT)) { await loadDir(TUT); await scan(TUT, true); }
-  apps = list;
-  if (nodes.get(APPS)) await loadDir(APPS);
-  const builtNames = new Set((nodes.get(APPS)?.children || []).map((p) => baseName(p).replace(/\.(wasm|py|elf)$/, '')));
-  for (const a of apps) a.built = builtNames.has(a.name);
-  renderApps();
+  if (nodes.get(SRC)) await scan(SRC);
+  if (nodes.get(TUT)) await scan(TUT);
+  await fsWrite(PROJ_MARK, 'app.json added to the app folders\n');
+  if (n) line(`projects: added an app.json to ${n} app folder(s). An app is now any folder with an app.json (name, id, start file).`, 'dim');
 }
-function renderApps() {
-  const sel = $('appsel');
-  sel.innerHTML = '';
-  for (const a of apps) sel.add(new Option(`${a.name}  (${a.lang === 'py' ? 'Python' : 'C'})`, a.name));
-  sel.add(new Option('+ New App…', '__new'));
-  if (!apps.some((a) => a.name === currentApp)) currentApp = apps[0] ? apps[0].name : '';
-  sel.value = currentApp || '__new';
-  const a = apps.find((x) => x.name === currentApp);
-  $('sb-app').textContent = a ? `⚙ ${a.name} · ${a.lang === 'py' ? 'Python' : 'C'}` : 'no app';
-  const list = $('applist'), tut = $('tutlist');
-  list.innerHTML = '';
-  tut.innerHTML = '';
-  for (const x of apps) {
-    const r = el('div', 'approw' + (x.name === currentApp ? ' current' : ''));
-    const lg = el('span', 'lang', x.lang === 'py' ? 'py' : 'C');
-    lg.style.color = x.lang === 'py' ? '#ffca28' : '#519aba';
-    const acts = el('span', 'acts');
-    const stale = x.built && isChanged(x.name);
-    const btns = [['▶', 'Run (not installed on the Cardputer)', () => { setApp(x.name); run(); }],
-      [stale ? '↻' : '⤓', stale ? 'Update on Cardputer (changed since it was installed)' : x.built ? 'Install on Cardputer again' : 'Install on Cardputer',
-        () => { setApp(x.name); installApp(); }]];
-    if (x.built) btns.push(['⏏', 'Remove from Cardputer (keeps the sources)', () => uninstallApp(x.name)]);
-    if (!x.tutorial) btns.push(['🗑', 'Delete app', () => deleteApp(x.name)]);
-    for (const [t, title, fn] of btns) {
-      const b = el('button', 'ib', t);
-      b.title = title;
-      b.onclick = (e) => { e.stopPropagation(); fn(); };
-      acts.append(b);
-    }
-    const name = el('span', null, x.name);
-    const badge = x.built ? el('span', 'inst' + (stale ? ' stale' : ''), stale ? '↻' : '✓') : null;
-    if (badge) badge.title = stale ? 'installed on the Cardputer, sources changed since' : 'installed on the Cardputer';
-    r.append(lg, name, ...(badge ? [badge] : []), acts);
-    r.onclick = () => { setApp(x.name); openFile(appMain(x)); };
-    (x.tutorial ? tut : list).append(r);
-  }
-  $('tuthead').hidden = !apps.some((a) => a.tutorial);
-  const built = $('builtlist');
-  built.innerHTML = '';
-  const bn = nodes.get(APPS);
-  for (const p of (bn && bn.children) || []) {
-    const n = nodes.get(p);
-    if (n.dir) continue;
-    const r = el('div', 'approw');
-    r.append(fileIcon(n.name, false), el('span', null, n.name), el('span', 'dim', fmtSize(n.size)));
-    r.onclick = () => { showView('explorer'); revealInTree(p); };
-    built.append(r);
-  }
-}
-function setApp(name) {
-  if (!name || name === currentApp) return;
-  currentApp = name;
-  localStorage.setItem('cide.app', name);
-  renderApps();
-}
-$('appsel').onchange = (e) => { if (e.target.value === '__new') { e.target.value = currentApp; newApp(); } else setApp(e.target.value); };
-$('newapp2').onclick = () => newApp();
-$('install').onclick = () => installApp();
 
+const APP_FILE = { c: 'main.c', py: 'main.py' };
 async function newApp() {
   const f = el('div');
-  const n = el('input'); n.placeholder = 'blink';
+  const n = el('input'); n.placeholder = 'Snake Game';
+  const idIn = el('input'); idIn.placeholder = 'snake_game';
+  n.oninput = () => { if (!idIn.dataset.own) idIn.value = slugId(n.value); };
+  idIn.oninput = () => { idIn.dataset.own = '1'; };
   const lang = el('select'); for (const [v, t] of [['c', 'C (compiled in the browser)'], ['py', 'Python (MicroPython)']]) lang.add(new Option(t, v));
   const tpl = el('select'); for (const t of ['hello', 'blink', 'empty']) tpl.add(new Option(t, t));
-  f.append(el('label', null, 'Name (letters, numbers, _ and -)'), n, el('label', null, 'Language'), lang, el('label', null, 'Template'), tpl);
+  const where = el('input'); where.value = SRC;
+  f.append(el('label', null, 'Name (shown on the Cardputer, whose font has A-Z only)'), n,
+    el('label', null, 'ID (the folder and the installed file: letters, numbers, _ and -)'), idIn,
+    el('label', null, 'Language'), lang, el('label', null, 'Template'), tpl, el('label', null, 'In the folder'), where);
   if (!(await modal({ title: 'New App', body: f, ok: 'Create' }))) return;
-  const name = n.value.trim();
-  if (!NAME_RE.test(name)) { await modal({ title: 'New App', body: 'Use 1-32 letters, numbers, _ or -.', cancel: false }); return; }
-  if (apps.some((a) => a.name === name)) { setApp(name); return; }
+  const id = idIn.value.trim() || slugId(n.value);
+  const name = n.value.trim() || id;
+  const base = (where.value.trim() || SRC).replace(/\/+$/, '') || '/';
+  if (!NAME_RE.test(id)) { await modal({ title: 'New App', body: 'The ID takes 1-32 letters, numbers, _ or -.', cancel: false }); return; }
+  if (!base.startsWith('/')) { await modal({ title: 'New App', body: 'The folder starts with / (the SD card), like /CardputerIDE/src.', cancel: false }); return; }
+  const dir = join(base, id);
+  try { await fsList(dir); await modal({ title: 'New App', body: `${dir.slice(1)} is there already.`, cancel: false }); return; } catch { /* free */ }
   const py = lang.value === 'py';
   const T = py ? PY_TEMPLATES : TEMPLATES;
-  const file = `${SRC}/${name}/${py ? 'main.py' : 'main.c'}`;
+  const main = join(dir, APP_FILE[lang.value]);
   try {
-    await fsWrite(file, T[tpl.value] || T.hello);
-    currentApp = name;
-    localStorage.setItem('cide.app', name);
-    await loadApps();
-    await openFile(file);
-    line(`created ${name} (${py ? 'Python' : 'C'}, ${tpl.value})`, 'dim');
+    await fsWrite(main, T[tpl.value] || T.hello);
+    await fsWrite(join(dir, APP_JSON), `${JSON.stringify({ name, id, main: APP_FILE[lang.value] }, null, 2)}\n`);
+    for (let d = base; ; d = parentOf(d)) { if (nodes.get(d)) { await loadDir(d); break; } if (d === '/') break; }
+    forgetProjects(dir);
+    await revealInTree(main);
+    await openFile(main);
+    line(`created ${name} in ${dir.slice(1)} (${py ? 'Python' : 'C'}, ${tpl.value})`, 'dim');
   } catch (e) { line(e.message, 'err'); }
 }
 
-async function deleteApp(name) {
-  const a = apps.find((x) => x.name === name);
-  const src = appDir(name);
-  if (!(await confirmDlg('Delete App', `Delete the app "${name}"?\n\nThis removes its sources (${src.slice(1)}). This cannot be undone.`))) return;
-  const alsoDevice = a && a.built && (await confirmDlg('Delete App',
-    `"${name}" is also installed on the Cardputer. Remove it from the Cardputer too?`));
-  for (const t of [...tabs]) if (t.path.startsWith(src + '/')) { t.dirty = false; await closeTab(t); }
-  try { await fsDelete(src, true); } catch (e) { line(e.message, 'err'); }
-  if (alsoDevice) await removeInstalled(name);
-  localStorage.removeItem(changedKey(name));
-  line(`deleted app ${name}`, 'dim');
-  if (currentApp === name) currentApp = '';
-  await loadApps();
-  renderTree();
+async function deleteProject(dir) {
+  const p = await projectAt(dir);
+  if (!p) return;
+  if (!(await confirmDlg('Delete App', `Delete the app "${p.name}"?\n\nThis removes the folder ${dir.slice(1)} with everything in it. This cannot be undone.`))) return;
+  const alsoDevice = isBuilt(p) && (await confirmDlg('Delete App', `"${p.name}" is also installed on the Cardputer. Remove it from the Cardputer too?`));
+  for (const t of [...tabs]) if (t.path.startsWith(dir + '/')) { t.dirty = false; await closeTab(t); }
+  try { await fsDelete(dir, true); } catch (e) { line(e.message, 'err'); }
+  if (alsoDevice) await removeInstalled(p.id);
+  localStorage.removeItem(changedKey(p.id));
+  line(`deleted app ${p.name}`, 'dim');
+  if (project && project.dir === dir) project = null;
+  await loadDir(parentOf(dir));
+  await refreshProjects();
 }
 
 /* ================= code navigation =================
@@ -1773,21 +1854,33 @@ let busy = false, follow = null;
 function setBusy(b) { busy = b; $('build').disabled = b; $('install').disabled = b; $('run').disabled = b || !!follow; }
 function setRun(text, cls = '') { const s = $('sb-run'); s.textContent = text; s.className = 'sbi ' + cls; }
 
-async function appSources(name) {
-  const dir = appDir(name);
-  await loadDir(dir);
+// The files a build takes, by path relative to the project (C: every .c / .h under the
+// folder, not nested projects; Python: the .py next to the start file). Open tabs win.
+async function projectSources(p) {
   const out = {};
-  for (const p of nodes.get(dir).children || []) {
-    const n = nodes.get(p);
-    if (n.dir || !/\.(c|h|py)$/.test(n.name)) continue;
-    const open = tabs.find((t) => t.path === p);
-    if (open && open.dirty) {
-      out[n.name] = (open === activeTab() ? view.state : open.state).doc.toString();
-    } else {
-      out[n.name] = await fsRead(p);
-      if (open) syncTab(open, out[n.name]);      // changed on the SD card: reload the clean editor
+  const root = p.lang === 'py' ? parentOf(p.main) : p.dir;
+  const want = p.lang === 'py' ? /\.py$/ : /\.(c|h)$/;
+  const walk = async (d, rel, depth) => {
+    await loadDir(d);
+    for (const c of nodes.get(d)?.children || []) {
+      const n = nodes.get(c);
+      if (n.dir) {
+        if (p.lang === 'py' || depth >= 6 || n.name.startsWith('.')) continue;
+        await loadDir(c);
+        if (isProjectDir(c)) continue;                   // a project of its own
+        await walk(c, `${rel}${n.name}/`, depth + 1);
+        continue;
+      }
+      if (!want.test(n.name)) continue;
+      const open = tabs.find((t) => t.path === c);
+      if (open && open.dirty) out[rel + n.name] = (open === activeTab() ? view.state : open.state).doc.toString();
+      else {
+        out[rel + n.name] = await fsRead(c);
+        if (open) syncTab(open, out[rel + n.name]);    // changed on the SD card: reload the clean editor
+      }
     }
-  }
+  };
+  await walk(root, '', 0);
   return out;
 }
 
@@ -1806,8 +1899,8 @@ function syncTab(t, text) {
 const ICON = 32;
 async function buildIcon(app) {
   const dir = app.dir;
-  const png = (nodes.get(dir)?.children || []).find((p) => /^icon\.(png|jpe?g|gif|webp|bmp)$/i.test(baseName(p)));
-  const dst = `${APPS}/${app.name}.icon`;
+  const png = app.icon || (nodes.get(dir)?.children || []).find((p) => /^icon\.(png|jpe?g|gif|webp|bmp)$/i.test(baseName(p)));
+  const dst = `${APPS}/${app.id}.icon`;
   if (!png) { if (nodes.get(dst)) await api(fsUrl(dst), { method: 'DELETE', raw: true }); return; }
   try {
     const bmp = await createImageBitmap(await (await api(fsUrl(png))).blob());
@@ -1834,8 +1927,8 @@ async function buildIcon(app) {
 // Build = compile and check only. Run puts the build in the Cardputer's hidden Run slot
 // (CardputerIDE/.run, one at a time) and runs it there; Install puts it in
 // CardputerIDE/apps, which is what the Cardputer's Apps screen lists.
-async function removeInstalled(name) {
-  for (const ext of ['wasm', 'py', 'elf', 'icon']) await api(fsUrl(`${APPS}/${name}.${ext}`), { method: 'DELETE', raw: true });
+async function removeInstalled(id) {
+  for (const ext of ['wasm', 'py', 'elf', 'icon', 'json']) await api(fsUrl(`${APPS}/${id}.${ext}`), { method: 'DELETE', raw: true });
 }
 async function installApp() {
   if (busy || follow) return false;
@@ -1846,40 +1939,40 @@ async function installApp() {
   try {
     setRun('installing…');
     await buildIcon(app);
-    await api(`/apps/${app.name}?type=${b.type}`, { method: 'PUT', body: b.body });
-    app.built = true;
-    localStorage.removeItem(changedKey(app.name));
-    if (nodes.get(APPS)) await loadDir(APPS);
-    renderApps();
-    line(`installed ${app.name} on the Cardputer (${APPS.slice(1)}/${app.name}.${b.type}): it is in the Apps screen now`, 'ok');
+    await api(`/apps/${app.id}?type=${b.type}`, { method: 'PUT', body: b.body });
+    // the name the Apps screen shows
+    await fsWrite(`${APPS}/${app.id}.json`, `${JSON.stringify({ name: app.name, project: app.dir })}\n`);
+    localStorage.removeItem(changedKey(app.id));
+    if (nodes.get(APPS)) await loadDir(APPS); else { await loadDir('/CardputerIDE'); await loadDir(APPS); }
+    renderProject();
+    line(`installed ${app.name} on the Cardputer (${APPS.slice(1)}/${app.id}.${b.type}): it is in the Apps screen now`, 'ok');
     setRun(`installed ${app.name}`, 'ok');
     return true;
   } catch (e) { line(e.message, 'err'); setRun('install failed', 'err'); return false; }
   finally { setBusy(false); }
 }
-async function uninstallApp(name = currentApp) {
-  const a = apps.find((x) => x.name === name);
-  if (!a || !a.built) { line(`${name} is not installed on the Cardputer`, 'dim'); return; }
-  if (!(await confirmDlg('Remove from Cardputer', `Remove "${name}" from the Cardputer's Apps?\n\nThe sources stay in ${a.dir.slice(1)}.`))) return;
+async function uninstallApp(a = project) {
+  if (!a) return;
+  if (!isBuilt(a)) { line(`${a.name} is not installed on the Cardputer`, 'dim'); return; }
+  if (!(await confirmDlg('Remove from Cardputer', `Remove "${a.name}" from the Cardputer's Apps?\n\nThe sources stay in ${a.dir.slice(1)}.`))) return;
   try {
-    await removeInstalled(name);
-    a.built = false;
-    localStorage.removeItem(changedKey(name));
+    await removeInstalled(a.id);
+    localStorage.removeItem(changedKey(a.id));
     if (nodes.get(APPS)) await loadDir(APPS);
-    renderApps();
-    line(`removed ${name} from the Cardputer`, 'dim');
+    renderProject();
+    line(`removed ${a.name} from the Cardputer`, 'dim');
   } catch (e) { line(e.message, 'err'); }
 }
 async function build() {
   if (busy) return null;
-  const app = apps.find((a) => a.name === currentApp);
-  if (!app) { newApp(); return null; }
+  if (!project) { line('No project: open a file of an app (a folder with an app.json), or make one with New App.', 'warn'); setRun('no project', 'warn'); return null; }
+  const app = project;
   setBusy(true);
   showPanel('output');
   try {
     if (!(await saveAll(`${app.dir}/`))) return null;
-    const dir = app.dir;
-    const srcs = await appSources(app.name);
+    const dir = app.lang === 'py' ? parentOf(app.main) : app.dir;
+    const srcs = await projectSources(app);
     setRun(`building ${app.name}…`);
     if (app.lang === 'py') {
       const py = Object.fromEntries(Object.entries(srcs).filter(([n]) => n.endsWith('.py')));
@@ -1900,14 +1993,15 @@ async function build() {
         return null;
       }
       let b;
-      try { b = bundlePython(py, 'main.py', pyLibs); } catch (e) { setProblems([{ path: '', line: 0, severity: 'error', message: e.message }]); line(e.message, 'err'); setRun('build failed', 'err'); return null; }
+      if (!(baseName(app.main) in py)) { line(`start file ${app.main.slice(1)} not found (app.json "main")`, 'err'); setRun('build failed', 'err'); return null; }
+      try { b = bundlePython(py, baseName(app.main), pyLibs); } catch (e) { setProblems([{ path: '', line: 0, severity: 'error', message: e.message }]); line(e.message, 'err'); setRun('build failed', 'err'); return null; }
       setProblems(diags);
       line(`built ${app.name}: ${b.modules.join(' + ')} (${b.text.length} bytes)`, 'ok');
       setRun(`built ${app.name}`, 'ok');
       return { app, type: 'py', body: b.text };
     }
     if (!(await compilerReady)) return null;
-    const r = await askWorker({ type: 'compile', app: app.name, sources: srcs });
+    const r = await askWorker({ type: 'compile', app: app.id, sources: srcs });
     if (r.fatal) { line(r.fatal, 'err'); setRun('compiler error', 'err'); return null; }
     setProblems(r.diagnostics.map((d) => ({ ...d, path: d.file ? `${dir}/${d.file}` : '' })));
     for (const d of r.diagnostics) line(`${d.file || app.name}${d.line ? ':' + d.line : ''}: ${d.severity}: ${d.message}`, d.severity === 'error' ? 'err' : 'warn');
@@ -1923,7 +2017,7 @@ async function build() {
 }
 
 // MicroPython traceback -> a problem on the innermost frame
-function tracebackProblems(text, app) {
+function tracebackProblems(text, p) {
   let last = null, msg = '';
   for (const l of text.split('\n')) {
     const m = /File "([^"]+)", line (\d+)/.exec(l);
@@ -1931,34 +2025,34 @@ function tracebackProblems(text, app) {
     if (last && /^\w*(Error|Exception|Interrupt)\b/.test(l.trim())) msg = l.trim();
   }
   if (!last) return [];
-  return [{ path: `${appDir(app)}/${last.file}`, line: last.line, severity: 'error', message: msg || 'error' }];
+  return [{ path: join(parentOf(p.main), last.file), line: last.line, severity: 'error', message: msg || 'error' }];
 }
 
 // Build & run (default), or run the build already in CardputerIDE/apps (rebuild = false).
 let lastScratch = '';      // the app whose build is in the Run slot now
 async function run({ rebuild = true } = {}) {
   if (busy || follow) return;
-  const app = apps.find((a) => a.name === currentApp);
-  if (!app) { newApp(); return; }
+  if (!project) { line('No project: open a file of an app (a folder with an app.json), or make one with New App.', 'warn'); setRun('no project', 'warn'); return; }
+  const app = project;
   let from = '';
-  if (rebuild || (lastScratch !== app.name && !app.built)) {
+  if (rebuild || (lastScratch !== app.id && !isBuilt(app))) {
     const b = await build();
     if (!b) return;
     setRun('uploading…');
     try {
       // the Run slot (not installed); firmware before 0.12 ignores run=1 and installs it
-      await api(`/apps/${app.name}?type=${b.type}&run=1`, { method: 'PUT', body: b.body });
+      await api(`/apps/${app.id}?type=${b.type}&run=1`, { method: 'PUT', body: b.body });
     } catch (e) { line(e.message, 'err'); setRun('upload failed', 'err'); return; }
-    lastScratch = app.name;
+    lastScratch = app.id;
     from = '?from=run';
-  } else if (lastScratch === app.name) from = '?from=run';
+  } else if (lastScratch === app.id) from = '?from=run';
   setBusy(true);
   showPanel('output');
   let runLog = '';
   try {
     const info = await apiJson('/info');
     let since = info.log_end;
-    const r = await api(`/run/${app.name}${from}`, { method: 'POST', raw: true });
+    const r = await api(`/run/${app.id}${from}`, { method: 'POST', raw: true });
     if (r.status === 409) { line('another app is running — press Stop first', 'err'); setRun('busy', 'err'); return; }
     if (!r.ok) throw new Error(`run: ${r.status} ${await r.text()}`);
     const { run_id } = await r.json();
@@ -1979,7 +2073,7 @@ async function run({ rebuild = true } = {}) {
         else if (st.last_err !== 0) {
           setRun(`✗ ${app.name} failed`, 'err');
           if (app.lang === 'py') {
-            const p = tracebackProblems(runLog, app.name);
+            const p = tracebackProblems(runLog, app);
             if (p.length) { setProblems(p); await openFile(p[0].path, { line: p[0].line }); }
           }
         } else setRun(`✓ ${app.name} exited ${exit}`, exit ? 'warn' : 'ok');
@@ -2202,10 +2296,9 @@ async function signOut() { await fetch('/auth/logout', { method: 'POST' }); loca
 
 function showView(v) {
   for (const b of document.querySelectorAll('#activity button[data-view]')) b.classList.toggle('active', b.dataset.view === v);
-  for (const s of ['explorer', 'apps', 'device']) $('view-' + s).hidden = s !== v;
+  for (const s of ['explorer', 'device']) $('view-' + s).hidden = s !== v;
   $('sidebar').hidden = false; $('sash').hidden = false;
   if (v === 'device') pollDevice();
-  if (v === 'apps') loadApps();
 }
 for (const b of document.querySelectorAll('#activity button[data-view]')) {
   b.onclick = () => {
@@ -2449,7 +2542,7 @@ function tabFiles(body) {
   body.append(ta, b, msg);
   body.append(el('h3', null, 'Folders on the SD card'));
   const kv = el('div', 'kv');
-  for (const [k, v] of [['App sources', `${SRC.slice(1)}/<app>/`], ['Built apps', `${APPS.slice(1)}/`], ['Web IDE', 'CardputerIDE/www/'], ['IDE settings', SETTINGS_PATH.slice(1)]]) {
+  for (const [k, v] of [['Apps', 'any folder with an app.json (new ones go to ' + SRC.slice(1) + ')'], ['Built apps', `${APPS.slice(1)}/`], ['Web IDE', 'CardputerIDE/www/'], ['IDE settings', SETTINGS_PATH.slice(1)]]) {
     kv.append(el('span', 'k', k), el('span', null, v));
   }
   body.append(kv);
@@ -2723,15 +2816,8 @@ async function revertFile() {
   localStorage.removeItem('cide.draft:' + t.path);
   renderTabs();
 }
-function cycleApp(d) {
-  if (apps.length < 2) return;
-  const i = apps.findIndex((a) => a.name === currentApp);
-  setApp(apps[(i + d + apps.length) % apps.length].name);
-  setRun(`app: ${currentApp}`);
-}
 async function openAppMain() {
-  const app = apps.find((a) => a.name === currentApp);
-  if (app) openFile(appMain(app));
+  if (project) openFile(project.main);
 }
 
 /* ---- focus areas (nvim-style Ctrl+h/j/k/l) ---- */
@@ -2805,7 +2891,7 @@ async function treeClose() {
 }
 function treeParent() { const n = selNode(); if (n && parentOf(n.path) !== '/') { selected = parentOf(n.path); renderTree(); scrollSel(); } }
 function collapseAll() { for (const n of nodes.values()) if (n.path !== '/') n.open = false; if (selected) selected = '/' + selected.split('/')[1]; renderTree(); }
-async function refreshAll() { for (const [p, n] of nodes) if (n.dir && n.children) await loadDir(p); renderTree(); await loadApps(); }
+async function refreshAll() { for (const [p, n] of nodes) if (n.dir && n.children) await loadDir(p); renderTree(); await refreshProjects(); }
 const copy = (text) => { navigator.clipboard.writeText(text); setRun(`copied ${text}`); };
 
 /* ---- panel ---- */
@@ -2841,9 +2927,9 @@ const COMMANDS = [
   C('app.stop', 'Run: Stop App', () => stop(), ['shift+f5', 'mod+.']),
   C('app.restart', 'Run: Restart App', () => restart(), ['mod+shift+f5']),
   C('app.new', 'App: New App…', () => newApp(), ['mod+alt+n']),
-  C('app.delete', 'App: Delete App…', () => currentApp && deleteApp(currentApp)),
-  C('app.next', 'App: Next App', () => cycleApp(1), ['mod+alt+]']),
-  C('app.prev', 'App: Previous App', () => cycleApp(-1), ['mod+alt+[']),
+  C('app.delete', 'App: Delete App…', () => project && deleteProject(project.dir)),
+  C('app.goto', 'App: Go to Project…', () => openPalette('@'), ['mod+alt+p']),
+  C('app.json', 'App: Open app.json', () => project && openFile(join(project.dir, APP_JSON))),
   C('editor.gotoDef', 'Go to Definition', () => gotoDefinition(), ['f12']),
   C('editor.jumpBack', 'Go Back (jump list)', () => jumpBack(), ['alt+left']),
   C('editor.jumpForward', 'Go Forward (jump list)', () => jumpForward(), ['alt+right']),
@@ -2854,7 +2940,7 @@ const COMMANDS = [
   C('editor.info', 'Show Info Under Cursor', () => showInfoAtCursor(), ['mod+k mod+i']),
   C('editor.addIncludes', 'Edit: Add Missing #includes', () => addMissingIncludes(), ['mod+alt+i']),
   C('tutorials.restore', 'Tutorials: Restore Originals', () => restoreTutorials()),
-  C('app.openMain', 'App: Open Main File', () => openAppMain(), ['mod+alt+m']),
+  C('app.openMain', 'App: Open Start File', () => openAppMain(), ['mod+alt+m']),
   // files
   C('file.save', 'File: Save', () => saveTab(activeTab()), ['mod+s']),
   C('file.saveAll', 'File: Save All', () => saveAll(), ['mod+alt+s']),
@@ -2879,7 +2965,6 @@ const COMMANDS = [
   // view
   C('palette', 'Show All Commands', () => openPalette('>'), ['mod+shift+p', 'f1']),
   C('view.explorer', 'View: Focus Explorer', () => focusExplorer(), ['mod+shift+e']),
-  C('view.apps', 'View: Apps', () => showView('apps'), ['mod+shift+d']),
   C('view.device', 'View: Device', () => showView('device')),
   C('view.sidebar', 'View: Toggle Side Bar', () => toggleSidebar(), ['mod+alt+b']),
   C('view.panel', 'View: Toggle Panel', () => togglePanel(), ['mod+j']),
@@ -2921,7 +3006,7 @@ const COMMANDS = [
   C('tree.copyPath', 'Explorer: Copy Path', () => selected && copy(selected), ['shift+y', 'g y'], 'explorer'),
   C('tree.refresh', 'Explorer: Refresh', refreshAll, ['shift+r'], 'explorer'),
   C('tree.collapseAll', 'Explorer: Collapse All', collapseAll, ['shift+w'], 'explorer'),
-  C('tree.runApp', 'Explorer: Build & Run This App (not installed)', () => { const a = selected && appOfPath(selected); if (a) { setApp(a); run(); } }, ['shift+enter'], 'explorer'),
+  C('tree.runApp', 'Explorer: Build & Run This App (not installed)', async () => { const a = selected && await projectOf(nodes.get(selected)?.dir ? join(selected, '_') : selected); if (a) { project = a; renderProject(); run(); } }, ['shift+enter'], 'explorer'),
   C('tree.quit', 'Explorer: Back to Editor', () => focusEditor(), ['q', 'escape'], 'explorer'),
   // panel (when focused)
   C('panel.down', 'Panel: Down / Scroll', () => panelMove(1), ['j', 'arrowdown'], 'panel'),
@@ -3015,7 +3100,7 @@ Vim.mapCommand('gd', 'action', 'cideGotoDef', {}, { context: 'normal' });
   }
 }
 
-let palItems = [], palSel = 0, palFiles = [];
+let palItems = [], palSel = 0, palFiles = [], palProjects = [];
 const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 function fuzzy(text, q) {
   if (!q) return { score: 0, html: escapeHtml(text) };
@@ -3030,8 +3115,10 @@ function fuzzy(text, q) {
 function renderPalette() {
   const raw = $('pal-input').value;
   const cmd = raw.startsWith('>');
-  const q = cmd ? raw.slice(1).trim() : raw.trim();
-  const src = cmd ? COMMANDS.filter((c) => c.when === 'global' || c.when === 'vim').map((c) => ({ label: c.label, fn: c.run, key: keyHint(c.id) }))
+  const projMode = raw.startsWith('@');
+  const q = cmd || projMode ? raw.slice(1).trim() : raw.trim();
+  const src = projMode ? palProjects.map((x) => ({ label: x.name, desc: `${x.dir.slice(1)} · ${x.lang === 'py' ? 'Python' : 'C'}`, fn: () => { project = x; openFile(x.main); } }))
+    : cmd ? COMMANDS.filter((c) => c.when === 'global' || c.when === 'vim').map((c) => ({ label: c.label, fn: c.run, key: keyHint(c.id) }))
     : palFiles.map((p) => ({ label: baseName(p), desc: parentOf(p), fn: () => openFile(p) }));
   palItems = src.map((it) => ({ it, m: fuzzy(it.label, q) })).filter((x) => x.m).sort((a, b) => b.m.score - a.m.score).slice(0, 60);
   palSel = Math.min(palSel, Math.max(0, palItems.length - 1));
@@ -3047,7 +3134,7 @@ function renderPalette() {
     d.onmousedown = (e) => { e.preventDefault(); palSel = i; palRun(); };
     list.append(d);
   });
-  if (!palItems.length) list.append(el('div', 'pal-item d', cmd ? 'No matching commands' : 'No matching files (type > for commands)'));
+  if (!palItems.length) list.append(el('div', 'pal-item d', projMode ? (palProjects.length ? 'No matching projects' : 'Looking for app.json files…') : cmd ? 'No matching commands' : 'No matching files (type > for commands, @ for projects)'));
 }
 async function listSources() {
   const out = [];
@@ -3060,13 +3147,19 @@ async function listSources() {
     }
   };
   if (nodes.get(SRC)) await walk(SRC, 0);
+  if (project && !project.dir.startsWith(SRC + '/') && nodes.get(project.dir)) await walk(project.dir, 1);
   return out;
 }
 async function openPalette(prefix = '>') {
   $('palette').hidden = false;
   $('pal-input').value = prefix;
   palSel = 0;
-  palFiles = await listSources();
+  if (prefix === '@') {
+    palProjects = [];
+    renderPalette();
+    $('pal-input').focus();
+    palProjects = await findProjects();
+  } else palFiles = await listSources();
   renderPalette();
   $('pal-input').focus();
 }
@@ -3110,27 +3203,35 @@ for (const a of document.querySelectorAll('#welcome a[data-cmd]')) {
     await loadDir('/');
     const root = nodes.get('/CardputerIDE');
     if (root) root.open = true;
-    await loadApps();
+    if (!nodes.get('/CardputerIDE')) { try { await fsMkdir('/CardputerIDE'); } catch { /* no SD */ } await loadDir('/'); }
+    if (nodes.get('/CardputerIDE')) await loadDir('/CardputerIDE');
+    if (!nodes.get(SRC)) { try { await fsMkdir(SRC); } catch { /* no SD */ } await loadDir('/CardputerIDE'); }
     const src = nodes.get(SRC);
-    if (src) src.open = true;
-    if (await ensureTutorials()) {
-      await loadApps();
-      if (!currentApp) currentApp = '01_hello_c';
-    }
-    if (!apps.length) {
-      await fsWrite(`${SRC}/hello/main.c`, TEMPLATES.hello);
-      currentApp = 'hello';
-      await loadApps();
-      line('created a first app: hello', 'dim');
-    }
+    if (src) { src.open = true; await loadDir(SRC); }
+    const fresh = await ensureTutorials();
+    await migrateProjects();
+    if (nodes.get(APPS)) await loadDir(APPS);
     renderTree();
     $('sdinfo').textContent = `${(nodes.get('/').children || []).length} items`;
-    const app = apps.find((x) => x.name === currentApp) || apps[0];
-    if (app) {
-      currentApp = app.name;
-      renderApps();
-      await openFile(appMain(app));
+    // the last project (before projects: the last app's folder), else the first tutorial
+    const old = localStorage.getItem('cide.app');
+    let p = null;
+    for (const d of [!fresh && localStorage.getItem('cide.project'), old && `${SRC}/${old}`, old && `${TUT}/${old}`, `${TUT}/01_hello_c`]) {
+      if (d && (p = await projectAt(d))) break;
     }
+    if (!p) {
+      const dir = `${SRC}/hello`;
+      try { await fsList(dir); } catch {
+        await fsWrite(`${dir}/main.c`, TEMPLATES.hello);
+        await fsWrite(join(dir, APP_JSON), `${JSON.stringify({ name: 'hello', id: 'hello', main: 'main.c' }, null, 2)}\n`);
+        await loadDir(SRC);
+        line('created a first app: hello', 'dim');
+      }
+      p = await projectAt(dir);
+    }
+    project = p;
+    renderProject();
+    if (p) await openFile(p.main);
   } catch (e) {
     line(`cannot reach the device: ${e.message}`, 'err');
   }

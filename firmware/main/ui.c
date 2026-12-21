@@ -631,7 +631,8 @@ again:
 /* ---------- Apps: icon grid (4 x 2 per page) ---------- */
 
 typedef struct {
-    char name[PF_APP_NAME_MAX + 1];
+    char name[PF_APP_NAME_MAX + 1];   /* id: the file name, what run_app() takes */
+    char title[33];                   /* shown: "name" in <id>.json (from the project's app.json), else the id */
     char kind[4];        /* C / PY / ELF */
     unsigned kb;
 } app_ent_t;
@@ -655,7 +656,51 @@ typedef struct {
 
 static int app_cmp(const void *a, const void *b)
 {
-    return strcasecmp(((const app_ent_t *)a)->name, ((const app_ent_t *)b)->name);
+    return strcasecmp(((const app_ent_t *)a)->title, ((const app_ent_t *)b)->title);
+}
+
+/* CardputerIDE/apps/<id>.json, written by the WebIDE at install: {"name": "Snake Game", ...}.
+ * The display font is ASCII: other characters show as '?' (one per character). */
+static void app_title(app_ent_t *a)
+{
+    strlcpy(a->title, a->name, sizeof(a->title));
+    char path[96], buf[256];
+    snprintf(path, sizeof(path), "%s/%s.json", PF_APP_DIR, a->name);
+    FILE *f = fopen(path, "r");
+    if (!f) {
+        return;
+    }
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    const char *p = strstr(buf, "\"name\"");
+    if (!p || !(p = strchr(p + 6, ':')) || !(p = strchr(p, '"'))) {
+        return;
+    }
+    char t[sizeof(a->title)];
+    size_t k = 0;
+    for (p++; *p && *p != '"' && k < sizeof(t) - 1; p++) {
+        unsigned char c = (unsigned char)*p;
+        if (c == '\\' && p[1]) {
+            p++;
+            t[k++] = *p == 'n' || *p == 't' ? ' ' : *p == 'u' ? '?' : *p;
+            if (*p == 'u') {
+                for (int i = 0; i < 4 && p[1]; i++) {
+                    p++;
+                }
+            }
+        } else if (c >= 0x80) {
+            if ((c & 0xC0) != 0x80) {
+                t[k++] = '?';                     /* one per UTF-8 character */
+            }
+        } else if (c >= 0x20) {
+            t[k++] = (char)c;
+        }
+    }
+    t[k] = '\0';
+    if (k) {
+        strlcpy(a->title, t, sizeof(a->title));
+    }
 }
 
 static int list_apps(app_ent_t *out, int max)
@@ -684,6 +729,7 @@ static int list_apps(app_ent_t *out, int max)
         }
         memcpy(out[n].name, e->d_name, len - ext);
         out[n].name[len - ext] = '\0';
+        app_title(&out[n]);
         strcpy(out[n].kind, kind);
         char path[300];
         struct stat st;
@@ -716,7 +762,7 @@ static uint16_t hsv565(int h, int s, int v)   /* h 0..359, s/v 0..255 */
 static void auto_icon(uint16_t *px, const app_ent_t *a)
 {
     uint32_t hsh = 2166136261u;
-    for (const char *c = a->name; *c; c++) {
+    for (const char *c = a->title; *c; c++) {
         hsh = (hsh ^ (uint8_t)*c) * 16777619u;
     }
     uint16_t top = hsv565(hsh % 360, 170, 235), bot = hsv565(hsh % 360, 200, 170);
@@ -730,7 +776,7 @@ static void auto_icon(uint16_t *px, const app_ent_t *a)
         }
     }
     /* letter (12x20 font, white with its own anti-aliasing) */
-    char ch = a->name[0];
+    char ch = a->title[0];
     if (ch >= 'a' && ch <= 'z') {
         ch -= 32;
     }
@@ -838,7 +884,7 @@ static void grid_draw_cb(uint16_t *buf, int y0, int lines, void *ctx)
             continue;
         }
         char lab[8];
-        snprintf(lab, sizeof(lab), "%.7s", g->apps[idx].name);
+        snprintf(lab, sizeof(lab), "%.7s", g->apps[idx].title);
         int lw = (int)strlen(lab) * pf_font_s.w, lx = cx - lw / 2;
         uint16_t fg = on ? PF_WHITE : PF_RGB(160, 166, 180);
         for (int k = 0; lab[k]; k++) {
@@ -869,9 +915,9 @@ static void grid_detail(const grid_t *g)
     if (g->n) {
         const app_ent_t *a = &g->apps[g->sel];
         if (pages > 1) {
-            snprintf(d, sizeof(d), "%.14s %s %uK  %d/%d", a->name, a->kind, a->kb, g->page + 1, pages);
+            snprintf(d, sizeof(d), "%.14s %s %uK  %d/%d", a->title, a->kind, a->kb, g->page + 1, pages);
         } else {
-            snprintf(d, sizeof(d), "%.18s  %s  %uK", a->name, a->kind, a->kb);
+            snprintf(d, sizeof(d), "%.18s  %s  %uK", a->title, a->kind, a->kb);
         }
     } else {
         snprintf(d, sizeof(d), "no apps in CardputerIDE/apps");
@@ -899,9 +945,9 @@ static void grid_redraw(grid_t *g, bool all)
 
 static bool delete_app(const char *name)
 {
-    static const char *const ext[] = {"wasm", "py", "elf", "icon"};
+    static const char *const ext[] = {"wasm", "py", "elf", "icon", "json"};
     int gone = 0;
-    for (int e = 0; e < 4; e++) {
+    for (int e = 0; e < 5; e++) {
         char path[96];
         snprintf(path, sizeof(path), "%s/%s.%s", PF_APP_DIR, name, ext[e]);
         gone += unlink(path) == 0 && e < 3;
@@ -959,10 +1005,10 @@ static void apps_screen(void)
             continue;
         } else if (k.key == PF_KEY_BACKSPACE || k.key == PF_KEY_DELETE) {
             char ttl[PF_UI_COLS], q[PF_UI_COLS + 1];
-            snprintf(ttl, sizeof(ttl), "Delete %.16s", g.apps[g.sel].name);
-            snprintf(q, sizeof(q), "delete app \"%.16s\"?", g.apps[g.sel].name);
+            snprintf(ttl, sizeof(ttl), "Delete %.16s", g.apps[g.sel].title);
+            snprintf(q, sizeof(q), "delete app \"%.16s\"?", g.apps[g.sel].title);
             pf_ui_clear(C_BG);
-            if (confirm(ttl, q, "(its source in CardputerIDE/src is kept)")) {
+            if (confirm(ttl, q, "(its source project is kept)")) {
                 bool ok = delete_app(g.apps[g.sel].name);
                 status(ok ? C_OK : C_ERR, ok ? " deleted" : " delete failed");
                 vTaskDelay(pdMS_TO_TICKS(500));
