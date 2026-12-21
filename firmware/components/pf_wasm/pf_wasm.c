@@ -553,6 +553,7 @@ void pf_wasm_init(void)
                                   sizeof(s_env_symbols) / sizeof(s_env_symbols[0]));
     pf_wasm_dev_register();
     pf_wasm_fs_register();
+    pf_wasm_net_register();
     wasm_runtime_register_natives("wasi_snapshot_preview1", s_wasi_symbols,
                                   sizeof(s_wasi_symbols) / sizeof(s_wasi_symbols[0]));
     ESP_LOGI(TAG, "WAMR ready (%u env + %u wasi functions)",

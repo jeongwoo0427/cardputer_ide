@@ -43,3 +43,15 @@ int  pf_py_imu_init(void);
 void pf_py_dev_reset(void);
 /* a stop request (Stop / G0) is pending: long calls give up */
 bool pf_py_stopping(void);
+
+/* HTTP / HTTPS (pf_appapi's esp_http_client table); id > 0, or -esp_err_t */
+int  pf_py_http_new(const char *url, int method, int timeout_ms);
+int  pf_py_http_header(int id, const char *key, const char *value);
+int  pf_py_http_open(int id, int write_len);
+int  pf_py_http_write(int id, const void *buf, int len);
+long long pf_py_http_fetch(int id);
+int  pf_py_http_read(int id, void *buf, int len);
+int  pf_py_http_status(int id);
+int  pf_py_http_redirect(int id);
+int  pf_py_http_close(int id);
+void pf_py_http_cleanup(int id);

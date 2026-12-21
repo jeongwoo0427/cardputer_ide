@@ -102,3 +102,15 @@ int pf_py_audio_volume(int pct) { return pf_appapi_audio_volume(pct); }
 int pf_py_audio_gain(int db) { return pf_appapi_audio_gain(db); }
 void pf_py_audio_close(bool tx) { pf_appapi_audio_close(tx); }
 int pf_py_imu_init(void) { return pf_appapi_imu_init(); }
+
+/* ---- HTTP ---- */
+int pf_py_http_new(const char *url, int method, int timeout_ms) { return pf_app_http_new(url, method, timeout_ms); }
+int pf_py_http_header(int id, const char *k, const char *v) { return pf_app_http_set_header(id, k, v); }
+int pf_py_http_open(int id, int write_len) { return pf_app_http_open(id, write_len); }
+int pf_py_http_write(int id, const void *buf, int len) { return pf_app_http_write(id, buf, len); }
+long long pf_py_http_fetch(int id) { return pf_app_http_fetch_headers(id); }
+int pf_py_http_read(int id, void *buf, int len) { return pf_app_http_read(id, buf, len); }
+int pf_py_http_status(int id) { return pf_app_http_status(id); }
+int pf_py_http_redirect(int id) { return pf_app_http_redirect(id); }
+int pf_py_http_close(int id) { return pf_app_http_close(id); }
+void pf_py_http_cleanup(int id) { pf_app_http_cleanup(id); }

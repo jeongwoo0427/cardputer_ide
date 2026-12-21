@@ -77,6 +77,28 @@ void pf_appapi_audio_close(bool tx);
 /** Load the BMI270's config and turn on accel (+-8 g, 100 Hz) and gyro (+-2000 dps, 200 Hz). */
 esp_err_t pf_appapi_imu_init(void);
 
+/* ---- HTTP / HTTPS (esp_http_client; HTTPS checked against the certificate bundle).
+ * Ids 1..2; methods are esp_http_client_method_t values. Closed by pf_appapi_reset(). ---- */
+int pf_app_http_new(const char *url, int method, int timeout_ms);   /* id, or -esp_err_t */
+esp_err_t pf_app_http_set_url(int id, const char *url);
+esp_err_t pf_app_http_set_method(int id, int method);
+esp_err_t pf_app_http_set_timeout(int id, int ms);
+esp_err_t pf_app_http_set_header(int id, const char *key, const char *value);
+esp_err_t pf_app_http_set_post(int id, const void *data, int len);  /* copied */
+esp_err_t pf_app_http_perform(int id);
+esp_err_t pf_app_http_open(int id, int write_len);
+int pf_app_http_write(int id, const void *buf, int len);
+int64_t pf_app_http_fetch_headers(int id);
+int pf_app_http_read(int id, void *buf, int len);
+int pf_app_http_read_response(int id, void *buf, int len);
+int pf_app_http_status(int id);
+int64_t pf_app_http_content_length(int id);
+bool pf_app_http_is_chunked(int id);
+esp_err_t pf_app_http_redirect(int id);
+esp_err_t pf_app_http_close(int id);
+esp_err_t pf_app_http_cleanup(int id);
+void pf_app_http_reset(void);
+
 #ifdef __cplusplus
 }
 #endif

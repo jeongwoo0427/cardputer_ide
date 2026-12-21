@@ -13,9 +13,9 @@ endif()
 set(MP micropython_embed)
 file(GLOB MP_PY_SRCS ${CMAKE_CURRENT_SOURCE_DIR}/${MP}/py/*.c)
 idf_component_register(
-    SRCS "pf_python.c" "pf_py_hw.c" "pf_py_dev.c" "usermod/cide/modcide.c" "usermod/cide/moddev.c"
+    SRCS "pf_python.c" "pf_py_hw.c" "pf_py_dev.c" "usermod/cide/modcide.c" "usermod/cide/moddev.c" "usermod/cide/modrequests.c"
          "${MP}/extmod/modframebuf.c" "${MP}/extmod/modrandom.c"
-         "${MP}/extmod/modos.c" "${MP}/extmod/vfs.c" "${MP}/extmod/vfs_posix.c" "${MP}/extmod/vfs_posix_file.c" "${MP}/port/mphalport.c" ${MP_PY_SRCS}
+         "${MP}/extmod/modos.c" "${MP}/extmod/modjson.c" "${MP}/extmod/vfs.c" "${MP}/extmod/vfs_posix.c" "${MP}/extmod/vfs_posix_file.c" "${MP}/port/mphalport.c" ${MP_PY_SRCS}
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "." "${MP}" "${MP}/port" "usermod/cide" "shim"
     REQUIRES pf_loader

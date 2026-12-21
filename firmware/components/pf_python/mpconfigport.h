@@ -66,6 +66,7 @@ void pf_python_vm_hook(void);
 #define MICROPY_VFS_POSIX                   (1)
 #define MICROPY_ENABLE_FINALISER            (1)   /* files closed by the GC are flushed */
 #define MICROPY_PY_OS                       (1)
+#define MICROPY_PY_JSON                     (1)   /* json, and requests' .json() / json= */
 #define MICROPY_PY_OS_STATVFS               (0)
 #define MICROPY_PY_OS_UNAME                 (0)
 #define MICROPY_PY_OS_URANDOM               (0)

@@ -12,6 +12,10 @@ extern const struct _mp_obj_module_t mp_module_io;
 #undef MODULE_DEF_IO
 #define MODULE_DEF_IO { MP_ROM_QSTR(MP_QSTR_io), MP_ROM_PTR(&mp_module_io) },
 
+extern const struct _mp_obj_module_t mp_module_json;
+#undef MODULE_DEF_JSON
+#define MODULE_DEF_JSON { MP_ROM_QSTR(MP_QSTR_json), MP_ROM_PTR(&mp_module_json) },
+
 extern const struct _mp_obj_module_t mp_module_os;
 #undef MODULE_DEF_OS
 #define MODULE_DEF_OS { MP_ROM_QSTR(MP_QSTR_os), MP_ROM_PTR(&mp_module_os) },
@@ -68,6 +72,10 @@ extern const struct _mp_obj_module_t cide_reg_module;
 #undef MODULE_DEF_REG
 #define MODULE_DEF_REG { MP_ROM_QSTR(MP_QSTR_reg), MP_ROM_PTR(&cide_reg_module) },
 
+extern const struct _mp_obj_module_t cide_requests_module;
+#undef MODULE_DEF_REQUESTS
+#define MODULE_DEF_REQUESTS { MP_ROM_QSTR(MP_QSTR_requests), MP_ROM_PTR(&cide_requests_module) },
+
 extern const struct _mp_obj_module_t mp_module_sys;
 #undef MODULE_DEF_SYS
 #define MODULE_DEF_SYS { MP_ROM_QSTR(MP_QSTR_sys), MP_ROM_PTR(&mp_module_sys) },
@@ -88,17 +96,19 @@ extern const struct _mp_obj_module_t cide_time_module;
     MODULE_DEF_MATH \
     MODULE_DEF_MICROPYTHON \
     MODULE_DEF_REG \
+    MODULE_DEF_REQUESTS \
     MODULE_DEF_SYS \
     MODULE_DEF_TIME \
     MODULE_DEF___MAIN__ \
 // MICROPY_REGISTERED_MODULES
 
-#define MICROPY_HAVE_REGISTERED_EXTENSIBLE_MODULES  6
+#define MICROPY_HAVE_REGISTERED_EXTENSIBLE_MODULES  7
 
 #define MICROPY_REGISTERED_EXTENSIBLE_MODULES \
     MODULE_DEF_ARRAY \
     MODULE_DEF_COLLECTIONS \
     MODULE_DEF_IO \
+    MODULE_DEF_JSON \
     MODULE_DEF_OS \
     MODULE_DEF_RANDOM \
     MODULE_DEF_STRUCT \

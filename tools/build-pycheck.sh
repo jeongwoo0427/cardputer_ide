@@ -22,7 +22,7 @@ done > "$GEN/pycheck_modules.h"
     -Wno-unused-parameter -Wno-missing-field-initializers -Wno-sign-compare \
     -Wl,-z,stack-size=1048576 -Wl,--strip-all -Wl,--wrap=mp_vfs_import_stat \
     "$ROOT/tools/pycheck/main.c" "$MP/port/mphalport.c" "$MP"/py/*.c "$MP/extmod/modframebuf.c" "$MP/extmod/modrandom.c" \
-    "$MP/extmod/modos.c" "$MP/extmod/vfs.c" "$MP/extmod/vfs_posix.c" "$MP/extmod/vfs_posix_file.c" \
+    "$MP/extmod/modos.c" "$MP/extmod/modjson.c" "$MP/extmod/vfs.c" "$MP/extmod/vfs_posix.c" "$MP/extmod/vfs_posix_file.c" \
     -o "$OUT"
 ls -l "$OUT" | awk '{print $5, $9}'
 
