@@ -177,7 +177,26 @@ static const bundle_mod_t *find_module(const char *path)
 }
 
 /* MicroPython asks "is <path> a file/dir?" for each import candidate */
-mp_import_stat_t mp_import_stat(const char *path)
+/* open() / os on the SD card: os.mount(os.VfsPosix('/sdcard'), '/sdcard'), os.chdir('/sdcard').
+ * Through the C API, so the app's globals don't get an "os". */
+static void mount_sd(void)
+{
+    nlr_buf_t nlr;
+    if (nlr_push(&nlr) == 0) {
+        mp_obj_t os = mp_import_name(MP_QSTR_os, mp_const_none, MP_OBJ_NEW_SMALL_INT(0));
+        mp_obj_t path = mp_obj_new_str("/sdcard", 7);
+        mp_obj_t vfs = mp_call_function_1(mp_load_attr(os, MP_QSTR_VfsPosix), path);
+        mp_call_function_2(mp_load_attr(os, MP_QSTR_mount), vfs, path);
+        mp_call_function_1(mp_load_attr(os, MP_QSTR_chdir), path);
+        nlr_pop();
+    } else {
+        ESP_LOGW(TAG, "SD card not available to the app");
+    }
+}
+
+/* MICROPY_VFS routes imports through mp_vfs_import_stat: wrapped (CMakeLists --wrap) so
+ * imports still resolve inside the app bundle only, never on the SD card */
+mp_import_stat_t __wrap_mp_vfs_import_stat(const char *path)
 {
     return find_module(path) ? MP_IMPORT_STAT_FILE : MP_IMPORT_STAT_NO_EXIST;
 }
@@ -289,6 +308,7 @@ void pf_python_run(const char *path, int argc, char *argv[], pf_run_result_t *re
 
     s_stop = false;
     pf_py_dev_reset();
+    mount_sd();
     s_last_yield = esp_timer_get_time();
     s_running = true;
     int64_t t0 = esp_timer_get_time();
@@ -331,6 +351,7 @@ void pf_python_run(const char *path, int argc, char *argv[], pf_run_result_t *re
     fflush(stdout);
 
     pf_crumb_set("py:deinit");
+    gc_sweep_all();                 /* finalisers: files the app left open are flushed and closed */
     mp_deinit();
     pf_arena_owns(heap) ? pf_arena_give(heap) : heap_caps_free(heap);
     free(src);

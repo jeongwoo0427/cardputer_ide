@@ -213,6 +213,10 @@ export async function runWasi(module, { args, fs }) {
     proc_exit(code) { throw new ExitError(code); },
   };
 
+  // anything else a tool imports but never needs here (pycheck's file system code): "not supported"
+  for (const imp of WebAssembly.Module.imports(module)) {
+    if (imp.module === 'wasi_snapshot_preview1' && imp.kind === 'function' && !wasi[imp.name]) wasi[imp.name] = () => 52;   // ENOSYS
+  }
   const inst = await WebAssembly.instantiate(module, { wasi_snapshot_preview1: wasi });
   mem = inst.exports.memory;
   let code = 0;

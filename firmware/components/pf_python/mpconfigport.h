@@ -59,7 +59,32 @@ void pf_python_vm_hook(void);
 #define MICROPY_HW_BOARD_NAME               "Cardputer ADV"
 #define MICROPY_HW_MCU_NAME                 "ESP32-S3"
 #define MICROPY_PY_SYS_PLATFORM             "cardputer"
-#define MICROPY_PY_IO                       (0)   /* no open(): no files from apps (yet) */
+/* Files: open() and os on the SD card. pf_python.c mounts os.VfsPosix('/sdcard') at
+ * /sdcard and makes it the current directory; imports still come from the app bundle. */
+#define MICROPY_PY_IO                       (1)
+#define MICROPY_VFS                         (1)
+#define MICROPY_VFS_POSIX                   (1)
+#define MICROPY_ENABLE_FINALISER            (1)   /* files closed by the GC are flushed */
+#define MICROPY_PY_OS                       (1)
+#define MICROPY_PY_OS_STATVFS               (0)
+#define MICROPY_PY_OS_UNAME                 (0)
+#define MICROPY_PY_OS_URANDOM               (0)
+#define mp_builtin_open_obj                 mp_vfs_open_obj
+#include <errno.h>
+#define MP_HAL_RETRY_SYSCALL(ret, syscall, raise) { \
+        for (;;) { \
+            ret = syscall; \
+            if (ret == -1) { \
+                int err = errno; \
+                if (err == EINTR) { \
+                    mp_handle_pending(MP_HANDLE_PENDING_CALLBACKS_AND_EXCEPTIONS); \
+                    continue; \
+                } \
+                raise; \
+            } \
+            break; \
+        } \
+}
 /* nlrxtensa.c's "j nlr_push_tail" cannot reach across -ffunction-sections
  * in a large image; setjmp/longjmp (ESP-IDF wraps longjmp for Xtensa
  * register windows) works anywhere. */

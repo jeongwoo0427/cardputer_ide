@@ -44,7 +44,8 @@ void nlr_jump_fail(void *val)
     exit(2);
 }
 
-mp_import_stat_t mp_import_stat(const char *path)
+/* with MICROPY_VFS, imports go through mp_vfs_import_stat; linked with --wrap */
+mp_import_stat_t __wrap_mp_vfs_import_stat(const char *path)
 {
     return MP_IMPORT_STAT_NO_EXIST;
 }

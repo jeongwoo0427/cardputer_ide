@@ -5,3 +5,7 @@ SRC_USERMOD_C += $(CIDE_MOD_DIR)/moddev.c
 # the copy tools/gen-micropython.sh puts in micropython_embed/extmod
 SRC_USERMOD_C += $(TOP)/extmod/modframebuf.c
 SRC_USERMOD_C += $(TOP)/extmod/modrandom.c
+SRC_USERMOD_C += $(TOP)/extmod/modos.c
+SRC_USERMOD_C += $(TOP)/extmod/vfs.c
+SRC_USERMOD_C += $(TOP)/extmod/vfs_posix.c
+SRC_USERMOD_C += $(TOP)/extmod/vfs_posix_file.c

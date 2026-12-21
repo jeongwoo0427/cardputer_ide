@@ -21,7 +21,10 @@ export const DEVICE_IMPORTS = {
     'esp_codec_dev_read', 'esp_codec_dev_close', 'esp_codec_dev_delete', 'bsp_imu_init'],
   wasi_snapshot_preview1: ['fd_write', 'fd_read', 'fd_seek', 'fd_close', 'fd_filestat_get',
     'fd_prestat_get', 'args_sizes_get', 'args_get', 'environ_sizes_get', 'environ_get',
-    'clock_time_get', 'random_get', 'proc_exit'],
+    'clock_time_get', 'random_get', 'proc_exit',
+    // files on /sdcard (pf_wasm_fs.c)
+    'fd_prestat_dir_name', 'path_open', 'path_filestat_get', 'path_create_directory',
+    'path_remove_directory', 'path_unlink_file', 'path_rename'],
 };
 
 export function unpackToolchain(bytes) {

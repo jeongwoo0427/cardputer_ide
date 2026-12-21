@@ -13,5 +13,7 @@ rm -rf build-embed
 make -s -f embed.mk MICROPYTHON_TOP="$MP" PACKAGE_DIR=micropython_embed USER_C_MODULES="$COMP/usermod"
 # framebuf, random: the embed package only carries py/; add the modules (and the font)
 cp "$MP/extmod/modframebuf.c" "$MP/extmod/font_petme128_8x8.h" "$MP/extmod/modrandom.c" micropython_embed/extmod/
+# files: os, VFS and the POSIX file system (open() on /sdcard)
+cp "$MP"/extmod/{modos.c,vfs.c,vfs.h,vfs_posix.c,vfs_posix.h,vfs_posix_file.c,misc.h} micropython_embed/extmod/
 rm -rf build-embed
 echo "MicroPython $(git -C "$MP" describe --tags --always) -> ${COMP#$ROOT/}/micropython_embed"

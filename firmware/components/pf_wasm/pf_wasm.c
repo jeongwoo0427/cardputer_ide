@@ -230,6 +230,9 @@ static int32_t wasi_fd_write(wasm_exec_env_t env, int32_t fd, uint32_t iovs, uin
     if (!nwritten || !iov) {
         return WASI_EINVAL;
     }
+    if (pf_wasm_fs_is_file(fd)) {
+        return pf_wasm_fs_write(env, fd, iovs, n, nwritten);
+    }
     if (fd != 1 && fd != 2) {
         return WASI_EBADF;
     }
@@ -256,6 +259,9 @@ static int32_t wasi_fd_read(wasm_exec_env_t env, int32_t fd, uint32_t iovs, uint
     if (!nread) {
         return WASI_EINVAL;
     }
+    if (pf_wasm_fs_is_file(fd)) {
+        return pf_wasm_fs_read(env, fd, iovs, n, nread);
+    }
     *nread = 0;   /* no stdin yet */
     return WASI_ESUCCESS;
 }
@@ -264,12 +270,18 @@ static int32_t wasi_fd_seek(wasm_exec_env_t env, int32_t fd, int64_t off, int32_
                             uint32_t newoff)
 {
     CRUMB("wasi_fd_seek");
+    if (pf_wasm_fs_is_file(fd)) {
+        return pf_wasm_fs_seek(env, fd, off, whence, newoff);
+    }
     return WASI_ESPIPE;
 }
 
 static int32_t wasi_fd_close(wasm_exec_env_t env, int32_t fd)
 {
     CRUMB("wasi_fd_close");
+    if (pf_wasm_fs_is_file(fd)) {
+        return pf_wasm_fs_close(fd);
+    }
     return WASI_ESUCCESS;
 }
 
@@ -280,6 +292,9 @@ static int32_t wasi_fd_filestat_get(wasm_exec_env_t env, int32_t fd, uint32_t bu
     uint8_t *buf = app_ptr(env, buf_off, 64);
     if (!buf) {
         return WASI_EINVAL;
+    }
+    if (pf_wasm_fs_is_file(fd)) {
+        return pf_wasm_fs_filestat(env, fd, buf);
     }
     if (fd < 0 || fd > 2) {
         return WASI_EBADF;
@@ -292,7 +307,7 @@ static int32_t wasi_fd_filestat_get(wasm_exec_env_t env, int32_t fd, uint32_t bu
 static int32_t wasi_fd_prestat_get(wasm_exec_env_t env, int32_t fd, uint32_t buf)
 {
     CRUMB("wasi_fd_prestat_get");
-    return WASI_EBADF;   /* no preopened directories (no file access yet) */
+    return pf_wasm_fs_prestat_get(env, fd, buf);   /* fd 3 = "/" (files under /sdcard) */
 }
 
 static int32_t wasi_args_sizes_get(wasm_exec_env_t env, uint32_t argc_off, uint32_t size_off)
@@ -537,6 +552,7 @@ void pf_wasm_init(void)
     wasm_runtime_register_natives("env", s_env_symbols,
                                   sizeof(s_env_symbols) / sizeof(s_env_symbols[0]));
     pf_wasm_dev_register();
+    pf_wasm_fs_register();
     wasm_runtime_register_natives("wasi_snapshot_preview1", s_wasi_symbols,
                                   sizeof(s_wasi_symbols) / sizeof(s_wasi_symbols[0]));
     ESP_LOGI(TAG, "WAMR ready (%u env + %u wasi functions)",
@@ -697,6 +713,7 @@ void pf_wasm_run(const char *path, int argc, char *argv[], pf_run_result_t *res)
 
 out:
     pf_crumb_set("wasm:unload");
+    pf_wasm_fs_reset();        /* files the app left open */
     heap_caps_free(reserve);   /* load failed before instantiate */
     /* the singleton exec env goes with the instance */
     if (inst) {

@@ -9,3 +9,5 @@ size_t heap_caps_get_free_size(unsigned caps);
 static inline void *heap_caps_aligned_alloc(size_t a, size_t n, unsigned caps)
 { void *p = NULL; return posix_memalign(&p, a, n) ? NULL : p; }
 static inline void heap_caps_free(void *p) { free(p); }
+static inline void *heap_caps_malloc(size_t n, unsigned caps) { (void)caps; return malloc(n); }
+static inline size_t heap_caps_get_largest_free_block(unsigned caps) { (void)caps; return 200000; }

@@ -278,7 +278,7 @@ function extensions(lang, ro = false) {
     autocompletion(), highlightActiveLine(), highlightSelectionMatches(),
     syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
     lang === 'c' ? cpp() : lang === 'py' ? python() : [],
-    lang === 'c' || lang === 'py' ? [navHover, navClick] : [],
+    lang === 'c' || lang === 'py' ? [navHover, navClick, navCompleteExt] : [],
     themeComp.of(themeExt()),
     keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, indentWithTab]),
     EditorView.updateListener.of((u) => {
@@ -1274,7 +1274,10 @@ function localDecl(text, lineNo, name, lang) {
     let m, kind = 'local';
     if (lang === 'c') {
       const head = /^[A-Za-z_].*\(/.test(l);                          // a function header: its parameters, then stop
-      if (head) { m = C_PARAM.exec(code); kind = 'parameter'; }
+      if (head) {
+        m = C_PARAM.exec(code); kind = 'parameter';
+        if (!m && code.includes('{')) { m = C_DECL.exec(code.slice(code.indexOf('{') + 1)); kind = 'local'; }   // "void f(void) { int x = 1;"
+      }
       else if (!/^\s*(return|if|while|else|case|goto|#)/.test(code)) m = C_DECL.exec(code) || C_FOR.exec(code);
       if (m && !/^(return|else|goto|sizeof)$/.test(m[1])) return { name, kind, type: m[1], sig: code.trim().replace(/\s+/g, ' ').slice(0, 200), line: k + 1 };
       if (head || /^}/.test(l)) return null;
@@ -1315,6 +1318,144 @@ async function findSymbols(t, state, pos) {
   }
   return { w, syms };
 }
+
+/* ---------- autocomplete (same index as hover and go to definition) ----------
+ * C: SDK and C library names (picking one adds its #include when missing), the app's
+ * own names, struct fields after "x." / "p->" (by x's type) and in "{ .field = …"
+ * initializers, header names after #include. Python: module members after "mod.",
+ * class members after "Cls." or "obj." (obj = Cls(...)), names after "from mod import",
+ * module names after "import". CodeMirror's own Python completion adds locals,
+ * builtins and keywords. */
+const KIND_TYPE = { function: 'function', macro: 'constant', type: 'type', enum: 'enum', field: 'property', var: 'variable',
+  method: 'method', constructor: 'class', class: 'class', const: 'constant', module: 'namespace', local: 'variable', parameter: 'variable' };
+const C_WORDS = 'int char short long float double void unsigned signed const static volatile struct union enum typedef sizeof if else for while do switch case default break continue return goto bool true false NULL'.split(' ');
+function symOption(s, extra = {}) {
+  const sig = s.sig.split('\n')[0];
+  return {
+    label: s.name, type: KIND_TYPE[s.kind] || 'text',
+    detail: s.kind === 'function' || s.kind === 'method' ? sig.replace(/^.*?\b\w+\s*(?=\()/, '').slice(0, 60) : s.kind === 'field' || s.kind === 'enum' ? (s.owner || '') : (s.inc || ''),
+    info: () => { const d = el('div', 'cinfo'); d.append(el('pre', 'sig', s.sig)); if (s.doc) d.append(el('div', 'doc', s.doc)); return d; },
+    boost: s.sdk ? 1 : s.path && !s.inc ? 2 : 0,
+    ...extra,
+  };
+}
+// the type a C variable was declared with (local, parameter or global of the app)
+async function cVarType(t, text, lineNo, name) {
+  const loc = localDecl(text, lineNo, name, 'c');
+  if (loc && loc.type) return loc.type;
+  const g = (await appSymbols(t.path, 'c')).find((s) => s.name === name && s.kind === 'var');
+  if (g) return (g.sig.match(/[A-Za-z_]\w*/g) || []).find((w) => !/^(static|const|volatile|extern|struct|union|enum|unsigned|signed|register)$/.test(w)) || null;
+  return null;
+}
+async function fieldsOf(t, type) {
+  const idx = await sdkIndex();
+  const all = [...(await appSymbols(t.path, 'c')), ...(idx ? [...idx.c.values()].flat() : [])];
+  // typedef struct x {...} x_t: fields belong to the alias; "struct x" refers to it too
+  const owners = new Set([type, ...all.filter((s) => s.kind === 'type' && s.sig.includes(`struct ${type}`) && s.name !== type).map((s) => s.name)]);
+  return all.filter((s) => s.kind === 'field' && owners.has(s.owner));
+}
+async function completeC(ctx, t) {
+  const text = ctx.state.doc.toString();
+  const lineObj = ctx.state.doc.lineAt(ctx.pos);
+  const before = ctx.state.sliceDoc(lineObj.from, ctx.pos);
+  let m = /#\s*include\s*["<]([\w./-]*)$/.exec(before);
+  if (m) {
+    const idx = await sdkIndex();
+    if (!idx) return null;
+    const names = [...idx.files.keys()].filter((p) => p.endsWith('.h')).map((p) => sdkShort(p));
+    return { from: ctx.pos - m[1].length, options: names.map((n) => ({ label: n, type: 'namespace' })), validFor: /^[\w./-]*$/ };
+  }
+  m = /([A-Za-z_]\w*)\s*(?:\[[^\]]*\])?\s*(\.|->)\s*(\w*)$/.exec(before);
+  if (m) {                                                        // x.field / p->field
+    const type = await cVarType(t, text, lineObj.number, m[1]);
+    const fields = type ? await fieldsOf(t, type) : [];
+    if (!fields.length) return null;
+    return { from: ctx.pos - m[3].length, options: fields.map((s) => symOption(s)), validFor: /^\w*$/ };
+  }
+  m = /(?:^|[{,])\s*\.(\w*)$/.exec(before);
+  if (m) {                                                        // { .field = ... } initializer
+    const upto = text.slice(0, ctx.pos);
+    const decl = [...upto.matchAll(/([A-Za-z_]\w*)\s+\**\s*[A-Za-z_]\w*\s*(?:\[[^\]]*\])?\s*=\s*\{[^{}]*$/g)].pop()
+      || [...upto.matchAll(/\(\s*([A-Za-z_]\w*)\s*\)\s*\{[^{}]*$/g)].pop();          // (gpio_config_t){ .
+    const fields = decl ? await fieldsOf(t, decl[1]) : [];
+    if (!fields.length) return null;
+    return { from: ctx.pos - m[1].length, options: fields.map((s) => symOption(s, { apply: `${s.name} = ` })), validFor: /^\w*$/ };
+  }
+  const w = ctx.matchBefore(/[A-Za-z_]\w*/);
+  if (!w || (w.from === w.to && !ctx.explicit)) return null;
+  if (/\/\/|\/\*/.test(before) && !/\*\//.test(before.slice(before.lastIndexOf('/*')))) return null;   // in a comment
+  const idx = await sdkIndex();
+  const seen = new Set();
+  const opts = [];
+  const add = (o) => { if (!seen.has(o.label)) { seen.add(o.label); opts.push(o); } };
+  for (const s of await appSymbols(t.path, 'c')) if (s.kind !== 'field') add(symOption(s));
+  const includes = new Set(scanC(text).includes.map((i) => i.name));
+  if (idx) {
+    for (const list of idx.c.values()) {
+      const s = list.find((x) => x.kind !== 'field');
+      if (!s || s.name.startsWith('_') || /^cide_/.test(s.name)) continue;
+      const hdr = s.inc.slice(1, -1);
+      add(symOption(s, includes.has(hdr) ? {} : {
+        detail: `${s.inc}`,
+        apply: (v, c, from, to) => { v.dispatch({ changes: { from, to, insert: s.name } }); insertInclude(v, s.inc); },
+      }));
+    }
+  }
+  for (const k of C_WORDS) add({ label: k, type: 'keyword' });
+  const typed = ctx.state.sliceDoc(w.from, w.to);
+  for (const id of new Set(text.match(/\b[A-Za-z_]\w{2,}\b/g) || [])) if (id !== typed) add({ label: id, type: 'text', boost: -1 });
+  return { from: w.from, options: opts, validFor: /^\w*$/ };
+}
+async function completePy(ctx, t) {
+  const text = ctx.state.doc.toString();
+  const lineObj = ctx.state.doc.lineAt(ctx.pos);
+  const before = ctx.state.sliceDoc(lineObj.from, ctx.pos);
+  const idx = await sdkIndex();
+  const appMods = new Set((dirNames(parentOf(t.path)) || []).filter((n) => n.endsWith('.py') && n !== baseName(t.path)).map((n) => n.slice(0, -3)));
+  const modules = [...(idx ? idx.py.keys() : []), ...appMods];
+  const modMembers = async (mod) => (appMods.has(mod) ? (await appSymbols(t.path, 'py')).filter((s) => s.module === mod) : idx?.py.get(mod)?.symbols || []).filter((s) => !s.owner && !s.name.startsWith('_'));
+  let m = /^\s*(?:import|from)\s+(\w*)$/.exec(before);
+  if (m) return { from: ctx.pos - m[1].length, options: modules.map((n) => ({ label: n, type: 'namespace', info: idx?.py.get(n)?.doc.split('\n')[0] })), validFor: /^\w*$/ };
+  m = /^\s*from\s+([\w.]+)\s+import\s+(?:.*,\s*)?(\w*)$/.exec(before);
+  if (m) return { from: ctx.pos - m[2].length, options: (await modMembers(m[1])).map((s) => symOption(s)), validFor: /^\w*$/ };
+  m = /([A-Za-z_][\w.]*)\.(\w*)$/.exec(before);
+  if (!m) return null;
+  const imp = pyImports(text);
+  const chain = m[1];
+  let opts = [];
+  if (imp.modules[chain] || (!chain.includes('.') && modules.includes(chain) && new RegExp(`^\\s*import\\s+.*\\b${chain}\\b`, 'm').test(text))) {
+    opts = (await modMembers(imp.modules[chain] || chain)).map((s) => symOption(s));
+  } else {
+    // a class: Pin / machine.Pin, or a variable made by one: led = Pin(...)
+    const classOf = (expr) => {
+      const p = expr.split('.');
+      if (p.length === 1 && imp.names[p[0]]) return imp.names[p[0]];
+      if (p.length === 2 && imp.modules[p[0]]) return [imp.modules[p[0]], p[1]];
+      return null;
+    };
+    let c = classOf(chain);
+    if (!c && /^\w+$/.test(chain)) {
+      const re = new RegExp(`^\\s*(?:self\\.)?${chain}\\s*=\\s*([A-Za-z_][\\w.]*)\\s*\\(`, 'gm');
+      let r, last = null;
+      while ((r = re.exec(text.slice(0, ctx.pos)))) last = r[1];
+      if (last) c = classOf(last);
+    }
+    if (c) {
+      const syms = appMods.has(c[0]) ? (await appSymbols(t.path, 'py')).filter((s) => s.module === c[0]) : idx?.py.get(c[0])?.symbols || [];
+      opts = syms.filter((s) => s.owner === c[1] && !s.name.startsWith('_')).map((s) => symOption(s));
+    }
+  }
+  if (!opts.length) return null;
+  return { from: ctx.pos - m[2].length, options: opts, validFor: /^\w*$/ };
+}
+async function navComplete(ctx) {
+  const t = activeTab();
+  if (!t || t.kind !== 'text' || t.ro) return null;
+  try {
+    return t.lang === 'c' ? await completeC(ctx, t) : t.lang === 'py' ? await completePy(ctx, t) : null;
+  } catch (e) { console.warn('complete', e); return null; }
+}
+const navCompleteExt = EditorState.languageData.of(() => [{ autocomplete: navComplete }]);
 
 // <leader> h / K: the hover info for the word under the cursor, without the mouse
 let infoBox = null;

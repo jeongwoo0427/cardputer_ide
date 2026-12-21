@@ -319,3 +319,6 @@ table.kb td.acts .ib { opacity: 0; } table.kb tr:hover td.acts .ib { opacity: 1;
 .hoverdoc .more { padding: 2px 10px 6px; color: var(--dim); font-size: 11px; }
 .infopop { position: fixed; z-index: 1000; background: var(--bg); border: 1px solid var(--border); border-radius: 4px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, .35); }
+.cm-completionInfo .cinfo { max-width: 420px; font-size: 12px; }
+.cm-completionInfo .cinfo .sig { margin: 0; font: 12px var(--mono); white-space: pre-wrap; }
+.cm-completionInfo .cinfo .doc { margin-top: 4px; white-space: pre-wrap; }

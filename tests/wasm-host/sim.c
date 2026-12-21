@@ -7,6 +7,15 @@
 #include "freertos/task.h"
 #include "esp_heap_caps.h"
 #include "pf_wasm.h"
+#include "pf_board.h"
+/* pf_arena: one 72 KB block, as on the device */
+static unsigned char *s_arena; static bool s_arena_used;
+void pf_arena_init(void) { if (!s_arena) s_arena = malloc(PF_ARENA_SIZE); }
+void *pf_arena_take(size_t size) { if (!s_arena || s_arena_used || size > PF_ARENA_SIZE) return NULL; s_arena_used = true; return s_arena; }
+bool pf_arena_owns(const void *p) { return s_arena && p == s_arena; }
+bool pf_arena_available(size_t size) { return s_arena && !s_arena_used && size <= PF_ARENA_SIZE; }
+void pf_arena_give(void *p) { if (p == s_arena) s_arena_used = false; }
+void pf_wasm_dev_register(void) {}                 /* device natives: not simulated here */
 static int64_t now_us; static uint32_t out1;
 const char *esp_err_to_name(esp_err_t e) { return e == 0x102 ? "ESP_ERR_INVALID_ARG" : "ERR"; }
 esp_err_t gpio_config(const gpio_config_t *c) { printf("  [hw] gpio_config mask=0x%llx mode=%d\n", (unsigned long long)c->pin_bit_mask, c->mode); return 0; }

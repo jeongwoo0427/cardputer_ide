@@ -24,15 +24,15 @@ set(WAMR_ROOT_DIR ${REPO}/firmware/managed_components/espressif__wasm-micro-runt
 include(${WAMR_ROOT_DIR}/build-scripts/runtime_lib.cmake)
 add_library(vmlib ${WAMR_RUNTIME_LIB_SOURCE})
 
-add_executable(simhost sim.c ${REPO}/firmware/components/pf_wasm/pf_wasm.c)
+add_executable(simhost sim.c ${REPO}/firmware/components/pf_wasm/pf_wasm.c ${REPO}/firmware/components/pf_wasm/pf_wasm_fs.c)
 target_include_directories(simhost PRIVATE shim
     ${REPO}/firmware/components/pf_wasm/include
     ${REPO}/firmware/components/pf_loader/include
     ${WAMR_ROOT_DIR}/core/iwasm/include)
-target_link_libraries(simhost vmlib m dl pthread)
+target_link_libraries(simhost vmlib m dl pthread "-Wl,--wrap=os_mmap" "-Wl,--wrap=os_munmap" "-Wl,--wrap=os_mremap")
 
 # stop test: runs an app and requests a stop after N seconds
-add_executable(stoptest stoptest.c ${REPO}/firmware/components/pf_wasm/pf_wasm.c)
+add_executable(stoptest stoptest.c ${REPO}/firmware/components/pf_wasm/pf_wasm.c ${REPO}/firmware/components/pf_wasm/pf_wasm_fs.c)
 get_target_property(_inc simhost INCLUDE_DIRECTORIES)
 target_include_directories(stoptest PRIVATE ${_inc})
-target_link_libraries(stoptest vmlib m dl pthread)
+target_link_libraries(stoptest vmlib m dl pthread "-Wl,--wrap=os_mmap" "-Wl,--wrap=os_munmap" "-Wl,--wrap=os_mremap")

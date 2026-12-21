@@ -14,9 +14,10 @@ set(MP micropython_embed)
 file(GLOB MP_PY_SRCS ${CMAKE_CURRENT_SOURCE_DIR}/${MP}/py/*.c)
 idf_component_register(
     SRCS "pf_python.c" "pf_py_hw.c" "pf_py_dev.c" "usermod/cide/modcide.c" "usermod/cide/moddev.c"
-         "${MP}/extmod/modframebuf.c" "${MP}/extmod/modrandom.c" "${MP}/port/mphalport.c" ${MP_PY_SRCS}
+         "${MP}/extmod/modframebuf.c" "${MP}/extmod/modrandom.c"
+         "${MP}/extmod/modos.c" "${MP}/extmod/vfs.c" "${MP}/extmod/vfs_posix.c" "${MP}/extmod/vfs_posix_file.c" "${MP}/port/mphalport.c" ${MP_PY_SRCS}
     INCLUDE_DIRS "include"
-    PRIV_INCLUDE_DIRS "." "${MP}" "${MP}/port" "usermod/cide"
+    PRIV_INCLUDE_DIRS "." "${MP}" "${MP}/port" "usermod/cide" "shim"
     REQUIRES pf_loader
     PRIV_REQUIRES pf_board pf_appapi esp_driver_gpio esp_timer xtensa esp_hw_support
 )
@@ -24,3 +25,6 @@ idf_component_register(
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-error -Wno-unused-parameter -Wno-missing-field-initializers
     -Wno-sign-compare -Wno-implicit-fallthrough -Wno-format -Wno-maybe-uninitialized -Wno-dangling-pointer
     -Wno-array-bounds)
+
+# imports come from the app bundle, not the VFS (pf_python.c: __wrap_mp_vfs_import_stat)
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mp_vfs_import_stat")
