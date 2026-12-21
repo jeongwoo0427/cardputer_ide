@@ -49,8 +49,19 @@ void tool_wifi_speed(void);
 void tool_wifi_lan(void);
 
 void tool_ble_scan(void);
-void tool_ble_keyboard(void);
 void tool_ble_serial(void);
+
+/* ---- Keyboard Mode (ui_keyboard.c) over Bluetooth (ui_tools_ble.c) ---- */
+bool ui_ble_kbd_open(void);                 /* false with a message already shown */
+/* 0 waiting for a computer, 1 connecting / pairing (*passkey: code to type there, 0 =
+ * none yet), 2 ready for keys */
+int ui_ble_kbd_state(uint32_t *passkey);
+bool ui_ble_kbd_send(uint8_t mod, uint8_t code);
+void ui_ble_kbd_close(void);
+bool ui_ble_forget_all(void);               /* drop every saved pairing */
+
+/* Wi-Fi diagnostics, opened from the Network screen */
+void tools_wifi_screen(void);
 
 void tool_serial(void);
 void tool_i2c_scan(void);

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14.0
+
+- Home screen: new **Keyboard Mode** and **Remote**; the order is Apps, WebIDE, Files, Keyboard Mode, Remote, Network, Tools, Settings
+- Keyboard Mode: the Cardputer types on a computer, phone or tablet over the USB cable or Bluetooth. USB works in either USB port mode: the port becomes a USB keyboard while the screen is open and goes back to network or serial afterwards. Bluetooth pairing shows a 6-digit code to type on the computer; pairings are kept, and can be forgotten from the screen. G0 leaves (Esc is sent as a key)
+- Remote: IR remotes of learned buttons, saved in CardputerIDE/remotes. Learning reads NEC codes or raw timings with an IR receiver module on a free pin (picked on the screen); NEC codes can also be typed in. Buttons are sent from the IR LED
+- Files: a "USB drive" row at the top opens USB drive mode (no longer under Settings)
+- Network > Diagnostics: the Wi-Fi tools (scanner, channels, signal, ping, speed test, LAN devices) moved here from Tools
+- Tools keeps the simple tests and meters: Bluetooth (scanner, serial), Ports, Audio, Sensors, Device (the IR remote tool is now "IR tester")
+
 ## 0.13.0
 
 - WebIDE autocomplete for C and Python: SDK functions (adds the missing `#include`), struct fields after `.` / `->` and in `{ .field = }` initializers, module and class members, `#include` and `import` names

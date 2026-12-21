@@ -32,6 +32,7 @@ typedef struct {
     char name[NAME_MAX_];
     bool dir;
     bool sys;
+    bool usb;                  /* the "USB drive" row at the top of Files */
     uint32_t size;
 } ent_t;
 
@@ -124,6 +125,13 @@ static void load_dir(const char *dir)
         s_ent[0].dir = true;
         s_ent[0].sys = false;
         s_ent[0].size = 0;
+        s_ent[0].usb = false;
+        s_n = 1;
+    } else {
+        /* the top of Files: the SD card as a USB drive on a computer */
+        memset(&s_ent[0], 0, sizeof(ent_t));
+        strlcpy(s_ent[0].name, "USB drive", NAME_MAX_);
+        s_ent[0].usb = true;
         s_n = 1;
     }
     int first = s_n;
@@ -145,6 +153,7 @@ static void load_dir(const char *dir)
                 t->size = (uint32_t)st.st_size;
             }
             t->sys = is_system(dir, e->d_name);
+            t->usb = false;
             s_n++;
         }
         closedir(d);
@@ -153,6 +162,11 @@ static void load_dir(const char *dir)
     for (int i = 0; i < s_n; i++) {
         char label[NAME_MAX_ + 2], v[12] = "";
         const ent_t *t = &s_ent[i];
+        if (t->usb) {
+            ui_row(s_lab[i], sizeof(s_lab[i]), ROW_GO, "USB drive", "SD on a computer");
+            s_items[i] = s_lab[i];
+            continue;
+        }
         snprintf(label, sizeof(label), "%s%s", t->name, t->dir && strcmp(t->name, "..") ? "/" : "");
         if (!t->dir) {
             fmt_size(v, sizeof(v), t->size);
@@ -350,7 +364,7 @@ static void actions(const char *dir, const ent_t *t)
     char r[11][PF_UI_COLS + 1];
     const char *items[11];
     int act[11], n = 0;
-    bool real = t && strcmp(t->name, "..") != 0;
+    bool real = t && !t->usb && strcmp(t->name, "..") != 0;
 #define ADD(a, label, val) do { ui_row(r[n], sizeof(r[n]), ROW_GO, label, val); items[n] = r[n]; act[n++] = a; } while (0)
     if (real) {
         ADD(A_OPEN, t->dir ? "Open" : is_app_file(dir, t->name) ? "Run" : "Open", NULL);
@@ -593,6 +607,10 @@ void files_open(const char *start)
             continue;
         }
         ent_t *t = &s_ent[pick];
+        if (t->usb) {
+            usb_drive_screen();
+            continue;
+        }
         if (t->dir) {
             size_t l = strlen(dir);
             if (l + 1 + strlen(t->name) < sizeof(dir)) {

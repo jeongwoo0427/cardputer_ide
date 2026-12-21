@@ -966,7 +966,7 @@ static void tool_ir(void)
         snprintf(info, sizeof(info), "\x02%s", sent > 0 ? "Sent (NEC, 38 kHz, G44)" : sent < 0 ? "Send failed" : "");
         const char *items[] = {r0, r1, r2, "\x02", info, "\x02" "< > change, Aa + < > by 16"};
         ui_list_key_hook(ir_key);
-        int pick = list_menu("IR remote", items, 6, &sel, " Enter: select  Esc: back", NULL);
+        int pick = list_menu("IR tester", items, 6, &sel, " Enter: select  Esc: back", NULL);
         if (pick == -50) {
             continue;
         }
@@ -1139,7 +1139,7 @@ static const tool_t T_WIFI[] = {
     {"Ping", tool_wifi_ping}, {"Speed test", tool_wifi_speed}, {"Devices on the LAN", tool_wifi_lan},
 };
 static const tool_t T_BT[] = {
-    {"Scanner", tool_ble_scan}, {"Keyboard (BLE HID)", tool_ble_keyboard}, {"Serial (BLE UART)", tool_ble_serial},
+    {"Scanner", tool_ble_scan}, {"Serial (BLE UART)", tool_ble_serial},
 };
 static const tool_t T_PORTS[] = {
     {"Serial terminal", tool_serial}, {"I2C scan", tool_i2c_scan}, {"I2C registers", tool_i2c_explorer},
@@ -1152,15 +1152,20 @@ static const tool_t T_SENSORS[] = {
     {"Motion sensor", tool_imu}, {"Level", tool_level},
 };
 static const tool_t T_DEVICE[] = {
-    {"Keyboard", tool_keyboard}, {"Display", tool_display}, {"IR remote", tool_ir}, {"SD card speed", tool_sd},
+    {"Keyboard", tool_keyboard}, {"Display", tool_display}, {"IR tester", tool_ir}, {"SD card speed", tool_sd},
 };
 #define N(a) ((int)(sizeof(a) / sizeof(a[0])))
+
+/* Network > Diagnostics */
+void tools_wifi_screen(void)
+{
+    category("Network: Diagnostics", T_WIFI, N(T_WIFI));
+}
 
 void tools_screen(void)
 {
     static const tools_tile_t tiles[] = {
-        {icon_wifi, "Wi-Fi", "Scan, channels, ping, speed"},
-        {icon_bt, "BLE", "Bluetooth scan, keys, serial"},
+        {icon_bt, "BLE", "Bluetooth scan, serial"},
         {icon_ports, "Ports", "Serial, I2C, GPIO, volts"},
         {icon_audio, "Audio", "Speaker, mic, spectrum, rec"},
         {icon_sensors, "Sensors", "Motion sensor, level"},
@@ -1168,14 +1173,13 @@ void tools_screen(void)
     };
     static int sel;
     while (1) {
-        int pick = tools_tiles("Tools", tiles, 6, &sel);
+        int pick = tools_tiles("Tools", tiles, N(tiles), &sel);
         switch (pick) {
-        case 0: category("Tools: Wi-Fi", T_WIFI, N(T_WIFI)); break;
-        case 1: category("Tools: Bluetooth", T_BT, N(T_BT)); break;
-        case 2: category("Tools: Ports", T_PORTS, N(T_PORTS)); break;
-        case 3: category("Tools: Audio", T_AUDIO, N(T_AUDIO)); break;
-        case 4: category("Tools: Sensors", T_SENSORS, N(T_SENSORS)); break;
-        case 5: category("Tools: Device", T_DEVICE, N(T_DEVICE)); break;
+        case 0: category("Tools: Bluetooth", T_BT, N(T_BT)); break;
+        case 1: category("Tools: Ports", T_PORTS, N(T_PORTS)); break;
+        case 2: category("Tools: Audio", T_AUDIO, N(T_AUDIO)); break;
+        case 3: category("Tools: Sensors", T_SENSORS, N(T_SENSORS)); break;
+        case 4: category("Tools: Device", T_DEVICE, N(T_DEVICE)); break;
         default: return;
         }
     }

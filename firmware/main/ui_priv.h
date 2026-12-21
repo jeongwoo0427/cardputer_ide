@@ -115,6 +115,9 @@ void files_screen(void);
 void files_open(const char *dir);
 bool ui_edit_file(const char *path);       /* vim-style editor; false if it could not open */
 void tools_screen(void);
+void tools_wifi_screen(void);             /* Network > Diagnostics */
+void keyboard_mode_screen(void);          /* ui_keyboard.c */
+void remote_screen(void);                 /* ui_remote.c */
 void sysmon_screen(void);
 void autostart_screen(void);
 void ui_autostart_name(char *out, size_t n);   /* "" = off */

@@ -1393,9 +1393,9 @@ static void network_screen(void)
     while (1) {
         pf_net_status_t st;
         pf_net_get_status(&st);
-        char r[4][PF_UI_COLS + 1];
-        const char *items[5];
-        int n = 0, act[5];
+        char r[5][PF_UI_COLS + 1];
+        const char *items[6];
+        int n = 0, act[6];
         ui_row(r[0], sizeof(r[0]), ROW_PICK, "Wi-Fi", st.mode == PF_NET_MODE_OFF ? "Off" : "On");
         items[n] = r[0]; act[n++] = 0;
         if (st.mode == PF_NET_MODE_WIFI) {
@@ -1406,6 +1406,8 @@ static void network_screen(void)
         }
         ui_row(r[3], sizeof(r[3]), ROW_GO, "Status", NULL);
         items[n] = r[3]; act[n++] = 4;
+        ui_row(r[4], sizeof(r[4]), ROW_GO, "Diagnostics", NULL);   /* scan, signal, ping, speed... */
+        items[n] = r[4]; act[n++] = 5;
         if (sel >= n) {
             sel = 0;
         }
@@ -1423,6 +1425,7 @@ static void network_screen(void)
             break;
         case 1: scan_screen(); break;
         case 2: saved_screen(); break;
+        case 5: tools_wifi_screen(); break;
         default: info_screen("Network: status", fill_network); break;
         }
     }
@@ -2189,26 +2192,25 @@ static void settings_screen(void)
     while (1) {
         pf_usb_status_t usb;
         pf_usb_get_status(&usb);
-        char r[10][PF_UI_COLS + 1], v[PF_UI_COLS + 1];
+        char r[9][PF_UI_COLS + 1], v[PF_UI_COLS + 1];
         ui_row(r[0], sizeof(r[0]), ROW_GO, "Display & power", NULL);
         snprintf(v, sizeof(v), "%s%s", usb.saved == PF_USB_NETWORK ? "Network" : "Serial",
                  usb.saved != usb.mode ? "*" : "");
         ui_row(r[1], sizeof(r[1]), ROW_PICK, "USB port", v);
-        ui_row(r[2], sizeof(r[2]), ROW_GO, "USB drive", NULL);
         char as[24];
         ui_autostart_name(as, sizeof(as));
-        ui_row(r[3], sizeof(r[3]), ROW_GO, "Auto start", as[0] ? as : "Off");
-        ui_row(r[4], sizeof(r[4]), ROW_GO, "System monitor", NULL);
-        ui_row(r[5], sizeof(r[5]), ROW_GO, "Check for updates", NULL);
-        ui_row(r[6], sizeof(r[6]), ROW_GO, "Run self-test", NULL);
-        ui_row(r[7], sizeof(r[7]), ROW_GO, "Reboot", NULL);
-        ui_row(r[8], sizeof(r[8]), ROW_GO, "Reboot for flashing", NULL);
-        ui_row(r[9], sizeof(r[9]), ROW_GO, "About", NULL);
-        const char *items[10];
-        for (int i = 0; i < 10; i++) {
+        ui_row(r[2], sizeof(r[2]), ROW_GO, "Auto start", as[0] ? as : "Off");
+        ui_row(r[3], sizeof(r[3]), ROW_GO, "System monitor", NULL);
+        ui_row(r[4], sizeof(r[4]), ROW_GO, "Check for updates", NULL);
+        ui_row(r[5], sizeof(r[5]), ROW_GO, "Run self-test", NULL);
+        ui_row(r[6], sizeof(r[6]), ROW_GO, "Reboot", NULL);
+        ui_row(r[7], sizeof(r[7]), ROW_GO, "Reboot for flashing", NULL);
+        ui_row(r[8], sizeof(r[8]), ROW_GO, "About", NULL);
+        const char *items[9];
+        for (int i = 0; i < 9; i++) {
             items[i] = r[i];
         }
-        int pick = list_menu("Settings", items, 10, &sel, " Enter: select  Esc: back", NULL);
+        int pick = list_menu("Settings", items, 9, &sel, " Enter: select  Esc: back", NULL);
         switch (pick) {
         case -1:
             return;
@@ -2226,18 +2228,15 @@ static void settings_screen(void)
             break;
         }
         case 2:
-            usb_drive_screen();
-            break;
-        case 3:
             autostart_screen();
             break;
-        case 4:
+        case 3:
             sysmon_screen();
             break;
-        case 5:
+        case 4:
             updates_screen();
             break;
-        case 6: {
+        case 5: {
             char path[64];
             if (pf_app_find("selftest", path, sizeof(path)) == PF_APP_NONE) {
                 const char *l[] = {"Self-test app not found", "", "Expected:", "CardputerIDE/apps/selftest.wasm"};
@@ -2247,14 +2246,14 @@ static void settings_screen(void)
             }
             break;
         }
-        case 7:
+        case 6:
             if (confirm("Reboot", "Restart the Cardputer?", NULL)) {
                 status(C_WARN, "Restarting...");
                 vTaskDelay(pdMS_TO_TICKS(300));
                 esp_restart();
             }
             break;
-        case 8:
+        case 7:
             if (confirm("Reboot for flashing", "Restart with USB serial", "once (for esptool)?")) {
                 status(C_WARN, "Restarting, USB serial once...");
                 pf_usb_reboot_serial_once();
@@ -2275,11 +2274,12 @@ typedef struct {
     const char *name;
 } home_item_t;
 
-static const home_item_t HOME[] = {
-    {icon_apps, "Apps"}, {icon_webui, "WebIDE"}, {icon_files, "Files"},
-    {icon_wifi, "Network"}, {icon_tools, "Tools"}, {icon_settings, "Settings"},
+enum { H_APPS, H_WEBIDE, H_FILES, H_KEYBOARD, H_REMOTE, H_NETWORK, H_TOOLS, H_SETTINGS, HOME_N };
+static const home_item_t HOME[HOME_N] = {
+    [H_APPS] = {icon_apps, "Apps"}, [H_WEBIDE] = {icon_webui, "WebIDE"}, [H_FILES] = {icon_files, "Files"},
+    [H_KEYBOARD] = {icon_keyboard, "Keyboard Mode"}, [H_REMOTE] = {icon_remote, "Remote"},
+    [H_NETWORK] = {icon_wifi, "Network"}, [H_TOOLS] = {icon_tools, "Tools"}, [H_SETTINGS] = {icon_settings, "Settings"},
 };
-#define HOME_N    6
 #define BAND_Y    13         /* icon band */
 #define BAND_H    76
 #define LABEL_Y   90         /* big name (pf_font_l, 20 px) */
@@ -2400,18 +2400,20 @@ static void home_detail(int sel, char *out, size_t n)
     pf_net_status_t net;
     pf_net_get_status(&net);
     switch (sel) {
-    case 0: {
+    case H_APPS: {
         int c = count_apps();
         snprintf(out, n, c == 1 ? "1 app on the SD card" : "%d apps on the SD card", c);
         break;
     }
-    case 1:
+    case H_WEBIDE:
         snprintf(out, n, pf_net_services_on() ? "Running" : "Open in a browser");
         break;
-    case 2:
+    case H_FILES:
         snprintf(out, n, s_ctx->sd_ok ? "SD card, %lu MB" : "No SD card", (unsigned long)s_ctx->sd_mb);
         break;
-    case 3:
+    case H_KEYBOARD: snprintf(out, n, "Type on a computer: USB, Bluetooth"); break;
+    case H_REMOTE: snprintf(out, n, "IR remotes: learn and send"); break;
+    case H_NETWORK:
         if (net.mode == PF_NET_MODE_OFF) {
             snprintf(out, n, "Wi-Fi off");
         } else if (net.ap_on) {
@@ -2422,7 +2424,7 @@ static void home_detail(int sel, char *out, size_t n)
             snprintf(out, n, net.saved_count ? "Wi-Fi: searching..." : "Wi-Fi: not set up");
         }
         break;
-    case 4: snprintf(out, n, "Hardware tests"); break;
+    case H_TOOLS: snprintf(out, n, "Hardware tests and meters"); break;
     default: snprintf(out, n, "Display, USB, updates, about"); break;
     }
 }
@@ -2586,12 +2588,14 @@ void ui_run(const ui_ctx_t *ctx)
         int pick = home_screen(&sel);
         pf_ui_clear(C_BG);
         switch (pick) {
-        case 0: apps_screen(); break;
-        case 1: webui_screen(); break;
-        case 2: files_screen(); break;
-        case 3: network_screen(); break;
-        case 4: tools_screen(); break;
-        case 5: settings_screen(); break;
+        case H_APPS: apps_screen(); break;
+        case H_WEBIDE: webui_screen(); break;
+        case H_FILES: files_screen(); break;
+        case H_KEYBOARD: keyboard_mode_screen(); break;
+        case H_REMOTE: remote_screen(); break;
+        case H_NETWORK: network_screen(); break;
+        case H_TOOLS: tools_screen(); break;
+        case H_SETTINGS: settings_screen(); break;
         default: break;   /* back on home: stay */
         }
     }

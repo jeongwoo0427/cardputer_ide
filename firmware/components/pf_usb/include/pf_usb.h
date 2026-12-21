@@ -45,6 +45,15 @@ bool pf_usb_drive_start(sdmmc_card_t *card);
 void pf_usb_drive_stop(void);
 void pf_usb_drive_status(pf_usb_drive_t *out);
 
+/* ---- keyboard mode: the port is a USB keyboard until _stop (any USB mode) ---- */
+esp_err_t pf_usb_keyboard_start(void);
+/** A computer has set the keyboard up and can take a key. */
+bool pf_usb_keyboard_ready(void);
+/** One HID report: modifier bits and one key usage (0 = all keys up). */
+bool pf_usb_keyboard_send(uint8_t mods, uint8_t code);
+/** Give the port back (network or serial, as it was). */
+void pf_usb_keyboard_stop(void);
+
 /** Reboot with the USB port as serial once (for esptool), then back to the saved mode. */
 void pf_usb_reboot_serial_once(void);
 

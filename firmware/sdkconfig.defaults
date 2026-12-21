@@ -46,6 +46,7 @@ CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 # USB network device (Settings > USB: network). CDC-ECM: macOS, Linux, iPadOS, Android (not Windows).
 # (NCM enumerated on macOS but no driver attached.) Descriptors are in pf_usb.c.
 CONFIG_TINYUSB_NET_MODE_ECM_RNDIS=y
+CONFIG_TINYUSB_HID_COUNT=1
 CONFIG_TINYUSB_DESC_MANUFACTURER_STRING="M5Stack"
 CONFIG_TINYUSB_DESC_PRODUCT_STRING="CardputerIDE"
 

@@ -11,7 +11,7 @@ Write C and Python apps in your browser and run them on the **M5Stack Cardputer 
 - **Python apps** run on MicroPython with `machine`, `framebuf` and board modules for the display, keyboard and sensors.
 - **Parts and network for apps**: files on the SD card, HTTP/HTTPS, WS2812 LED strips, servos, IR remote send/receive, Grove ENV sensors.
 - **Tutorials**: seventeen lessons, each in C and Python: GPIO, PWM, display, keyboard, I2C, sound, ADC, motion sensor, a small game, files, the web, LED strips, servos, IR and a weather station.
-- **On the device**: app launcher, file manager and text editor, Wi-Fi and Bluetooth tools, GPIO tester, voltmeter, logic analyzer, USB drive mode.
+- **On the device**: app launcher, file manager and text editor, Keyboard Mode (the Cardputer as a USB or Bluetooth keyboard), Remote (learn and send IR remote buttons), Wi-Fi diagnostics, Bluetooth tools, GPIO tester, voltmeter, logic analyzer, USB drive mode.
 - **Updates over the air**, with automatic rollback if a new version fails to start.
 
 ## Getting started

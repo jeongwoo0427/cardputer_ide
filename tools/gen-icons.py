@@ -172,9 +172,39 @@ def device():
     d.rectangle((4, 11, 11, 11), fill=key)            # space bar
     return img
 
+def keyboard():
+    """keyboard mode: a keyboard with its cable going up to a computer"""
+    img, d = new()
+    body = (90, 200, 160); key = (235, 250, 244); cable = (200, 210, 225)
+    rr(d, (0, 7, 15, 15), body)
+    for y in (9, 11):
+        for x in range(2, 14, 3):
+            d.rectangle((x, y, x + 1, y), fill=key)
+    d.rectangle((4, 13, 11, 13), fill=key)            # space bar
+    d.line((8, 6, 8, 4), fill=cable); d.line((8, 4, 11, 4), fill=cable); d.line((11, 4, 11, 2), fill=cable)
+    d.rectangle((10, 0, 12, 1), fill=(255, 255, 255))  # plug
+    return img
+
+def remote():
+    """remote: a remote control with a power button, sending IR"""
+    img, d = new()
+    body = (80, 88, 110); btn = (210, 216, 230)
+    rr(d, (4, 6, 11, 15), body)
+    d.rectangle((6, 8, 9, 9), fill=(255, 80, 80))     # power
+    for y in (11, 13):
+        for x in (6, 9):
+            d.point((x, y), fill=btn)
+    d.rectangle((7, 5, 8, 5), fill=(255, 130, 130))  # IR LED
+    for r_, c in ((2.5, (255, 120, 170)), (4.5, (255, 180, 210))):
+        for a in range(205, 336, 5):
+            x = 7.5 + r_ * math.cos(math.radians(a)); y = 4.5 + r_ * math.sin(math.radians(a))
+            d.point((round(x), round(y)), fill=c)
+    return img
+
 ICONS = [("apps", apps), ("webui", webui), ("wifi", wifi), ("settings", settings), ("about", about),
          ("hotspot", hotspot), ("usb", usb), ("files", files), ("tools", tools),
-         ("bt", bt), ("ports", ports), ("audio", audio), ("sensors", sensors), ("device", device)]
+         ("bt", bt), ("ports", ports), ("audio", audio), ("sensors", sensors), ("device", device),
+         ("keyboard", keyboard), ("remote", remote)]
 
 def rgb565(c):
     r, g, b = c

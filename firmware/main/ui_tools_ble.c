@@ -1,6 +1,6 @@
 /*
- * Tools > Bluetooth (BLE, NimBLE): scanner, keyboard (HID over GATT), serial
- * (Nordic UART service). The stack is started when a tool opens and stopped when it
+ * Bluetooth (BLE, NimBLE): Tools > Bluetooth scanner and serial (Nordic UART service),
+ * and the Bluetooth side of Keyboard Mode (HID over GATT, ui_keyboard.c). The stack is started when a tool opens and stopped when it
  * closes, so Bluetooth uses no memory the rest of the time.
  */
 #include <ctype.h>
@@ -10,6 +10,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
+#include "esp_random.h"
 #include "esp_timer.h"
 #include "host/ble_hs.h"
 #include "host/ble_uuid.h"
@@ -32,6 +33,7 @@ static const char *TAG = "tools_ble";
 
 static volatile bool s_synced;
 static uint8_t s_own_addr_type;
+static bool s_secure;               /* next ble_up: pair with a passkey shown on screen */
 
 static void on_sync(void)
 {
@@ -60,9 +62,10 @@ static bool ble_up(const struct ble_gatt_svc_def *gatt, const char *name, uint16
     ble_hs_cfg.sync_cb = on_sync;
     ble_hs_cfg.reset_cb = on_reset;
     ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
-    ble_hs_cfg.sm_io_cap = BLE_HS_IO_NO_INPUT_OUTPUT;
+    /* keyboard: the Cardputer shows a 6-digit code that is typed on the computer */
+    ble_hs_cfg.sm_io_cap = s_secure ? BLE_HS_IO_DISPLAY_ONLY : BLE_HS_IO_NO_INPUT_OUTPUT;
     ble_hs_cfg.sm_bonding = 1;
-    ble_hs_cfg.sm_mitm = 0;
+    ble_hs_cfg.sm_mitm = s_secure;
     ble_hs_cfg.sm_sc = 1;
     ble_hs_cfg.sm_our_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
     ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
@@ -300,6 +303,7 @@ static uint16_t s_in_handle;
 static uint8_t s_proto = 1;
 static volatile bool s_subscribed, s_encrypted;
 static volatile int s_kb_state;   /* 0 advertising, 1 connected */
+static volatile uint32_t s_passkey;   /* shown while the computer asks for it; 0 = none */
 
 static int chr_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
 {
@@ -425,6 +429,7 @@ static int gap_event(struct ble_gap_event *ev, void *arg)
         }
         break;
     case BLE_GAP_EVENT_DISCONNECT:
+        s_passkey = 0;
         s_conn = BLE_HS_CONN_HANDLE_NONE;
         s_subscribed = false;
         s_encrypted = false;
@@ -440,6 +445,14 @@ static int gap_event(struct ble_gap_event *ev, void *arg)
         break;
     case BLE_GAP_EVENT_ENC_CHANGE:
         s_encrypted = ev->enc_change.status == 0;
+        s_passkey = 0;
+        break;
+    case BLE_GAP_EVENT_PASSKEY_ACTION:
+        if (ev->passkey.params.action == BLE_SM_IOACT_DISP) {
+            struct ble_sm_io io = {.action = BLE_SM_IOACT_DISP, .passkey = 100000 + esp_random() % 900000};
+            s_passkey = io.passkey;
+            ble_sm_inject_io(ev->passkey.conn_handle, &io);
+        }
         break;
     case BLE_GAP_EVENT_REPEAT_PAIRING: {
         /* the host forgot us: drop the old bond and pair again */
@@ -455,70 +468,6 @@ static int gap_event(struct ble_gap_event *ev, void *arg)
     return 0;
 }
 
-/* ASCII / key -> HID usage + shift */
-static bool hid_code(const pf_key_t *k, uint8_t *code, uint8_t *mod)
-{
-    static const char SHIFTED[] = "!@#$%^&*()";
-    int c = k->key;
-    *mod = 0;
-    if (k->mods & PF_MOD_CTRL) {
-        *mod |= 0x01;
-    }
-    if (k->mods & PF_MOD_ALT) {
-        *mod |= 0x04;
-    }
-    if (k->mods & PF_MOD_OPT) {
-        *mod |= 0x08;                                  /* GUI: cmd / win */
-    }
-    if (c >= 'a' && c <= 'z') {
-        *code = 0x04 + (c - 'a');
-    } else if (c >= 'A' && c <= 'Z') {
-        *code = 0x04 + (c - 'A');
-        *mod |= 0x02;
-    } else if (c >= '1' && c <= '9') {
-        *code = 0x1E + (c - '1');
-    } else if (c == '0') {
-        *code = 0x27;
-    } else if (strchr(SHIFTED, c) && c) {
-        *code = 0x1E + (int)(strchr(SHIFTED, c) - SHIFTED);
-        *code = c == ')' ? 0x27 : *code;
-        *mod |= 0x02;
-    } else {
-        static const char *const PLAIN = " -=[]\\;'`,./";
-        static const char *const SHIFT = " _+{}|:\"~<>?";
-        static const uint8_t CODES[] = {0x2C, 0x2D, 0x2E, 0x2F, 0x30, 0x31, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38};
-        const char *p = c ? strchr(PLAIN, c) : NULL;
-        const char *q = c ? strchr(SHIFT, c) : NULL;
-        if (p && c != ' ') {
-            *code = CODES[p - PLAIN];
-        } else if (c == ' ') {
-            *code = 0x2C;
-        } else if (q) {
-            *code = CODES[q - SHIFT];
-            *mod |= 0x02;
-        } else {
-            switch (c) {
-            case PF_KEY_ENTER: *code = 0x28; break;
-            case PF_KEY_ESC: *code = 0x29; break;
-            case PF_KEY_BACKSPACE: *code = 0x2A; break;
-            case PF_KEY_TAB: *code = 0x2B; break;
-            case PF_KEY_DELETE: *code = 0x4C; break;
-            case PF_KEY_RIGHT: *code = 0x4F; break;
-            case PF_KEY_LEFT: *code = 0x50; break;
-            case PF_KEY_DOWN: *code = 0x51; break;
-            case PF_KEY_UP: *code = 0x52; break;
-            default:
-                if (c >= PF_KEY_F1 && c <= PF_KEY_F1 + 11) {
-                    *code = 0x3A + (c - PF_KEY_F1);
-                } else {
-                    return false;
-                }
-            }
-        }
-    }
-    return true;
-}
-
 static bool hid_send(uint8_t mod, uint8_t code)
 {
     if (s_conn == BLE_HS_CONN_HANDLE_NONE || !s_subscribed) {
@@ -529,71 +478,63 @@ static bool hid_send(uint8_t mod, uint8_t code)
     return om && ble_gatts_notify_custom(s_conn, s_in_handle, om) == 0;
 }
 
-void tool_ble_keyboard(void)
+/* ---- Keyboard Mode's Bluetooth side ---- */
+
+static const ble_uuid16_t s_hid_uuid = BLE_UUID16_INIT(0x1812);
+#define KB_ADV_NAME "CardputerIDE KB"
+
+bool ui_ble_kbd_open(void)
 {
-    static const char NAME[] = "CardputerIDE Keyboard";
     s_conn = BLE_HS_CONN_HANDLE_NONE;
     s_subscribed = s_encrypted = false;
     s_kb_state = 0;
-    if (!ble_start_or_say(HID_SVCS, NAME, 0x03C1, "BLE keyboard")) {
-        return;
+    s_passkey = 0;
+    s_secure = true;
+    bool ok = ble_start_or_say(HID_SVCS, "CardputerIDE Keyboard", 0x03C1, "Keyboard Mode");
+    s_secure = false;
+    if (ok) {
+        advertise(&s_hid_uuid, 0x03C1, KB_ADV_NAME, (void *)1);
     }
-    static const ble_uuid16_t hid_uuid = BLE_UUID16_INIT(0x1812);
-    advertise(&hid_uuid, 0x03C1, "CardputerIDE KB", (void *)1);
-    pf_power_hold(true);
-    title("BLE keyboard");
-    clear_body();
-    hint(" Keys go to the host.  G0: quit");
-    pf_kbd_flush();
-    int shown = -1, typed = 0;
-    while (1) {
-        int state = s_conn == BLE_HS_CONN_HANDLE_NONE ? 0 : s_subscribed ? 2 : 1;
-        if (state != shown) {
-            shown = state;
-            clear_body();
-            if (state == 0) {
-                pf_ui_line(ROW_FIRST, C_WARN, C_BG, " Waiting for a computer...");
-                pf_ui_line(ROW_FIRST + 2, C_FG, C_BG, " On the computer or phone:");
-                pf_ui_line(ROW_FIRST + 3, C_FG, C_BG, " Bluetooth > add device >");
-                pf_ui_line(ROW_FIRST + 4, C_INFO, C_BG, "   CardputerIDE KB");
-            } else if (state == 1) {
-                pf_ui_line(ROW_FIRST, C_WARN, C_BG, " Pairing...");
-            } else {
-                pf_ui_line(ROW_FIRST, C_OK, C_BG, " Connected: type away");
-                pf_ui_line(ROW_FIRST + 2, C_DIM, C_BG, " fn+keys: arrows, Esc, F1..");
-                pf_ui_line(ROW_FIRST + 3, C_DIM, C_BG, " opt = cmd / win key");
-            }
-            /* advertise again after a disconnect */
-            if (state == 0 && !ble_gap_adv_active()) {
-                advertise(&hid_uuid, 0x03C1, "CardputerIDE KB", (void *)1);
-            }
-        }
-        pf_key_t k;
-        if (!pf_kbd_get(&k, pdMS_TO_TICKS(200))) {
-            draw_sys_icons(false);
-            continue;
-        }
-        if (k.key == PF_KEY_G0) {
-            break;
-        }
-        uint8_t code, mod;
-        if (state == 2 && hid_code(&k, &code, &mod)) {
-            hid_send(mod, code);
-            vTaskDelay(pdMS_TO_TICKS(8));
-            hid_send(0, 0);                          /* release */
-            typed++;
-            char l[PF_UI_COLS + 1];
-            snprintf(l, sizeof(l), " Keys sent: %d", typed);
-            ui_say(C_DIM, l);
-        }
+    return ok;
+}
+
+int ui_ble_kbd_state(uint32_t *passkey)
+{
+    int state = s_conn == BLE_HS_CONN_HANDLE_NONE ? 0 : s_subscribed && s_encrypted ? 2 : 1;
+    if (state == 0 && !ble_gap_adv_active()) {
+        advertise(&s_hid_uuid, 0x03C1, KB_ADV_NAME, (void *)1);   /* again after a disconnect */
     }
+    if (passkey) {
+        *passkey = s_passkey;
+    }
+    return state;
+}
+
+bool ui_ble_kbd_send(uint8_t mod, uint8_t code)
+{
+    return hid_send(mod, code);
+}
+
+void ui_ble_kbd_close(void)
+{
     if (s_conn != BLE_HS_CONN_HANDLE_NONE) {
         ble_gap_terminate(s_conn, BLE_ERR_REM_USER_CONN_TERM);
         vTaskDelay(pdMS_TO_TICKS(100));
     }
     ble_gap_adv_stop();
     ble_down();
-    pf_power_hold(false);
+    s_passkey = 0;
+}
+
+bool ui_ble_forget_all(void)
+{
+    if (!ble_up(NULL, "CardputerIDE", 0)) {
+        ble_down();
+        return false;
+    }
+    int rc = ble_store_clear();
+    ble_down();
+    return rc == 0;
 }
 
 /* ---------- serial: Nordic UART service ---------- */

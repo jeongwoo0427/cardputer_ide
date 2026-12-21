@@ -116,7 +116,7 @@ firmware/                 ESP-IDF project (v5.5)
     pf_kbd/               keyboard (TCA8418), G0 button
     pf_log/               log ring buffer (shown in the IDE)
     pf_net/               Wi-Fi, hotspot, mDNS, HTTP API, file API, sign-in
-    pf_usb/               USB network (NCM), USB drive (MSC)
+    pf_usb/               USB network (ECM), USB drive (MSC), USB keyboard (HID, Keyboard Mode)
     pf_update/            over-the-air updates
     pf_runner/            app task, stop, cleanup
     pf_appapi/            hardware layer shared by the C and Python runtimes
