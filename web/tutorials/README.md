@@ -32,6 +32,7 @@ app and starts it on the Cardputer without adding it to the Apps screen; use
 | 15 | servo | servo motors: pulse widths and smooth moves |
 | 16 | ir_remote | IR remote: NEC send from the IR LED, receive with a module on G1 |
 | 17 | env_sensor | Grove ENV units: temperature, humidity, air pressure |
+| 18 | synth | the synthesizer: melodies as text, chords, sounds and knobs, notes from the keyboard |
 
 Stopping an app: Esc or the G0 button on the Cardputer (always, whatever the app
 reads), or Stop in the IDE.

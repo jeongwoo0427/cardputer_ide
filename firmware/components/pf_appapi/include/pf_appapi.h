@@ -121,6 +121,22 @@ int pf_app_ir_rx_nec(uint16_t *addr, uint8_t *cmd, int timeout_ms); /* 1 frame, 
 void pf_app_ir_rx_stop(void);
 void pf_app_parts_reset(void);
 
+/* ---- synthesizer (pf_appapi_synth.c, engine: pf_synth). Opens the speaker on first use. ---- */
+esp_err_t pf_app_synth_open(void);
+/** A built-in sound ("epiano", "bass", ...) or one saved by the Synth app. */
+esp_err_t pf_app_synth_instrument(const char *name);
+/** Turn a knob of the sound: "cutoff", "attack", ... (pf_synth.h). */
+esp_err_t pf_app_synth_set(const char *key, float v);
+/** Start playing music text (returns at once); a parse error is in errmsg. */
+esp_err_t pf_app_synth_play(const char *music, char *errmsg, size_t n);
+/** A melody saved by the Synth app (synth/melodies/<name>.txt), with its sound. */
+esp_err_t pf_app_synth_play_file(const char *name, char *errmsg, size_t n);
+bool pf_app_synth_playing(void);
+void pf_app_synth_note_on(int note, int velocity);   /* velocity 1..127 */
+void pf_app_synth_note_off(int note);
+void pf_app_synth_stop(void);
+void pf_app_synth_reset(void);
+
 #ifdef __cplusplus
 }
 #endif

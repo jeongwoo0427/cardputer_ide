@@ -667,6 +667,7 @@ static const sys_app_t SYS_APPS[] = {
     {"logger", "Logger", icon_logger, "Sensor readings to a CSV file", logger_screen},
     {"python", "Python", icon_python, "Type Python, see the result", python_screen},
     {"remote", "Remote", icon_remote, "IR remotes: learn and send", remote_screen},
+    {"synth", "Synth", icon_synth, "Make sounds, play, record", synth_screen},
 };
 #define N_SYS ((int)(sizeof(SYS_APPS) / sizeof(SYS_APPS[0])))
 

@@ -14,6 +14,18 @@ The development environment that the Cardputer serves from `CardputerIDE/www` on
 | Ctrl/⌘+Enter, F5 | build and run on the Cardputer (not installed) |
 | toolbar ⤓, Vim `:install` | install on the Cardputer's Apps screen |
 
+## Synth (sound for apps)
+
+`synth.h` in C and the `synth` module in Python play notes and melodies with the Synth app's sound engine (two oscillators, filter, envelope, LFO, 8 notes at once). Tutorial 18 shows it all.
+
+```c
+synth_instrument("epiano");                       // or bass, pad, chip ... or a sound saved in the Synth app
+synth_play("T120 C4 E4 G4 C5:2  C4+E4+G4:2");     // returns at once
+synth_wait();
+```
+
+Music text: `C4` a note (octave optional), `:2` / `:1/2` its length in beats, `C4+E4+G4` a chord, `R:1` a rest, `T140` tempo, `V80` loudness, `@bass` a sound, `#` a comment, `|` bar lines (ignored). Melodies recorded in the Synth app play with `synth_play_file("melody-0001")`; `synth_set("cutoff", 800)` turns a knob; `synth_note_on(60, 100)` / `synth_note_off(60)` play single notes.
+
 ## Charts (CSV files)
 
 A `.csv` file opens as charts: one per column, on a shared time axis (the `t_s` column, else the row number). The Cardputer's **Apps → Logger** writes such files to `CardputerIDE/logs`.
@@ -134,7 +146,7 @@ Anything an app takes (display, backlight, PWM, I2C, keyboard, audio, files, HTT
 
 ## Tutorials
 
-`web/tutorials/` holds seventeen lessons, each in C and in Python with the same topic: hello, button, backlight, display, text, keys, keyboard chip, sound, battery, motion, game, files, web, LED strip, servo, IR remote, ENV sensor. `build.mjs` bundles them (`src/tutorials.gen.js`); the IDE writes them to `CardputerIDE/src/tutorials/` the first time it opens. `Tutorials: Restore Originals` writes them again (and tells you on start when the bundled set is newer). Deleting the folder turns them off until the next Restore (`CardputerIDE/.tutorials` keeps the version and the off flag).
+`web/tutorials/` holds eighteen lessons, each in C and in Python with the same topic: hello, button, backlight, display, text, keys, keyboard chip, sound, battery, motion, game, files, web, LED strip, servo, IR remote, ENV sensor, synth. `build.mjs` bundles them (`src/tutorials.gen.js`); the IDE writes them to `CardputerIDE/src/tutorials/` the first time it opens. `Tutorials: Restore Originals` writes them again (and tells you on start when the bundled set is newer). Deleting the folder turns them off until the next Restore (`CardputerIDE/.tutorials` keeps the version and the off flag).
 
 ## Tablets and UI scale
 

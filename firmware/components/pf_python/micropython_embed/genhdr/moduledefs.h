@@ -84,6 +84,10 @@ extern const struct _mp_obj_module_t cide_requests_module;
 #undef MODULE_DEF_REQUESTS
 #define MODULE_DEF_REQUESTS { MP_ROM_QSTR(MP_QSTR_requests), MP_ROM_PTR(&cide_requests_module) },
 
+extern const struct _mp_obj_module_t cide_synth_module;
+#undef MODULE_DEF_SYNTH
+#define MODULE_DEF_SYNTH { MP_ROM_QSTR(MP_QSTR_synth), MP_ROM_PTR(&cide_synth_module) },
+
 extern const struct _mp_obj_module_t mp_module_sys;
 #undef MODULE_DEF_SYS
 #define MODULE_DEF_SYS { MP_ROM_QSTR(MP_QSTR_sys), MP_ROM_PTR(&mp_module_sys) },
@@ -107,6 +111,7 @@ extern const struct _mp_obj_module_t cide_time_module;
     MODULE_DEF_NEOPIXEL \
     MODULE_DEF_REG \
     MODULE_DEF_REQUESTS \
+    MODULE_DEF_SYNTH \
     MODULE_DEF_SYS \
     MODULE_DEF_TIME \
     MODULE_DEF___MAIN__ \

@@ -293,6 +293,18 @@ def logger():
     d.rectangle((11, 2, 13, 4), fill=(255, 90, 80))
     return img
 
+def synth():
+    """synth: piano keys under a wave"""
+    img, d = new()
+    rr(d, (0, 6, 15, 15), (235, 238, 245))
+    for x in (2, 5, 9, 12):
+        d.rectangle((x, 6, x + 1, 11), fill=(30, 32, 44))       # black keys
+    for x in (3, 7, 11):
+        d.line((x + 1, 12, x + 1, 15), fill=(150, 156, 172))    # gaps between white keys
+    pts = [(x, 3 - round(2.4 * math.sin(x / 15 * 2 * math.pi * 1.5))) for x in range(16)]
+    d.line(pts, fill=(255, 140, 50))
+    return img
+
 def lab():
     """lab: a flask with liquid and a bubble"""
     img, d = new()
@@ -308,7 +320,7 @@ ICONS = [("apps", apps), ("webui", webui), ("wifi", wifi), ("settings", settings
          ("hotspot", hotspot), ("usb", usb), ("files", files), ("tools", tools),
          ("bt", bt), ("ports", ports), ("audio", audio), ("sensors", sensors), ("device", device),
          ("keyboard", keyboard), ("remote", remote), ("calc", calc), ("c_prog", c_prog),
-         ("c_elec", c_elec), ("c_units", c_units), ("c_life", c_life), ("c_graph", c_graph), ("lab", lab), ("python", python), ("clock", clock), ("logger", logger)]
+         ("c_elec", c_elec), ("c_units", c_units), ("c_life", c_life), ("c_graph", c_graph), ("lab", lab), ("python", python), ("clock", clock), ("logger", logger), ("synth", synth)]
 
 def rgb565(c):
     r, g, b = c

@@ -30,7 +30,10 @@ export const DEVICE_IMPORTS = {
     // parts (pf_wasm_parts.c)
     'led_strip_new_rmt_device', 'led_strip_set_pixel', 'led_strip_set_pixel_rgbw', 'led_strip_refresh',
     'led_strip_clear', 'led_strip_del', 'ir_send_nec', 'ir_send_raw', 'ir_receiver_start', 'ir_receive_nec',
-    'ir_receive_raw', 'ir_receiver_stop'],
+    'ir_receive_raw', 'ir_receiver_stop',
+    // synthesizer (pf_wasm_parts.c)
+    'synth_open', 'synth_instrument', 'synth_set', 'synth_play', 'synth_play_file', 'synth_playing',
+    'synth_wait', 'synth_note_on', 'synth_note_off', 'synth_stop'],
   wasi_snapshot_preview1: ['fd_write', 'fd_read', 'fd_seek', 'fd_close', 'fd_filestat_get',
     'fd_prestat_get', 'args_sizes_get', 'args_get', 'environ_sizes_get', 'environ_get',
     'clock_time_get', 'random_get', 'proc_exit',

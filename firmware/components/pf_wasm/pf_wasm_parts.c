@@ -2,10 +2,14 @@
  * Parts for C apps:
  *  - LED strips with Espressif's led_strip API (sdk/c/include/led_strip.h), handles 0x80000 | id
  *  - IR remote (sdk/c/include/ir_remote.h): ir_send_nec / ir_send_raw / ir_receiver_* / ir_receive_*
+ *  - the synthesizer (sdk/c/include/synth.h): synth_*
  * on top of pf_appapi (RMT). Servo and the Grove sensor drivers are header-only in the
  * SDK (LEDC and i2c_master), so they need nothing here.
  */
+#include <stdio.h>
 #include <string.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "esp_err.h"
 #include "wasm_export.h"
 #include "pf_appapi.h"
@@ -141,7 +145,89 @@ static void w_ir_receiver_stop(wasm_exec_env_t env)
     pf_app_ir_rx_stop();
 }
 
+/* ---- synthesizer (sdk/c/include/synth.h) ---- */
+
+static int32_t w_synth_open(wasm_exec_env_t env)
+{
+    return pf_app_synth_open();
+}
+
+static int32_t w_synth_instrument(wasm_exec_env_t env, const char *name)
+{
+    esp_err_t err = pf_app_synth_instrument(name ? name : "");
+    if (err == ESP_ERR_NOT_FOUND) {
+        printf("synth_instrument: no sound called \"%s\"\n", name ? name : "");
+    }
+    return err;
+}
+
+static int32_t w_synth_set(wasm_exec_env_t env, const char *key, float v)
+{
+    esp_err_t err = pf_app_synth_set(key ? key : "", v);
+    if (err == ESP_ERR_INVALID_ARG) {
+        printf("synth_set: no knob called \"%s\"\n", key ? key : "");
+    }
+    return err;
+}
+
+static int32_t w_synth_play(wasm_exec_env_t env, const char *music)
+{
+    char err[64];
+    esp_err_t e = pf_app_synth_play(music ? music : "", err, sizeof(err));
+    if (e != ESP_OK) {
+        printf("synth_play: %s\n", err);
+    }
+    return e;
+}
+
+static int32_t w_synth_play_file(wasm_exec_env_t env, const char *name)
+{
+    char err[64];
+    esp_err_t e = pf_app_synth_play_file(name ? name : "", err, sizeof(err));
+    if (e != ESP_OK) {
+        printf("synth_play_file: %s\n", err);
+    }
+    return e;
+}
+
+static int32_t w_synth_playing(wasm_exec_env_t env)
+{
+    return pf_app_synth_playing();
+}
+
+static void w_synth_wait(wasm_exec_env_t env)
+{
+    while (pf_app_synth_playing() && !pf_wasm_stopping()) {
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+}
+
+static void w_synth_note_on(wasm_exec_env_t env, int32_t note, int32_t vel)
+{
+    pf_app_synth_note_on(note, vel);
+}
+
+static void w_synth_note_off(wasm_exec_env_t env, int32_t note)
+{
+    pf_app_synth_note_off(note);
+}
+
+static void w_synth_stop(wasm_exec_env_t env)
+{
+    pf_app_synth_stop();
+}
+
 static NativeSymbol s_parts_symbols[] = {
+    {"synth_open",               w_synth_open,               "()i",       NULL},
+    {"synth_instrument",         w_synth_instrument,         "($)i",      NULL},
+    {"synth_set",                w_synth_set,                "($f)i",     NULL},
+    {"synth_play",               w_synth_play,               "($)i",      NULL},
+    {"synth_play_file",          w_synth_play_file,          "($)i",      NULL},
+    {"synth_playing",            w_synth_playing,            "()i",       NULL},
+    {"synth_wait",               w_synth_wait,               "()",        NULL},
+    {"synth_note_on",            w_synth_note_on,            "(ii)",      NULL},
+    {"synth_note_off",           w_synth_note_off,           "(i)",       NULL},
+    {"synth_stop",               w_synth_stop,               "()",        NULL},
     {"led_strip_new_rmt_device", w_led_strip_new_rmt_device, "(iii)i",    NULL},
     {"led_strip_set_pixel",      w_led_strip_set_pixel,      "(iiiii)i",  NULL},
     {"led_strip_set_pixel_rgbw", w_led_strip_set_pixel_rgbw, "(iiiiii)i", NULL},

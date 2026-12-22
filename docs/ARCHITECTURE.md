@@ -118,6 +118,7 @@ firmware/                 ESP-IDF project (v5.5)
     pf_board/             pins, buses, power and idle handling, battery
     pf_ui/                LCD drawing, fonts, screen mirror for the WebIDE's Screen view
     pf_kbd/               keyboard (TCA8418), G0 button, keys injected from the WebIDE
+    pf_synth/             synthesizer and note player (plain C): the Synth app and the apps' synth API
     pf_log/               log ring buffer (shown in the IDE)
     pf_net/               Wi-Fi, hotspot, mDNS, HTTP API, file API, sign-in
     pf_usb/               USB network (ECM), USB drive (MSC), USB keyboard (HID, Keyboard Mode)

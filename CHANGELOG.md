@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.22.0
+
+- **Synth** in Apps: an instrument designer you play on the keyboard
+  - Play: two rows of keys are two octaves of a piano (Z S X D C ... and Q 2 W 3 E ...), with a live oscilloscope and the keys lit; `-` / `=` octave, `[` / `]` volume, Tab the next sound
+  - Knobs (Enter): 16 of them, FL Studio style: two oscillators (sine, triangle, saw, square, pulse, noise) with mix, pitch and detune; attack, decay, sustain, release; a resonant low-pass filter that the envelope opens; an LFO on pitch, filter or volume; volume. Save a sound under your own name
+  - 10 sounds to start from: E.Piano, Organ, Bass, Lead, Pad, Pluck, Bell, Chip, Strings, Brass
+  - Space records what you play; it is saved as music text (`synth/melodies/melody-0001.txt`). Backspace lists the melodies to play or delete
+- Apps play music too: `synth_play("T120 C4 E4 G4 C5:2")` in C (`synth.h`), `synth.play(...)` in Python, with any sound (also your saved ones), knobs, single notes and the recorded melodies. Tutorial 18 (C and Python)
+
 ## 0.21.0
 
 - **Logger** in Apps: sensor readings to a CSV file on the SD card (`CardputerIDE/logs`), every 0.1 s to 10 min, with a live graph of one column (Up / Down picks it). Sensors: battery, chip temperature, motion (accelerometer and gyroscope), sound level, Wi-Fi signal, and on the Grove port an ENV unit (SHT3x / SHT4x, BMP280) or the G1 / G2 voltages. No deep sleep while it logs

@@ -50,6 +50,7 @@ static void audio_close_all(void);
 
 void pf_appapi_reset(void)
 {
+    pf_app_synth_reset();               /* before audio_close_all: its task writes to the speaker */
     pf_app_http_reset();
     pf_app_parts_reset();
     audio_close_all();
