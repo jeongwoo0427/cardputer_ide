@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.21.0
+
+- **Logger** in Apps: sensor readings to a CSV file on the SD card (`CardputerIDE/logs`), every 0.1 s to 10 min, with a live graph of one column (Up / Down picks it). Sensors: battery, chip temperature, motion (accelerometer and gyroscope), sound level, Wi-Fi signal, and on the Grove port an ENV unit (SHT3x / SHT4x, BMP280) or the G1 / G2 voltages. No deep sleep while it logs
+- WebIDE: `.csv` files open as **charts**: one per column, hover readout, drag to zoom, show / hide columns, save as PNG, Open as Text
+
 ## 0.20.0
 
 - **Clock** in Apps, four pages (Tab or Left / Right):
@@ -8,6 +13,7 @@
   - Timer: type the time like a microwave (`500` = 5:00), Up / Down add or take a minute, Enter start / pause, Backspace reset. It keeps counting after you leave the Clock and rings on the speaker wherever you are (not while an app runs); a key stops it. The Cardputer does not deep-sleep while it counts
   - World: up to six of 49 cities, with today's daylight-saving rules; Enter adds a city, Backspace removes one
 - The stopwatch and the timer live in RAM: a restart clears them
+- Keeping the Cardputer awake (WebIDE, a Clock timer) is counted, so one ending does not let it sleep while the other runs
 
 ## 0.19.0
 

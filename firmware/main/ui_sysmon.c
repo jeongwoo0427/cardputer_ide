@@ -71,7 +71,7 @@ void ui_sysmon_start(void)
 
 static temperature_sensor_handle_t s_temp;
 
-static float chip_temp(void)
+float ui_chip_temp(void)
 {
     if (!s_temp) {
         temperature_sensor_config_t c = TEMPERATURE_SENSOR_CONFIG_DEFAULT(-10, 80);
@@ -110,7 +110,7 @@ static void overview(void)
     snprintf(l, sizeof(l), " Largest %uK  lowest %uK", (unsigned)(lg / 1024), (unsigned)(mn / 1024));
     pf_ui_line(row++, C_DIM, C_BG, l);
 
-    float t = chip_temp();
+    float t = ui_chip_temp();
     int64_t up = esp_timer_get_time() / 1000000;
     char tt[12];
     if (t > -50) {

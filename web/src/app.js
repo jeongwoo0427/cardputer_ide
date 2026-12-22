@@ -20,6 +20,7 @@ import { bundlePython } from './pybundle.js';
 import { PY_MODULES } from './pymodules.js';
 import { TUTORIALS } from './tutorials.gen.js';
 import { scanC, scanPy, cleanComment } from './symbols.js';
+import { renderCsvChart } from './chart.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -772,7 +773,7 @@ function switchTab(i) {
   renderTabs();
 }
 
-async function openFile(path, { line: goLine } = {}) {
+async function openFile(path, { line: goLine, asText = false } = {}) {
   closeDrawer();
   const i = tabs.findIndex((t) => t.path === path);
   if (i >= 0) { switchTab(i); if (goLine) gotoLine(goLine); return; }
@@ -782,6 +783,7 @@ async function openFile(path, { line: goLine } = {}) {
   const size = node ? node.size : 0;
   let kind = 'binary', text = '';
   if (IMG_EXT.has(ext)) kind = 'image';
+  else if (ext === 'csv' && !asText && !goLine) kind = 'chart';     // the Logger's files: charts first
   else if ((TEXT_EXT.has(ext) || !ext || size < 64 * 1024) && size <= 512 * 1024) {
     try {
       const r = await api(fsUrl(path));
@@ -819,6 +821,17 @@ function showViewer(t) {
   const v = $('viewer');
   v.innerHTML = '';
   v.className = '';
+  if (t.kind === 'chart') {
+    v.append(el('p', null, 'Loading…'));
+    api(fsUrl(t.path)).then((r) => r.text()).then((text) => {
+      if (activeTab() !== t) return;
+      renderCsvChart(v, text, {
+        name: baseName(t.path),
+        buttons: [['Open as Text', () => csvAsText(t)], ['Reload', () => showViewer(t)], ['Download', () => download(t.path)]],
+      });
+    }).catch((e) => { v.innerHTML = ''; v.append(el('p', null, e.message)); });
+    return;
+  }
   v.append(el('h3', null, baseName(t.path)), el('p', null, `${t.path} · ${fmtSize(t.size)}`));
   if (t.kind === 'image') {
     const img = el('img');
@@ -830,6 +843,23 @@ function showViewer(t) {
   const dl = el('button', null, 'Download');
   dl.onclick = () => download(t.path);
   v.append(el('br'), dl);
+}
+
+/* a CSV shown as a chart <-> the same file in the editor */
+async function csvAsText(t) {
+  const text = await fsRead(t.path);
+  t.kind = 'text';
+  t.saved = text;
+  t.dirty = false;
+  t.state = EditorState.create({ doc: text, extensions: extensions(t.lang, t.ro) });
+  switchTab(tabs.indexOf(t));
+}
+function csvAsChart(t = activeTab()) {
+  if (!t || !/\.csv$/i.test(t.path)) return;
+  if (t.dirty) { line('save the file first', 'err'); return; }
+  t.kind = 'chart';
+  t.state = null;
+  switchTab(tabs.indexOf(t));
 }
 
 async function unlockTab(t = activeTab()) {
@@ -3324,6 +3354,7 @@ const COMMANDS = [
   C('view.devlog', 'View: Device Log', () => showPanel('devlog'), ['mod+shift+y']),
   C('view.screen', 'View: Cardputer Screen', () => { showPanel('screen'); focusPanel(); }),
   C('view.python', 'View: Python REPL', () => { showPanel('python'); focusPanel(); }),
+  C('view.csvChart', 'View: Open CSV as Chart', () => csvAsChart()),
   C('view.clearOutput', 'View: Clear Output', () => clearPanel()),
   C('view.uiBigger', 'View: Zoom In (whole IDE, this browser)', () => stepUiScale(1), ['mod+=']),
   C('view.uiSmaller', 'View: Zoom Out (whole IDE, this browser)', () => stepUiScale(-1), ['mod+-']),

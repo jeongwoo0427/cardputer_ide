@@ -128,6 +128,8 @@ void ui_tz_step(int dir);
 int ui_tz_min(void);                       /* minutes east of UTC */
 void clock_screen(void);                  /* ui_clock.c */
 void sysmon_screen(void);
+float ui_chip_temp(void);                  /* the ESP32-S3 inside, degrees C (-100: no reading) */
+void logger_screen(void);                 /* ui_logger.c */
 void autostart_screen(void);
 void ui_autostart_name(char *out, size_t n);   /* "" = off */
 void ui_autostart_boot(void);              /* called once at boot */

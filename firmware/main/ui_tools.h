@@ -26,6 +26,11 @@ void tools_audio_volume(tools_audio_t *a, int pct);
 /* blocking tone (speaker open at a->rate) */
 void tools_audio_tone(tools_audio_t *a, int hz, int ms, int amp);
 
+/* level of int16 samples in dBFS; *peak: the peak in % of full scale (may be NULL) */
+int tools_rms_db(const int16_t *s, int n, int *peak);
+/* BMI270 on the internal bus: load its config, accel +-8 g and gyro +-2000 dps on */
+bool tools_imu_init(i2c_master_dev_handle_t d);
+
 /* ---- small I2C helpers on the internal bus ---- */
 i2c_master_dev_handle_t tools_dev_open(uint8_t addr);
 bool tools_wr8(i2c_master_dev_handle_t d, uint8_t reg, uint8_t v);

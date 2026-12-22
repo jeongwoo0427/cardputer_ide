@@ -284,6 +284,15 @@ def clock():
     d.point((7, 7), fill=(40, 48, 70))
     return img
 
+def logger():
+    """logger: a chart with a rising line and a record dot"""
+    img, d = new()
+    rr(d, (0, 1, 15, 14), (36, 42, 60))
+    d.line((2, 3, 2, 12), fill=(150, 158, 180)); d.line((2, 12, 13, 12), fill=(150, 158, 180))   # axes
+    d.line([(3, 10), (6, 7), (8, 9), (12, 4)], fill=(110, 220, 130))
+    d.rectangle((11, 2, 13, 4), fill=(255, 90, 80))
+    return img
+
 def lab():
     """lab: a flask with liquid and a bubble"""
     img, d = new()
@@ -299,7 +308,7 @@ ICONS = [("apps", apps), ("webui", webui), ("wifi", wifi), ("settings", settings
          ("hotspot", hotspot), ("usb", usb), ("files", files), ("tools", tools),
          ("bt", bt), ("ports", ports), ("audio", audio), ("sensors", sensors), ("device", device),
          ("keyboard", keyboard), ("remote", remote), ("calc", calc), ("c_prog", c_prog),
-         ("c_elec", c_elec), ("c_units", c_units), ("c_life", c_life), ("c_graph", c_graph), ("lab", lab), ("python", python), ("clock", clock)]
+         ("c_elec", c_elec), ("c_units", c_units), ("c_life", c_life), ("c_graph", c_graph), ("lab", lab), ("python", python), ("clock", clock), ("logger", logger)]
 
 def rgb565(c):
     r, g, b = c

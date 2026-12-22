@@ -14,6 +14,14 @@ The development environment that the Cardputer serves from `CardputerIDE/www` on
 | Ctrl/⌘+Enter, F5 | build and run on the Cardputer (not installed) |
 | toolbar ⤓, Vim `:install` | install on the Cardputer's Apps screen |
 
+## Charts (CSV files)
+
+A `.csv` file opens as charts: one per column, on a shared time axis (the `t_s` column, else the row number). The Cardputer's **Apps → Logger** writes such files to `CardputerIDE/logs`.
+
+- Hover: every column's value at that moment; drag: zoom in, double-click: all of it; the chips show or hide columns.
+- **Open as Text** edits the file ("View: Open CSV as Chart" goes back); **Save PNG** saves the charts as a picture.
+- Long logs stay quick: each pixel column draws its min and max, so short peaks still show. An empty cell (a failed reading) is a gap in the line.
+
 ## Python
 
 The **PYTHON** tab of the bottom panel (palette: "View: Python REPL") is a MicroPython prompt running on the Cardputer: type a line, see the result. Enter starts it; the Cardputer shows the same session on its screen.

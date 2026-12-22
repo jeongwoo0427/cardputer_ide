@@ -367,7 +367,7 @@ static void level_bar(int y, int h, int lvl, int peak)
     }
 }
 
-static int rms_db(const int16_t *b, int n, int *peak_pct)
+int tools_rms_db(const int16_t *b, int n, int *peak_pct)
 {
     double sum = 0;
     int pk = 0;
@@ -401,7 +401,7 @@ static void tool_mic(void)
         size_t got = 0;
         i2s_channel_read(au.ch, buf, 512 * 2 * sizeof(int16_t), &got, 200);
         int pk;
-        int db = rms_db(buf, (int)(got / sizeof(int16_t)), &pk);
+        int db = tools_rms_db(buf, (int)(got / sizeof(int16_t)), &pk);
         int lvl = db < -60 ? 0 : (db + 60) * 100 / 60;
         int64_t now = esp_timer_get_time();
         if (lvl >= peak_hold || now - peak_at > 1500000) {
@@ -588,7 +588,7 @@ static void rec_record(void)
         bytes += n * 2;
         int s = (int)((esp_timer_get_time() - t0) / 1000000);
         int pk;
-        int db = rms_db(mono, n, &pk);
+        int db = tools_rms_db(mono, n, &pk);
         level_bar(3 * PF_UI_ROW_H + 2, 10, db < -60 ? 0 : (db + 60) * 100 / 60, 0);
         pf_ui_rowf(ROW_FIRST + 4, C_FG, C_BG, " %d:%02d   %lu KB", s / 60, s % 60, (unsigned long)(bytes / 1024));
         if (s >= REC_MAX_S) {
@@ -721,7 +721,7 @@ static void tool_recorder(void)
 
 /* ---------- motion sensor: BMI270 ---------- */
 
-static bool imu_init(i2c_master_dev_handle_t d)
+bool tools_imu_init(i2c_master_dev_handle_t d)
 {
     uint8_t id = 0;
     if (!tools_rd(d, 0x00, &id, 1) || id != 0x24) {
@@ -772,7 +772,7 @@ static void tool_imu(void)
     title("Motion sensor");
     clear_body();
     status(C_WARN, "Starting the sensor...");
-    if (!d || !imu_init(d)) {
+    if (!d || !tools_imu_init(d)) {
         if (d) {
             i2c_master_bus_rm_device(d);
         }
@@ -827,7 +827,7 @@ static void tool_level(void)
     title("Level");
     clear_body();
     status(C_WARN, "Starting the sensor...");
-    if (!d || !imu_init(d)) {
+    if (!d || !tools_imu_init(d)) {
         if (d) {
             i2c_master_bus_rm_device(d);
         }

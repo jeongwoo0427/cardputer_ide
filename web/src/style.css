@@ -165,6 +165,19 @@ svg { width: calc(16px * var(--s)); height: calc(16px * var(--s)); display: bloc
 #viewer { padding: calc(40px * var(--s)); overflow: auto; color: var(--dim); }
 #viewer img { max-width: 100%; image-rendering: pixelated; background: var(--surface2); }
 #viewer button { margin-top: calc(12px * var(--s)); }
+#viewer.chart { padding: calc(16px * var(--s)) calc(20px * var(--s)); position: absolute; }
+#viewer.chart button { margin-top: 0; }
+.ch-head { display: flex; align-items: center; justify-content: space-between; gap: calc(12px * var(--s)); flex-wrap: wrap; color: var(--fg); }
+.ch-head b { color: var(--fg-strong); }
+.ch-btns { display: flex; gap: calc(6px * var(--s)); }
+.ch-chips { display: flex; flex-wrap: wrap; gap: calc(6px * var(--s)); margin: calc(12px * var(--s)) 0; }
+.ch-chip { font-size: calc(12px * var(--s)); padding: calc(3px * var(--s)) calc(10px * var(--s)) !important; border-radius: calc(12px * var(--s)) !important; border: 1px solid var(--border); background: transparent !important; color: var(--dim); }
+.ch-chip.on { border-color: var(--c); color: var(--fg-strong); box-shadow: inset calc(3px * var(--s)) 0 0 var(--c); }
+.ch-stack { user-select: none; cursor: crosshair; }
+.ch-box { margin-bottom: calc(10px * var(--s)); }
+.ch-label { font: calc(12px * var(--s)) var(--mono); color: var(--fg); margin-bottom: calc(2px * var(--s)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch-tip { position: absolute; pointer-events: none; background: var(--surface2, #252526); border: 1px solid var(--border); border-radius: calc(4px * var(--s)); padding: calc(6px * var(--s)) calc(9px * var(--s)); font: calc(12px * var(--s)) var(--mono); color: var(--fg); z-index: 5; min-width: calc(150px * var(--s)); }
+.ch-tip i { display: inline-block; width: calc(8px * var(--s)); height: calc(8px * var(--s)); border-radius: 50%; }
 
 /* panel */
 #psash { height: calc(4px * var(--s)); cursor: row-resize; background: var(--bg); border-top: 1px solid var(--border); flex: none; }

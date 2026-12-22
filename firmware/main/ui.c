@@ -664,6 +664,7 @@ static const sys_app_t SYS_APPS[] = {
     {"files", "Files", icon_files, "SD card files, USB drive", files_screen},
     {"keyboard", "Keyboard Mode", icon_keyboard, "Type on a computer: USB, Bluetooth", keyboard_mode_screen},
     {"lab", "Lab", icon_lab, "Hardware tests and meters", lab_screen},
+    {"logger", "Logger", icon_logger, "Sensor readings to a CSV file", logger_screen},
     {"python", "Python", icon_python, "Type Python, see the result", python_screen},
     {"remote", "Remote", icon_remote, "IR remotes: learn and send", remote_screen},
 };
