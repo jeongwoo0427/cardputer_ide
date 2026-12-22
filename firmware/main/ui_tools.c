@@ -242,7 +242,9 @@ bool tools_audio_open(tools_audio_t *a, bool tx, uint32_t rate, const char *ttl)
         a->ch = i2s_open(tx, rate);
         ok = a->ch != NULL;
     }
-    if (!ok) {
+    if (!ok && !ttl) {
+        tools_audio_close(a);              /* quiet: no message (e.g. from a background task) */
+    } else if (!ok) {
         tools_audio_close(a);
         const char *l[] = {tx ? "Could not start the speaker" : "Could not start the microphone", "",
                            "The codec (ES8311) did not", "answer, or I2S is busy"};

@@ -32,7 +32,7 @@ static volatile int s_state = -1;          /* 0 on, 1 dim, 2 off */
 static volatile bool s_keep_on;     /* an app draws: no dim / off */
 static volatile int s_app_pct = -1; /* an app's brightness, -1 = the user's */
 static volatile int64_t s_sleep_req;       /* "sleep now" asked at this time */
-static volatile bool s_hold;               /* WebIDE mode: no deep sleep */
+static volatile int s_hold;                /* no deep sleep while > 0 (WebIDE, a Clock timer...) */
 static volatile bool s_forced_off;         /* screen off by hand (G0 on home) until a key */
 static int64_t s_hold_last;                /* last time something held sleep off */
 static void (*s_pre_sleep)(void);
@@ -260,7 +260,7 @@ int pf_power_state(void) { return s_state; }
 
 void pf_power_hold(bool on)
 {
-    s_hold = on;
+    s_hold = on ? s_hold + 1 : s_hold > 0 ? s_hold - 1 : 0;   /* each hold(true) pairs with a hold(false) */
     s_hold_last = esp_timer_get_time();
 }
 

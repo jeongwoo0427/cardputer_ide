@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.20.0
+
+- **Clock** in Apps, four pages (Tab or Left / Right):
+  - Clock: big digits, the date, the time zone; H switches 12 / 24-hour
+  - Stopwatch: Enter start / stop, Space lap (split and total), Backspace reset
+  - Timer: type the time like a microwave (`500` = 5:00), Up / Down add or take a minute, Enter start / pause, Backspace reset. It keeps counting after you leave the Clock and rings on the speaker wherever you are (not while an app runs); a key stops it. The Cardputer does not deep-sleep while it counts
+  - World: up to six of 49 cities, with today's daylight-saving rules; Enter adds a city, Backspace removes one
+- The stopwatch and the timer live in RAM: a restart clears them
+
 ## 0.19.0
 
 - **Python** in Apps: an interactive MicroPython prompt on the Cardputer: results right away, blocks with automatic indentation, Tab completion, history (kept on the SD card), Ctrl+C stops running code. A small 40-column font fits more on the screen

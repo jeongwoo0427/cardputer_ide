@@ -39,6 +39,11 @@ void ui_time_init(void)
     apply();
 }
 
+int ui_tz_min(void)
+{
+    return s_min;
+}
+
 void ui_tz_name(char *out, size_t n)
 {
     int a = abs(s_min);

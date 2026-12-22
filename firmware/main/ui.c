@@ -660,6 +660,7 @@ static void lab_screen(void) { tools_screen(); }
 
 static const sys_app_t SYS_APPS[] = {
     {"calc", "Calculator", icon_calc, "Calc, programmer, electronics...", calc_screen_home},
+    {"clock", "Clock", icon_clock, "Clock, stopwatch, timer, world", clock_screen},
     {"files", "Files", icon_files, "SD card files, USB drive", files_screen},
     {"keyboard", "Keyboard Mode", icon_keyboard, "Type on a computer: USB, Bluetooth", keyboard_mode_screen},
     {"lab", "Lab", icon_lab, "Hardware tests and meters", lab_screen},

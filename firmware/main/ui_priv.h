@@ -125,6 +125,8 @@ void python_attach(void);                 /* the REPL the WebIDE started, on thi
 void ui_time_init(void);
 void ui_tz_name(char *out, size_t n);
 void ui_tz_step(int dir);
+int ui_tz_min(void);                       /* minutes east of UTC */
+void clock_screen(void);                  /* ui_clock.c */
 void sysmon_screen(void);
 void autostart_screen(void);
 void ui_autostart_name(char *out, size_t n);   /* "" = off */

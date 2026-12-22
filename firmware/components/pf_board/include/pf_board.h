@@ -73,7 +73,8 @@ void pf_power_get(pf_power_cfg_t *out);
 void pf_power_set(const pf_power_cfg_t *cfg);
 /** Show a brightness for a moment without saving (slider preview). */
 void pf_power_preview(int pct);
-/** WebIDE mode runs: no deep sleep while held (the screen still dims). */
+/** No deep sleep while held (the screen still dims): WebIDE mode, a Clock timer... Counted:
+ *  every pf_power_hold(true) needs its pf_power_hold(false). */
 /** Millivolts on another ADC1 pin (Grove G1 / G2), shared with the battery reader. */
 esp_err_t pf_board_adc_mv(int gpio, int *mv);
 /** Apps: one raw ADC1 reading of channel ch (0-9 = GPIO1-10) at this attenuation

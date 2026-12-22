@@ -18,7 +18,7 @@ typedef struct {
     uint32_t rate;
 } tools_audio_t;
 
-/* tx = speaker, else microphone; false with a message already shown */
+/* tx = speaker, else microphone; false with a message already shown (ttl NULL: no message) */
 bool tools_audio_open(tools_audio_t *a, bool tx, uint32_t rate, const char *ttl);
 void tools_audio_close(tools_audio_t *a);
 /* speaker volume 0..100 */

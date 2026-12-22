@@ -272,6 +272,18 @@ def python():
     d.line((2, 11, 9, 11), fill=(120, 200, 255))              # output line
     return img
 
+def clock():
+    """clock: a round face with two hands"""
+    img, d = new()
+    d.ellipse((0, 0, 15, 15), fill=(90, 170, 255))
+    d.ellipse((2, 2, 13, 13), fill=(240, 246, 255))
+    for (x, y) in [(7, 3), (12, 7), (7, 12), (3, 7)]:
+        d.point((x, y), fill=(120, 130, 150))
+    d.line((7, 7, 7, 4), fill=(40, 48, 70))           # hour hand
+    d.line((7, 7, 10, 9), fill=(255, 120, 40))         # minute hand
+    d.point((7, 7), fill=(40, 48, 70))
+    return img
+
 def lab():
     """lab: a flask with liquid and a bubble"""
     img, d = new()
@@ -287,7 +299,7 @@ ICONS = [("apps", apps), ("webui", webui), ("wifi", wifi), ("settings", settings
          ("hotspot", hotspot), ("usb", usb), ("files", files), ("tools", tools),
          ("bt", bt), ("ports", ports), ("audio", audio), ("sensors", sensors), ("device", device),
          ("keyboard", keyboard), ("remote", remote), ("calc", calc), ("c_prog", c_prog),
-         ("c_elec", c_elec), ("c_units", c_units), ("c_life", c_life), ("c_graph", c_graph), ("lab", lab), ("python", python)]
+         ("c_elec", c_elec), ("c_units", c_units), ("c_life", c_life), ("c_graph", c_graph), ("lab", lab), ("python", python), ("clock", clock)]
 
 def rgb565(c):
     r, g, b = c
