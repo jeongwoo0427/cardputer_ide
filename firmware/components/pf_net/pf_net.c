@@ -31,6 +31,7 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_mac.h"
+#include "esp_netif_sntp.h"
 #include "esp_netif.h"
 #include "esp_random.h"
 #include "esp_timer.h"
@@ -801,6 +802,13 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         strlcpy(s_st.ip, ip, sizeof(s_st.ip));
         UNLOCK();
         xEventGroupSetBits(s_ev, BIT_GOT_IP);
+        /* the clock (Calculator dates, file times): once, from the internet */
+        static bool sntp_on;
+        if (!sntp_on) {
+            esp_sntp_config_t sc = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
+            sc.wait_for_sync = false;
+            sntp_on = esp_netif_sntp_init(&sc) == ESP_OK;
+        }
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_AP_STACONNECTED) {
         LOCK();
         s_st.ap_clients++;

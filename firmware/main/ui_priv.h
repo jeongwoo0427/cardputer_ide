@@ -118,6 +118,11 @@ void tools_screen(void);
 void tools_wifi_screen(void);             /* Network > Diagnostics */
 void keyboard_mode_screen(void);          /* ui_keyboard.c */
 void remote_screen(void);                 /* ui_remote.c */
+void calc_screen_home(void);              /* ui_calc.c */
+/* time zone (ui_time.c): applied at boot, chosen in Settings; clock from the network */
+void ui_time_init(void);
+void ui_tz_name(char *out, size_t n);
+void ui_tz_step(int dir);
 void sysmon_screen(void);
 void autostart_screen(void);
 void ui_autostart_name(char *out, size_t n);   /* "" = off */

@@ -2238,25 +2238,28 @@ static void settings_screen(void)
     while (1) {
         pf_usb_status_t usb;
         pf_usb_get_status(&usb);
-        char r[9][PF_UI_COLS + 1], v[PF_UI_COLS + 1];
+        char r[10][PF_UI_COLS + 1], v[PF_UI_COLS + 1];
         ui_row(r[0], sizeof(r[0]), ROW_GO, "Display & power", NULL);
         snprintf(v, sizeof(v), "%s%s", usb.saved == PF_USB_NETWORK ? "Network" : "Serial",
                  usb.saved != usb.mode ? "*" : "");
         ui_row(r[1], sizeof(r[1]), ROW_PICK, "USB port", v);
+        char tz[16];
+        ui_tz_name(tz, sizeof(tz));
+        ui_row(r[2], sizeof(r[2]), ROW_PICK, "Time zone", tz);
         char as[24];
         ui_autostart_name(as, sizeof(as));
-        ui_row(r[2], sizeof(r[2]), ROW_GO, "Auto start", as[0] ? as : "Off");
-        ui_row(r[3], sizeof(r[3]), ROW_GO, "System monitor", NULL);
-        ui_row(r[4], sizeof(r[4]), ROW_GO, "Check for updates", NULL);
-        ui_row(r[5], sizeof(r[5]), ROW_GO, "Run self-test", NULL);
-        ui_row(r[6], sizeof(r[6]), ROW_GO, "Reboot", NULL);
-        ui_row(r[7], sizeof(r[7]), ROW_GO, "Reboot for flashing", NULL);
-        ui_row(r[8], sizeof(r[8]), ROW_GO, "About", NULL);
-        const char *items[9];
-        for (int i = 0; i < 9; i++) {
+        ui_row(r[3], sizeof(r[3]), ROW_GO, "Auto start", as[0] ? as : "Off");
+        ui_row(r[4], sizeof(r[4]), ROW_GO, "System monitor", NULL);
+        ui_row(r[5], sizeof(r[5]), ROW_GO, "Check for updates", NULL);
+        ui_row(r[6], sizeof(r[6]), ROW_GO, "Run self-test", NULL);
+        ui_row(r[7], sizeof(r[7]), ROW_GO, "Reboot", NULL);
+        ui_row(r[8], sizeof(r[8]), ROW_GO, "Reboot for flashing", NULL);
+        ui_row(r[9], sizeof(r[9]), ROW_GO, "About", NULL);
+        const char *items[10];
+        for (int i = 0; i < 10; i++) {
             items[i] = r[i];
         }
-        int pick = list_menu("Settings", items, 9, &sel, " Enter: select  Esc: back", NULL);
+        int pick = list_menu("Settings", items, 10, &sel, " Enter: select  Esc: back", NULL);
         switch (pick) {
         case -1:
             return;
@@ -2274,15 +2277,18 @@ static void settings_screen(void)
             break;
         }
         case 2:
-            autostart_screen();
+            ui_tz_step(ui_list_dir());
             break;
         case 3:
-            sysmon_screen();
+            autostart_screen();
             break;
         case 4:
+            sysmon_screen();
+            break;
+        case 5:
             updates_screen();
             break;
-        case 5: {
+        case 6: {
             char path[64];
             if (pf_app_find("selftest", path, sizeof(path)) == PF_APP_NONE) {
                 const char *l[] = {"Self-test app not found", "", "Expected:", "CardputerIDE/apps/selftest.wasm"};
@@ -2292,14 +2298,14 @@ static void settings_screen(void)
             }
             break;
         }
-        case 6:
+        case 7:
             if (confirm("Reboot", "Restart the Cardputer?", NULL)) {
                 status(C_WARN, "Restarting...");
                 vTaskDelay(pdMS_TO_TICKS(300));
                 esp_restart();
             }
             break;
-        case 7:
+        case 8:
             if (confirm("Reboot for flashing", "Restart with USB serial", "once (for esptool)?")) {
                 status(C_WARN, "Restarting, USB serial once...");
                 pf_usb_reboot_serial_once();
@@ -2320,10 +2326,10 @@ typedef struct {
     const char *name;
 } home_item_t;
 
-enum { H_APPS, H_WEBIDE, H_FILES, H_KEYBOARD, H_REMOTE, H_NETWORK, H_TOOLS, H_SETTINGS, HOME_N };
+enum { H_APPS, H_WEBIDE, H_FILES, H_KEYBOARD, H_REMOTE, H_CALC, H_NETWORK, H_TOOLS, H_SETTINGS, HOME_N };
 static const home_item_t HOME[HOME_N] = {
     [H_APPS] = {icon_apps, "Apps"}, [H_WEBIDE] = {icon_webui, "WebIDE"}, [H_FILES] = {icon_files, "Files"},
-    [H_KEYBOARD] = {icon_keyboard, "Keyboard Mode"}, [H_REMOTE] = {icon_remote, "Remote"},
+    [H_KEYBOARD] = {icon_keyboard, "Keyboard Mode"}, [H_REMOTE] = {icon_remote, "Remote"}, [H_CALC] = {icon_calc, "Calculator"},
     [H_NETWORK] = {icon_wifi, "Network"}, [H_TOOLS] = {icon_tools, "Tools"}, [H_SETTINGS] = {icon_settings, "Settings"},
 };
 #define BAND_Y    13         /* icon band */
@@ -2459,6 +2465,7 @@ static void home_detail(int sel, char *out, size_t n)
         break;
     case H_KEYBOARD: snprintf(out, n, "Type on a computer: USB, Bluetooth"); break;
     case H_REMOTE: snprintf(out, n, "IR remotes: learn and send"); break;
+    case H_CALC: snprintf(out, n, "Calc, programmer, electronics..."); break;
     case H_NETWORK:
         if (net.mode == PF_NET_MODE_OFF) {
             snprintf(out, n, "Wi-Fi off");
@@ -2607,6 +2614,7 @@ static int home_screen(int *sel)
 void ui_run(const ui_ctx_t *ctx)
 {
     s_ctx = ctx;
+    ui_time_init();
     if (ctx->crash.crashed) {
         char l1[PF_UI_COLS + 1], l2[PF_UI_COLS + 1];
         snprintf(l1, sizeof(l1), "%.30s", pf_reset_reason_str(ctx->crash.reason));
@@ -2639,6 +2647,7 @@ void ui_run(const ui_ctx_t *ctx)
         case H_FILES: files_screen(); break;
         case H_KEYBOARD: keyboard_mode_screen(); break;
         case H_REMOTE: remote_screen(); break;
+        case H_CALC: calc_screen_home(); break;
         case H_NETWORK: network_screen(); break;
         case H_TOOLS: tools_screen(); break;
         case H_SETTINGS: settings_screen(); break;

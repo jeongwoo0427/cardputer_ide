@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.16.0
+
+- Home screen: **Calculator**, after Remote, with calculators by purpose:
+  - Calc: type an expression (`2*(3+4)^2`, `sqrt(2)`, `sin(30)`, `4.7k`, `r = 2.2k`, `pi*r^2`); an operator first goes on from `ans`; degrees or radians; normal or SI results; history with fn+; / fn+.
+  - Programmer: hex / dec / oct / bin at once with the bits, `& | ^ ~ << >>`, 8 / 16 / 32 / 64 bit, signed or unsigned
+  - Electronics: Ohm's law, LED resistor (with E12 / E24 values and the power), voltage divider, resistor colour code both ways, RC filter / timing, battery life
+  - Units: length, weight, temperature, area, volume, speed, data, pressure, time
+  - Everyday: percent, split a bill, tax, dates / D-day
+  - Graph: y = f(x), pan, zoom, fit
+- History, variables, settings and the last values are kept on the SD card (CardputerIDE/calc)
+- Settings: Time zone; the clock is set from the internet (SNTP) once Wi-Fi connects
+
 ## 0.15.0
 
 - WebIDE projects: an app is any folder with an `app.json` (`name`, `id`, `main`, `icon`), anywhere on the SD card. Build, Run and Install act on the project of the open file (the nearest app.json above it); a file outside any project keeps the last one

@@ -86,6 +86,8 @@ SD card, `CardputerIDE/`:
 | `.run/` | the app started with Run (not installed) |
 | `ide/settings.json` | IDE settings and key bindings |
 | `logs/`, `recordings/` | files written by the Tools |
+| `calc/` | Calculator history, variables and last values |
+| `remotes/` | Remote: one file a remote, its learned buttons |
 
 ## Network
 

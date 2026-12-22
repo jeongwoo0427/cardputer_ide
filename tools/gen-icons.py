@@ -201,10 +201,70 @@ def remote():
             d.point((round(x), round(y)), fill=c)
     return img
 
+def calc():
+    """calculator: a body with a display and keys"""
+    img, d = new()
+    rr(d, (2, 0, 13, 15), (70, 76, 96))
+    d.rectangle((4, 2, 11, 5), fill=(150, 230, 170))
+    for y in (7, 10, 13):
+        for x in (4, 7, 10):
+            d.rectangle((x, y, x + 1, y + 1), fill=(255, 150, 60) if (x, y) == (10, 13) else (220, 224, 232))
+    return img
+
+def c_prog():
+    """programmer: 0 1 bits"""
+    img, d = new()
+    on = (120, 200, 255); off = (60, 70, 96)
+    for row, bits in enumerate(("1011", "0110", "1101", "0011")):
+        for i, b in enumerate(bits):
+            d.rectangle((1 + i * 4, 1 + row * 4, 2 + i * 4, 2 + row * 4), fill=on if b == "1" else off)
+    return img
+
+def c_elec():
+    """electronics: a resistor on a wire"""
+    img, d = new()
+    wire = (200, 206, 220)
+    d.line((0, 8, 3, 8), fill=wire); d.line((12, 8, 15, 8), fill=wire)
+    rr(d, (3, 5, 12, 11), (220, 190, 140))
+    for x, c in ((5, (140, 80, 30)), (7, (20, 20, 20)), (9, (230, 40, 40)), (11, (212, 175, 55))):
+        d.line((x, 5, x, 11), fill=c)
+    return img
+
+def c_units():
+    """units: a ruler"""
+    img, d = new()
+    d.polygon([(0, 11), (11, 0), (15, 4), (4, 15)], fill=(250, 210, 90))
+    for i in range(1, 6):
+        x, y = 1 + i * 2, 10 - i * 2
+        d.line((x, y, x + (2 if i % 2 else 1), y + (2 if i % 2 else 1)), fill=(120, 90, 30))
+    return img
+
+def c_life():
+    """everyday: a receipt with a percent sign"""
+    img, d = new()
+    d.rectangle((3, 0, 12, 15), fill=(235, 238, 245))
+    for x in range(3, 13, 2):
+        d.point((x, 15), fill=(0, 0, 0, 0))
+    ink = (230, 90, 90)
+    d.rectangle((5, 3, 6, 4), fill=ink); d.rectangle((9, 9, 10, 10), fill=ink)
+    d.line((10, 3, 5, 10), fill=ink)
+    d.line((5, 12, 10, 12), fill=(150, 156, 170))
+    return img
+
+def c_graph():
+    """graph: a curve on axes"""
+    img, d = new()
+    axis = (150, 156, 170)
+    d.line((1, 8, 15, 8), fill=axis); d.line((3, 1, 3, 15), fill=axis)
+    pts = [(x, 8 - round(5 * math.sin((x - 1) / 14 * 2 * math.pi))) for x in range(1, 16)]
+    d.line(pts, fill=(255, 150, 60))
+    return img
+
 ICONS = [("apps", apps), ("webui", webui), ("wifi", wifi), ("settings", settings), ("about", about),
          ("hotspot", hotspot), ("usb", usb), ("files", files), ("tools", tools),
          ("bt", bt), ("ports", ports), ("audio", audio), ("sensors", sensors), ("device", device),
-         ("keyboard", keyboard), ("remote", remote)]
+         ("keyboard", keyboard), ("remote", remote), ("calc", calc), ("c_prog", c_prog),
+         ("c_elec", c_elec), ("c_units", c_units), ("c_life", c_life), ("c_graph", c_graph)]
 
 def rgb565(c):
     r, g, b = c
