@@ -93,7 +93,7 @@ SD card, `CardputerIDE/`:
 
 - **Wi-Fi**: joins a saved network (credentials in NVS, namespace `cide`).
 - **Hotspot**: `CardputerIDE-xxxx` with a per-device password, captive portal at `192.168.4.1`. Turns itself off after 10 minutes with nobody connected.
-- **USB cable**: USB network (NCM), the Cardputer is `192.168.7.1`. The USB port can be switched to serial for flashing and logs.
+- **USB cable**: always a USB network (ECM, the Cardputer is `192.168.7.1`) plus the USB drive. Settings → Reboot to USB serial makes it a serial port until the next restart (esptool, logs); Keyboard Mode makes it a USB keyboard while its screen is open.
 - The web server runs only while the WebIDE screen is open on the Cardputer. Address: `http://cardputer-ide.local/` (mDNS) or the IP. An optional web password protects it.
 - Updates: the device checks `https://jeongwoo0427.github.io/cardputer_ide/latest/manifest.json`.
 

@@ -2649,12 +2649,7 @@ function tabNetwork(body) {
       el('span', 'k', 'Turns off'), el('span', null, wifi.ap_off_in >= 0 ? `in ${Math.ceil(wifi.ap_off_in / 60)} min if unused` : 'not while someone is on it'));
     body.append(el('h3', null, 'Hotspot'), kv, el('p', 'note', 'Its password is on the Cardputer\'s WebIDE screen.'));
   }
-  if (mode !== 'wifi') {
-    body.append(el('h3', null, 'USB'),
-      field('USB port', `Network: the cable is a wired network (http://192.168.7.1/). Serial: for esptool and the serial log. Now: ${dev.usb_mode_now}${dev.usb_link ? ' (connected)' : ''}. Takes effect after a reboot.`,
-        select([['network', 'Network'], ['serial', 'Serial']], dev.usb_mode, (v) => putDevice({ usb_mode: v }).then(() => renderSettingsDlg()))));
-    return;
-  }
+  if (mode !== 'wifi') return;
   body.append(el('h3', null, 'Wi-Fi'));
   const kv = el('div', 'kv');
   const st = el('span');
@@ -2700,10 +2695,6 @@ function tabNetwork(body) {
     }
     body.append(list);
   }
-  body.append(el('h3', null, 'USB'),
-    field('USB port', `Network: the cable is a wired network (http://192.168.7.1/). Serial: for esptool and the serial log. Now: ${dev.usb_mode_now}${dev.usb_link ? ' (connected)' : ''}. Takes effect after a reboot.`,
-      select([['network', 'Network'], ['serial', 'Serial']], dev.usb_mode, (v) => putDevice({ usb_mode: v }).then(() => renderSettingsDlg()))),
-  );
 }
 
 /* ---- Password ---- */
@@ -2754,8 +2745,8 @@ function tabSystem(body) {
   body.append(el('h3', null, 'Restart'));
   const r = el('div', 'btns');
   r.append(btn('Stop the running app', () => stop()), btn('Reboot', () => { closeSettings(); reboot(); }),
-    btn('Reboot for flashing (USB serial)', async () => {
-      if (!(await confirmDlg('Reboot for flashing', 'Restart once with the USB port as a serial port (for the web installer or esptool)?', 'Reboot'))) return;
+    btn('Reboot to USB serial', async () => {
+      if (!(await confirmDlg('Reboot to USB serial', 'Restart with the USB port as a serial port until the next restart (esptool, serial log)? The cable network comes back after that.', 'Reboot'))) return;
       await api('/reboot?usb=serial', { method: 'POST', raw: true }).catch(() => {});
       line('restarting with USB serial for one boot', 'dim');
     }));

@@ -31,7 +31,7 @@ Flashing over USB: power the Cardputer off, hold **G0** while plugging in the ca
 idf.py -p <port> flash
 ```
 
-If the USB port is in network mode, choose **Settings → Reboot for flashing (USB serial)** on the Cardputer first. Serial log: `idf.py -p <port> monitor` (run it inside `firmware/` so crash addresses resolve to source lines).
+Choose **Settings → Reboot to USB serial** on the Cardputer first (or hold G0 while plugging the cable in). Serial log: `idf.py -p <port> monitor` (run it inside `firmware/` so crash addresses resolve to source lines).
 
 ## Web IDE
 

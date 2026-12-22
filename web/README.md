@@ -145,7 +145,7 @@ The gear at the bottom left opens one dialog for everything (⌘, ; the moon/sun
 | Keyboard Shortcuts | every command; record keys, reset |
 | Files | read-only list (`readOnly` in settings.json) |
 | Display & Power | Cardputer brightness (live preview), dimmed brightness, dim / screen off / deep sleep after (default 1 min / 10 min / 1 h, the same on battery and USB). Activity = keys or IDE actions (save, build, run, upload, settings); no deep sleep while WebIDE runs on the Cardputer (it runs until Esc) |
-| Network | mode (Wi-Fi / Off; the hotspot is started from the Cardputer's WebIDE screen and lasts one session), Wi-Fi status, saved networks (connect / forget), scan + join, USB port mode |
+| Network | mode (Wi-Fi / Off; the hotspot is started from the Cardputer's WebIDE screen and lasts one session), Wi-Fi status, saved networks (connect / forget), scan + join |
 | Password | set / change / remove the web password, sign out |
 | Device & Updates | firmware, battery, check for updates, install from file, reboot, reboot for flashing |
 

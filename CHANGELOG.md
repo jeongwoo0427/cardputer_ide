@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.1
+
+- The USB port setting (Network / Serial) is gone: the cable is always the USB network plus the USB drive, so USB drive and WebIDE over USB need no restart any more
+- Settings → **Reboot to USB serial** makes it a serial port until the next restart (esptool, serial log); flashing from the ROM bootloader (hold G0 while plugging in) works as before
+- A Cardputer that was set to Serial starts in network mode after the update
+
 ## 0.16.0
 
 - Home screen: **Calculator**, after Remote, with calculators by purpose:

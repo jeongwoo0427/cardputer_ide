@@ -29,7 +29,7 @@
 static const char *TAG = "pf_usb";
 #define NVS_NS "cide"
 
-static pf_usb_mode_t s_mode, s_saved;
+static pf_usb_mode_t s_mode;
 static volatile bool s_keyboard;          /* keyboard mode has the port */
 static bool s_net_ready;                  /* the lwIP side exists (made once) */
 static esp_netif_t *s_netif;
@@ -458,8 +458,10 @@ static esp_err_t start_network(void)
 
 esp_err_t pf_usb_start(void)
 {
-    s_saved = nvs_get("usb_mode", PF_USB_NETWORK);
-    s_mode = s_saved;
+    if (nvs_get("usb_mode", PF_USB_NETWORK) != PF_USB_NETWORK) {
+        nvs_set("usb_mode", PF_USB_NETWORK);   /* the serial setting is gone: network from now on */
+    }
+    s_mode = PF_USB_NETWORK;
     if (nvs_get("usb_once", 0)) {       /* one boot as serial (for esptool) */
         nvs_set("usb_once", 0);
         s_mode = PF_USB_SERIAL;
@@ -476,16 +478,8 @@ esp_err_t pf_usb_start(void)
 void pf_usb_get_status(pf_usb_status_t *out)
 {
     out->mode = s_mode;
-    out->saved = s_saved;
     out->connected = s_mode == PF_USB_NETWORK ? tud_mounted() : usb_serial_jtag_is_connected();
     out->link_up = s_mode == PF_USB_NETWORK && s_link && tud_mounted();
-}
-
-esp_err_t pf_usb_set_mode(pf_usb_mode_t mode)
-{
-    s_saved = mode;
-    nvs_set("usb_mode", mode);
-    return ESP_OK;
 }
 
 /* ---- keyboard mode ---- */

@@ -59,8 +59,8 @@ void usb_drive_screen(void)
     pf_usb_status_t u;
     pf_usb_get_status(&u);
     if (u.mode != PF_USB_NETWORK) {
-        if (confirm("USB drive", "USB is in serial mode", "Switch to network + reboot?")) {
-            pf_usb_set_mode(PF_USB_NETWORK);
+        /* a one-boot serial start (Reboot to USB serial): a restart brings the drive back */
+        if (confirm("USB drive", "USB is serial until a restart", "Restart now?")) {
             nvs_handle_t h;
             if (nvs_open("cide", NVS_READWRITE, &h) == ESP_OK) {
                 nvs_set_u8(h, "drive_boot", 1);           /* come back straight here */

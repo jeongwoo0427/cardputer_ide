@@ -183,7 +183,7 @@ void app_main(void)
     pf_power_set_state_cb(on_screen);
     pf_power_start(); /* backlight PWM + dim / off / sleep timers (NVS "cide") */
     mem("power");
-    pf_usb_start();   /* USB port: serial or network (Settings > USB) */
+    pf_usb_start();   /* USB port: network + drive (serial for one boot after Reboot to USB serial) */
     mem("usb");
     if (ctx.sd_ok) {
         pf_update_start();   /* SD skeleton; fetches the web IDE when it is missing */

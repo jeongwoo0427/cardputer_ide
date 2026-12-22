@@ -1412,7 +1412,7 @@ static void fill_network(char l[][PF_UI_COLS + 1], int *n)
         snprintf(l[i++], PF_UI_COLS + 1, "Wi-Fi and hotspot are off");
     }
     i++;
-    snprintf(l[i++], PF_UI_COLS + 1, "USB:    %s", usb.mode != PF_USB_NETWORK ? "serial mode" : usb.link_up ? "connected" : "not connected");
+    snprintf(l[i++], PF_UI_COLS + 1, "USB:    %s", usb.mode != PF_USB_NETWORK ? "serial (till restart)" : usb.link_up ? "connected" : "not connected");
     snprintf(l[i++], PF_UI_COLS + 1, "name:   %.18s.local", net.host);
     snprintf(l[i++], PF_UI_COLS + 1, "storage: %s", net.nvs_ok ? "NVS (cide)" : "NOT SAVED");
     *n = i;
@@ -1805,8 +1805,7 @@ static void webide_start(int via)
         pf_usb_status_t u;
         pf_usb_get_status(&u);
         if (u.mode != PF_USB_NETWORK) {
-            if (confirm("WebIDE: USB", "USB is in serial mode", "switch to network + reboot?")) {
-                pf_usb_set_mode(PF_USB_NETWORK);
+            if (confirm("WebIDE: USB", "USB is serial until a restart", "Restart now?")) {
                 ide_nvs_set("ide_boot", VIA_USB);   /* come back straight into WebIDE */
                 status(C_WARN, "restarting...");
                 vTaskDelay(pdMS_TO_TICKS(300));
@@ -1899,7 +1898,7 @@ static void webide_tile_status(int sel)
         break;
     case 2:
         if (usb.mode != PF_USB_NETWORK) {
-            snprintf(line, sizeof(line), "Needs a reboot (serial mode)");
+            snprintf(line, sizeof(line), "Serial until a restart");
             c = C_WARN;
         } else if (usb.link_up) {
             snprintf(line, sizeof(line), "Connected to a computer");
@@ -2236,59 +2235,44 @@ static void settings_screen(void)
 {
     int sel = 0;
     while (1) {
-        pf_usb_status_t usb;
-        pf_usb_get_status(&usb);
-        char r[10][PF_UI_COLS + 1], v[PF_UI_COLS + 1];
+        char r[9][PF_UI_COLS + 1];
         ui_row(r[0], sizeof(r[0]), ROW_GO, "Display & power", NULL);
-        snprintf(v, sizeof(v), "%s%s", usb.saved == PF_USB_NETWORK ? "Network" : "Serial",
-                 usb.saved != usb.mode ? "*" : "");
-        ui_row(r[1], sizeof(r[1]), ROW_PICK, "USB port", v);
         char tz[16];
         ui_tz_name(tz, sizeof(tz));
-        ui_row(r[2], sizeof(r[2]), ROW_PICK, "Time zone", tz);
+        ui_row(r[1], sizeof(r[1]), ROW_PICK, "Time zone", tz);
         char as[24];
         ui_autostart_name(as, sizeof(as));
-        ui_row(r[3], sizeof(r[3]), ROW_GO, "Auto start", as[0] ? as : "Off");
-        ui_row(r[4], sizeof(r[4]), ROW_GO, "System monitor", NULL);
-        ui_row(r[5], sizeof(r[5]), ROW_GO, "Check for updates", NULL);
-        ui_row(r[6], sizeof(r[6]), ROW_GO, "Run self-test", NULL);
-        ui_row(r[7], sizeof(r[7]), ROW_GO, "Reboot", NULL);
-        ui_row(r[8], sizeof(r[8]), ROW_GO, "Reboot for flashing", NULL);
-        ui_row(r[9], sizeof(r[9]), ROW_GO, "About", NULL);
-        const char *items[10];
-        for (int i = 0; i < 10; i++) {
+        ui_row(r[2], sizeof(r[2]), ROW_GO, "Auto start", as[0] ? as : "Off");
+        ui_row(r[3], sizeof(r[3]), ROW_GO, "System monitor", NULL);
+        ui_row(r[4], sizeof(r[4]), ROW_GO, "Check for updates", NULL);
+        ui_row(r[5], sizeof(r[5]), ROW_GO, "Run self-test", NULL);
+        ui_row(r[6], sizeof(r[6]), ROW_GO, "Reboot", NULL);
+        ui_row(r[7], sizeof(r[7]), ROW_GO, "Reboot to USB serial", NULL);
+        ui_row(r[8], sizeof(r[8]), ROW_GO, "About", NULL);
+        const char *items[9];
+        for (int i = 0; i < 9; i++) {
             items[i] = r[i];
         }
-        int pick = list_menu("Settings", items, 10, &sel, " Enter: select  Esc: back", NULL);
+        int pick = list_menu("Settings", items, 9, &sel, " Enter: select  Esc: back", NULL);
         switch (pick) {
         case -1:
             return;
         case 0:
             display_screen();
             break;
-        case 1: {
-            pf_usb_mode_t m = usb.saved == PF_USB_NETWORK ? PF_USB_SERIAL : PF_USB_NETWORK;
-            pf_usb_set_mode(m);
-            const char *l[] = {m == PF_USB_NETWORK ? "USB port: Network" : "USB port: Serial", "",
-                               m == PF_USB_NETWORK ? "Cable = wired network and" : "Cable = serial port",
-                               m == PF_USB_NETWORK ? "USB drive, at " PF_USB_IP : "(esptool, serial log)",
-                               "", "Takes effect after a reboot"};
-            message("Settings", l, 6, C_INFO);
-            break;
-        }
-        case 2:
+        case 1:
             ui_tz_step(ui_list_dir());
             break;
-        case 3:
+        case 2:
             autostart_screen();
             break;
-        case 4:
+        case 3:
             sysmon_screen();
             break;
-        case 5:
+        case 4:
             updates_screen();
             break;
-        case 6: {
+        case 5: {
             char path[64];
             if (pf_app_find("selftest", path, sizeof(path)) == PF_APP_NONE) {
                 const char *l[] = {"Self-test app not found", "", "Expected:", "CardputerIDE/apps/selftest.wasm"};
@@ -2298,15 +2282,15 @@ static void settings_screen(void)
             }
             break;
         }
-        case 7:
+        case 6:
             if (confirm("Reboot", "Restart the Cardputer?", NULL)) {
                 status(C_WARN, "Restarting...");
                 vTaskDelay(pdMS_TO_TICKS(300));
                 esp_restart();
             }
             break;
-        case 8:
-            if (confirm("Reboot for flashing", "Restart with USB serial", "once (for esptool)?")) {
+        case 7:
+            if (confirm("Reboot to USB serial", "USB serial until the next", "restart (esptool, logs)?")) {
                 status(C_WARN, "Restarting, USB serial once...");
                 pf_usb_reboot_serial_once();
             }

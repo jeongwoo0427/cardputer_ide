@@ -1,7 +1,7 @@
 /*
  * Device settings for the web IDE's Settings dialog.
  *   GET  /device            {"brightness","dim_brightness","dim_after","off_after","sleep_after",
- *                            "net_mode","usb_mode","usb_mode_now","password_set","host","version",
+ *                            "net_mode","usb_mode_now","password_set","host","version",
  *                            "battery","charging","usb_power"}
  *   PUT  /device            same keys, any subset (JSON body)
  *   POST /device/preview    {"brightness": n}  show for a moment, not saved
@@ -92,7 +92,6 @@ static cJSON *settings_json(void)
     cJSON_AddNumberToObject(j, "sleep_after", pc.t_sleep);
     cJSON_AddStringToObject(j, "net_mode", pf_net_mode_name(net.mode));
     cJSON_AddStringToObject(j, "hotspot_ssid", net.ap_ssid);
-    cJSON_AddStringToObject(j, "usb_mode", usb.saved == PF_USB_NETWORK ? "network" : "serial");
     cJSON_AddStringToObject(j, "usb_mode_now", usb.mode == PF_USB_NETWORK ? "network" : "serial");
     cJSON_AddBoolToObject(j, "usb_link", usb.link_up);
     cJSON_AddBoolToObject(j, "password_set", pf_auth_required());
@@ -138,10 +137,6 @@ static esp_err_t h_device(httpd_req_t *req)
             const char *v = nm->valuestring;
             pf_net_set_mode(strcmp(v, "off") == 0 ? PF_NET_MODE_OFF :
                             strcmp(v, "hotspot") == 0 ? PF_NET_MODE_HOTSPOT : PF_NET_MODE_WIFI);
-        }
-        const cJSON *um = cJSON_GetObjectItem(in, "usb_mode");
-        if (cJSON_IsString(um)) {
-            pf_usb_set_mode(strcmp(um->valuestring, "serial") == 0 ? PF_USB_SERIAL : PF_USB_NETWORK);
         }
         cJSON_Delete(in);
     }
