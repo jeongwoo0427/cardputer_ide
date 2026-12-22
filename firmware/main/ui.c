@@ -628,38 +628,146 @@ again:
 
 #define MAX_APPS 40
 
-/* ---------- Apps: icon grid (4 x 2 per page) ---------- */
+/*
+ * ---------- Apps: one icon grid in two sections ----------
+ * System   the built-in apps (Calculator, Files, Keyboard Mode, Lab, Remote...), A-Z
+ * My apps  installed in CardputerIDE/apps, newest first (the WebIDE writes "installed"
+ *          into <id>.json; else the file's time)
+ * Either section can be rearranged (Tab > Move), and any app pinned to the home screen
+ * (Tab > Pin). The layout is kept in NVS (cide / apps_layout):
+ *     S:<id>,<id>,...   system order        U:<id>,...   my apps order
+ *     P:<S|U><id>,...   pinned, in home order
+ */
+
+typedef void (*sys_fn_t)(void);
+typedef struct {
+    const char *id;
+    const char *title;
+    const uint16_t *icon;     /* 16x16 */
+    const char *about;
+    sys_fn_t run;
+} sys_app_t;
+
+static void lab_screen(void) { tools_screen(); }
+
+static const sys_app_t SYS_APPS[] = {
+    {"calc", "Calculator", icon_calc, "Calc, programmer, electronics...", calc_screen_home},
+    {"files", "Files", icon_files, "SD card files, USB drive", files_screen},
+    {"keyboard", "Keyboard Mode", icon_keyboard, "Type on a computer: USB, Bluetooth", keyboard_mode_screen},
+    {"lab", "Lab", icon_lab, "Hardware tests and meters", lab_screen},
+    {"remote", "Remote", icon_remote, "IR remotes: learn and send", remote_screen},
+};
+#define N_SYS ((int)(sizeof(SYS_APPS) / sizeof(SYS_APPS[0])))
 
 typedef struct {
-    char name[PF_APP_NAME_MAX + 1];   /* id: the file name, what run_app() takes */
+    char name[PF_APP_NAME_MAX + 1];   /* id: the file name for my apps, what run_app() takes */
     char title[33];                   /* shown: "name" in <id>.json (from the project's app.json), else the id */
-    char kind[4];        /* C / PY / ELF */
+    char kind[4];                     /* C / PY / ELF; "" for system apps */
     unsigned kb;
+    uint32_t installed;               /* unix time */
+    int8_t sys;                       /* index in SYS_APPS, -1 for my apps */
 } app_ent_t;
 
 #define G_COLS   4
-#define G_ROWS   2
-#define G_PAGE   (G_COLS * G_ROWS)
 #define G_ICON   32
 #define G_CELL_W 60
-#define G_TOP    17          /* first icon row */
+#define G_HEAD_H 13          /* section header */
 #define G_ROW_H  46          /* icon 32 + label 12 + gap */
 #define G_DETAIL 111
 #define G_AREA_Y 12
+#define G_AREA_H (G_DETAIL - G_AREA_Y)
+#define G_CACHE  12          /* user icons kept decoded */
 #define C_GRID_BG PF_RGB(16, 18, 26)
 
 typedef struct {
-    app_ent_t *apps;
-    int n, page, sel;
-    uint16_t (*icons)[G_ICON * G_ICON];   /* page cache, native RGB565, ICON_KEY = transparent */
+    app_ent_t *apps;          /* system first, then my apps */
+    int n, nsys, sel, scroll;
+    bool moving;
+    uint16_t (*icons)[G_ICON * G_ICON];
+    int16_t slot_of[G_CACHE]; /* entry index in each cache slot, -1 free */
+    uint8_t slot_age[G_CACHE];
 } grid_t;
 
-static int app_cmp(const void *a, const void *b)
+/* ---- layout (NVS) ---- */
+
+#define LAYOUT_MAX 1600
+static char *layout_load(void)
 {
-    return strcasecmp(((const app_ent_t *)a)->title, ((const app_ent_t *)b)->title);
+    char *s = calloc(1, LAYOUT_MAX);
+    nvs_handle_t h;
+    size_t n = LAYOUT_MAX;
+    if (s && nvs_open("cide", NVS_READONLY, &h) == ESP_OK) {
+        if (nvs_get_str(h, "apps_layout", s, &n) != ESP_OK) {
+            s[0] = 0;
+        }
+        nvs_close(h);
+    }
+    return s;
 }
 
-/* CardputerIDE/apps/<id>.json, written by the WebIDE at install: {"name": "Snake Game", ...}.
+/* the comma list after "<tag>:" in the layout, copied into out */
+static void layout_line(const char *lay, char tag, char *out, size_t n)
+{
+    out[0] = 0;
+    for (const char *p = lay; p && *p; p = strchr(p, '\n') ? strchr(p, '\n') + 1 : NULL) {
+        if (p[0] == tag && p[1] == ':') {
+            size_t l = strcspn(p + 2, "\n");
+            snprintf(out, n, "%.*s", (int)l, p + 2);
+            return;
+        }
+    }
+}
+
+static void layout_set_line(char tag, const char *val)
+{
+    char *lay = layout_load();
+    if (!lay) {
+        return;
+    }
+    char *out = calloc(1, LAYOUT_MAX);
+    if (!out) {
+        free(lay);
+        return;
+    }
+    size_t o = 0;
+    for (const char *p = lay; *p;) {
+        size_t l = strcspn(p, "\n");
+        if (!(p[0] == tag && p[1] == ':') && l) {
+            o += snprintf(out + o, LAYOUT_MAX - o, "%.*s\n", (int)l, p);
+        }
+        p += l + (p[l] == '\n');
+    }
+    if (val && *val) {
+        snprintf(out + o, LAYOUT_MAX - o, "%c:%s\n", tag, val);
+    }
+    nvs_handle_t h;
+    if (nvs_open("cide", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_str(h, "apps_layout", out);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    free(out);
+    free(lay);
+}
+
+/* position of id in a comma list, -1 if not there */
+static int list_pos(const char *list, const char *id)
+{
+    int i = 0;
+    size_t l = strlen(id);
+    for (const char *p = list; *p; i++) {
+        size_t w = strcspn(p, ",");
+        if (w == l && !strncmp(p, id, l)) {
+            return i;
+        }
+        p += w + (p[w] == ',');
+    }
+    return -1;
+}
+
+/* ---- the entries ---- */
+
+/* <id>.json written at install: {"name": "Snake Game", "installed": 1766400000, ...}.
  * The display font is ASCII: other characters show as '?' (one per character). */
 static void app_title(app_ent_t *a)
 {
@@ -673,6 +781,10 @@ static void app_title(app_ent_t *a)
     size_t n = fread(buf, 1, sizeof(buf) - 1, f);
     fclose(f);
     buf[n] = '\0';
+    const char *q = strstr(buf, "\"installed\"");
+    if (q && (q = strchr(q, ':'))) {
+        a->installed = (uint32_t)strtoul(q + 1, NULL, 10);
+    }
     const char *p = strstr(buf, "\"name\"");
     if (!p || !(p = strchr(p + 6, ':')) || !(p = strchr(p, '"'))) {
         return;
@@ -703,7 +815,36 @@ static void app_title(app_ent_t *a)
     }
 }
 
-static int list_apps(app_ent_t *out, int max)
+static const char *s_sort_list;     /* custom order for the qsort below */
+
+static int sys_cmp(const void *a, const void *b)
+{
+    const app_ent_t *x = a, *y = b;
+    int px = list_pos(s_sort_list, SYS_APPS[x->sys].id), py = list_pos(s_sort_list, SYS_APPS[y->sys].id);
+    if (px >= 0 || py >= 0) {
+        return px < 0 ? 1 : py < 0 ? -1 : px - py;      /* custom order first, the rest A-Z */
+    }
+    return strcasecmp(x->title, y->title);
+}
+
+static int my_cmp(const void *a, const void *b)
+{
+    const app_ent_t *x = a, *y = b;
+    int px = list_pos(s_sort_list, x->name), py = list_pos(s_sort_list, y->name);
+    if (px >= 0 && py >= 0) {
+        return px - py;
+    }
+    if (px >= 0 || py >= 0) {
+        return px < 0 ? -1 : 1;                         /* new installs (not placed yet) first */
+    }
+    if (x->installed != y->installed) {
+        return x->installed > y->installed ? -1 : 1;    /* newest first */
+    }
+    return strcasecmp(x->title, y->title);
+}
+
+/* my apps into out[]; returns how many */
+static int list_my_apps(app_ent_t *out, int max)
 {
     int n = 0;
     DIR *dir = opendir(PF_APP_DIR);
@@ -727,20 +868,120 @@ static int list_apps(app_ent_t *out, int max)
         if (len - ext > PF_APP_NAME_MAX) {
             continue;
         }
-        memcpy(out[n].name, e->d_name, len - ext);
-        out[n].name[len - ext] = '\0';
-        app_title(&out[n]);
-        strcpy(out[n].kind, kind);
+        app_ent_t *a = &out[n];
+        memset(a, 0, sizeof(*a));
+        memcpy(a->name, e->d_name, len - ext);
+        a->name[len - ext] = '\0';
+        a->sys = -1;
+        app_title(a);
+        strcpy(a->kind, kind);
         char path[300];
         struct stat st;
         snprintf(path, sizeof(path), "%s/%s", PF_APP_DIR, e->d_name);
-        out[n].kb = stat(path, &st) == 0 ? (unsigned)((st.st_size + 1023) / 1024) : 0;
+        if (stat(path, &st) == 0) {
+            a->kb = (unsigned)((st.st_size + 1023) / 1024);
+            if (!a->installed) {
+                a->installed = (uint32_t)st.st_mtime;
+            }
+        }
         n++;
     }
     closedir(dir);
-    qsort(out, n, sizeof(*out), app_cmp);
     return n;
 }
+
+/* every entry, each section in its order; returns the count, *nsys the system ones */
+static int list_apps(app_ent_t *out, int max, int *nsys)
+{
+    char *lay = layout_load();
+    char *line = malloc(LAYOUT_MAX);
+    int n = 0;
+    for (int i = 0; i < N_SYS && n < max; i++, n++) {
+        memset(&out[n], 0, sizeof(out[n]));
+        strlcpy(out[n].name, SYS_APPS[i].id, sizeof(out[n].name));
+        strlcpy(out[n].title, SYS_APPS[i].title, sizeof(out[n].title));
+        out[n].sys = i;
+    }
+    *nsys = n;
+    if (line) {
+        layout_line(lay ? lay : "", 'S', line, LAYOUT_MAX);
+        s_sort_list = line;
+        qsort(out, n, sizeof(*out), sys_cmp);
+    }
+    int m = list_my_apps(out + n, max - n);
+    if (line) {
+        layout_line(lay ? lay : "", 'U', line, LAYOUT_MAX);
+        s_sort_list = line;
+        qsort(out + n, m, sizeof(*out), my_cmp);
+    }
+    s_sort_list = NULL;
+    free(line);
+    free(lay);
+    return n + m;
+}
+
+static void save_order(const grid_t *g, bool sys)
+{
+    char *v = calloc(1, LAYOUT_MAX);
+    if (!v) {
+        return;
+    }
+    size_t o = 0;
+    for (int i = sys ? 0 : g->nsys; i < (sys ? g->nsys : g->n) && o < LAYOUT_MAX - 40; i++) {
+        o += snprintf(v + o, LAYOUT_MAX - o, "%s%s", o ? "," : "", g->apps[i].name);
+    }
+    layout_set_line(sys ? 'S' : 'U', v);
+    free(v);
+}
+
+/* ---- pins ---- */
+
+#define MAX_PINS 6
+typedef struct {
+    bool sys;
+    char id[PF_APP_NAME_MAX + 1];
+} pin_t;
+
+static int pins_load(pin_t *out)
+{
+    char *lay = layout_load();
+    char line[PF_APP_NAME_MAX * MAX_PINS + 32];
+    layout_line(lay ? lay : "", 'P', line, sizeof(line));
+    free(lay);
+    int n = 0;
+    for (char *p = line; *p && n < MAX_PINS;) {
+        size_t w = strcspn(p, ",");
+        if (w > 1 && (p[0] == 'S' || p[0] == 'U')) {
+            out[n].sys = p[0] == 'S';
+            snprintf(out[n].id, sizeof(out[n].id), "%.*s", (int)(w - 1), p + 1);
+            n++;
+        }
+        p += w + (p[w] == ',');
+    }
+    return n;
+}
+
+static void pins_save(const pin_t *p, int n)
+{
+    char line[PF_APP_NAME_MAX * MAX_PINS + 32];
+    size_t o = 0;
+    for (int i = 0; i < n; i++) {
+        o += snprintf(line + o, sizeof(line) - o, "%s%c%s", i ? "," : "", p[i].sys ? 'S' : 'U', p[i].id);
+    }
+    layout_set_line('P', line);
+}
+
+static int pin_index(const pin_t *p, int n, const app_ent_t *a)
+{
+    for (int i = 0; i < n; i++) {
+        if (p[i].sys == (a->sys >= 0) && !strcmp(p[i].id, a->name)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* ---- icons ---- */
 
 static uint16_t hsv565(int h, int s, int v)   /* h 0..359, s/v 0..255 */
 {
@@ -821,33 +1062,181 @@ static bool load_icon(uint16_t *px, const char *name)
     return ok;
 }
 
-static void grid_load_page(grid_t *g)
+/* a 32x32 icon for any entry: my apps' file or letter icon, system ones scaled 2x */
+static void entry_icon32(uint16_t *px, const app_ent_t *a)
 {
-    for (int i = 0; i < G_PAGE; i++) {
-        int idx = g->page * G_PAGE + i;
-        if (idx < g->n && !load_icon(g->icons[i], g->apps[idx].name)) {
-            auto_icon(g->icons[i], &g->apps[idx]);
+    if (a->sys >= 0) {
+        const uint16_t *s = SYS_APPS[a->sys].icon;
+        for (int y = 0; y < G_ICON; y++) {
+            for (int x = 0; x < G_ICON; x++) {
+                px[y * G_ICON + x] = s[(y / 2) * 16 + x / 2];
+            }
+        }
+    } else if (!load_icon(px, a->name)) {
+        auto_icon(px, a);
+    }
+}
+
+/* ---- the grid's geometry: section headers and rows of 4 ---- */
+
+typedef struct {
+    int y;          /* in the scrolled content */
+    int col;
+} cell_t;
+
+static int sec_rows(int count)
+{
+    return count ? (count + G_COLS - 1) / G_COLS : 1;   /* an empty section keeps one line */
+}
+
+static cell_t cell_of(const grid_t *g, int idx)
+{
+    cell_t c;
+    if (idx < g->nsys) {
+        c.y = G_HEAD_H + (idx / G_COLS) * G_ROW_H;
+        c.col = idx % G_COLS;
+    } else {
+        int k = idx - g->nsys;
+        c.y = G_HEAD_H + sec_rows(g->nsys) * G_ROW_H + G_HEAD_H + (k / G_COLS) * G_ROW_H;
+        c.col = k % G_COLS;
+    }
+    return c;
+}
+
+static int content_h(const grid_t *g)
+{
+    int my = g->n - g->nsys;
+    return 2 * G_HEAD_H + sec_rows(g->nsys) * G_ROW_H + (my ? sec_rows(my) * G_ROW_H : 20);
+}
+
+static void grid_scroll_to_sel(grid_t *g)
+{
+    cell_t c = cell_of(g, g->sel);
+    int top = c.y - 3, bot = c.y + G_ROW_H;
+    if (g->sel == 0 || (g->sel == g->nsys && g->sel < g->n)) {
+        top -= G_HEAD_H;                        /* first row of a section: show its header */
+    }
+    if (top < g->scroll) {
+        g->scroll = top;
+    }
+    if (bot > g->scroll + G_AREA_H) {
+        g->scroll = bot - G_AREA_H;
+    }
+    int max = content_h(g) - G_AREA_H;
+    if (g->scroll > max) {
+        g->scroll = max;
+    }
+    if (g->scroll < 0) {
+        g->scroll = 0;
+    }
+}
+
+/* decoded icon for entry idx (cached) */
+static const uint16_t *grid_icon(grid_t *g, int idx)
+{
+    int oldest = -1;
+    for (int s = 0; s < G_CACHE; s++) {
+        if (g->slot_of[s] == idx) {
+            g->slot_age[s] = 0;
+            return g->icons[s];
+        }
+    }
+    for (int s = 0; s < G_CACHE && oldest < 0; s++) {
+        if (g->slot_of[s] < 0) {
+            oldest = s;                          /* a free slot */
+        }
+    }
+    for (int s = 0; s < G_CACHE && oldest < 0; s++) {
+        int o = 0;
+        for (int t = 1; t < G_CACHE; t++) {
+            if (g->slot_age[t] > g->slot_age[o]) {
+                o = t;
+            }
+        }
+        oldest = o;                              /* else the least recently used */
+    }
+    for (int s = 0; s < G_CACHE; s++) {
+        if (g->slot_age[s] < 255) {
+            g->slot_age[s]++;
+        }
+    }
+    entry_icon32(g->icons[oldest], &g->apps[idx]);
+    g->slot_of[oldest] = (int16_t)idx;
+    g->slot_age[oldest] = 0;
+    return g->icons[oldest];
+}
+
+static void grid_forget_icons(grid_t *g)
+{
+    for (int s = 0; s < G_CACHE; s++) {
+        g->slot_of[s] = -1;
+        g->slot_age[s] = 0;
+    }
+}
+
+static void draw_text_buf(uint16_t *buf, int y0, int lines, int x, int y, const char *s, uint16_t fg, uint16_t bg)
+{
+    for (int k = 0; s[k]; k++) {
+        char ch = s[k] < 0x20 || s[k] > 0x7E ? '?' : s[k];
+        const uint8_t *gl = pf_font_s.data + (ch - 0x20) * (pf_font_s.w * pf_font_s.h / 2);
+        for (int yy = 0; yy < pf_font_s.h; yy++) {
+            int by = y + yy - y0;
+            for (int xx = 0; xx < pf_font_s.w; xx += 2) {
+                uint8_t b = *gl++;
+                if (by < 0 || by >= lines) {
+                    continue;
+                }
+                for (int q = 0; q < 2; q++) {
+                    int a4 = q ? b & 15 : b >> 4;
+                    int px = x + k * pf_font_s.w + xx + q;
+                    if (a4 && px >= 0 && px < PF_UI_W) {
+                        buf[by * PF_UI_W + px] = pf_ui_px(pf_ui_blend(bg, fg, a4));
+                    }
+                }
+            }
         }
     }
 }
 
+typedef struct {
+    grid_t *g;
+    int visible[24];          /* entries on screen and their icons, fetched before drawing */
+    const uint16_t *icon[24];
+    int nvis;
+} grid_draw_t;
+
 static void grid_draw_cb(uint16_t *buf, int y0, int lines, void *ctx)
 {
-    const grid_t *g = ctx;
+    const grid_draw_t *d = ctx;
+    const grid_t *g = d->g;
     const uint16_t bgp = pf_ui_px(C_GRID_BG);
     for (int i = 0; i < lines * PF_UI_W; i++) {
         buf[i] = bgp;
     }
-    for (int i = 0; i < G_PAGE; i++) {
-        int idx = g->page * G_PAGE + i;
-        if (idx >= g->n) {
-            break;
+    int base = G_AREA_Y - g->scroll;          /* content y -> screen y */
+    /* section headers */
+    int hy[2] = {base, base + G_HEAD_H + sec_rows(g->nsys) * G_ROW_H};
+    const char *hl[2] = {"SYSTEM", "MY APPS"};
+    for (int s = 0; s < 2; s++) {
+        draw_text_buf(buf, y0, lines, 6, hy[s] + 1, hl[s], PF_RGB(232, 117, 24), C_GRID_BG);
+        int ly = hy[s] + 7 - y0;
+        if (ly >= 0 && ly < lines) {
+            for (int x = 6 + (int)strlen(hl[s]) * pf_font_s.w + 6; x < PF_UI_W - 6; x++) {
+                buf[ly * PF_UI_W + x] = pf_ui_px(PF_RGB(44, 48, 62));
+            }
         }
-        int cx = (i % G_COLS) * G_CELL_W + G_CELL_W / 2, top = G_TOP + (i / G_COLS) * G_ROW_H;
+    }
+    if (g->n == g->nsys) {
+        draw_text_buf(buf, y0, lines, 10, hy[1] + G_HEAD_H + 3, "Install apps from the WebIDE", PF_RGB(110, 116, 132), C_GRID_BG);
+    }
+    for (int v = 0; v < d->nvis; v++) {
+        int idx = d->visible[v];
+        cell_t c = cell_of(g, idx);
+        int cx = c.col * G_CELL_W + G_CELL_W / 2, top = base + c.y + 2;
         bool on = idx == g->sel;
-        /* selection plate: rounded 42x42, orange outline + faint fill */
         if (on) {
             const int pl = 40, R = 8, px0 = cx - pl / 2, py0 = top - 4;
+            uint16_t col = g->moving ? PF_RGB(80, 200, 120) : PF_RGB(232, 117, 24);
             for (int y = 0; y < lines; y++) {
                 int sy = y0 + y - py0;
                 if (sy < 0 || sy >= pl) {
@@ -861,86 +1250,78 @@ static void grid_draw_cb(uint16_t *buf, int y0, int lines, void *ctx)
                         continue;
                     }
                     bool edge = sx < 2 || sy < 2 || sx >= pl - 2 || sy >= pl - 2 || d2 > (R - 2) * (R - 2);
-                    buf[y * PF_UI_W + px0 + sx] = pf_ui_px(pf_ui_blend(C_GRID_BG, PF_RGB(232, 117, 24), edge ? 15 : 4));
+                    buf[y * PF_UI_W + px0 + sx] = pf_ui_px(pf_ui_blend(C_GRID_BG, col, edge ? 15 : 4));
                 }
             }
         }
-        const uint16_t *ic = g->icons[i];
+        const uint16_t *ic = d->icon[v];
         for (int y = 0; y < lines; y++) {
             int sy = y0 + y - top;
             if (sy < 0 || sy >= G_ICON) {
                 continue;
             }
             for (int sx = 0; sx < G_ICON; sx++) {
-                uint16_t c = ic[sy * G_ICON + sx];
-                if (c != ICON_KEY) {
-                    buf[y * PF_UI_W + cx - G_ICON / 2 + sx] = pf_ui_px(c);
+                uint16_t px = ic[sy * G_ICON + sx];
+                if (px != ICON_KEY) {
+                    buf[y * PF_UI_W + cx - G_ICON / 2 + sx] = pf_ui_px(px);
                 }
             }
-        }
-        /* label: up to 7 chars, centred */
-        int ly = top + G_ICON + 2;
-        if (y0 + lines <= ly || y0 >= ly + pf_font_s.h) {
-            continue;
         }
         char lab[8];
         snprintf(lab, sizeof(lab), "%.7s", g->apps[idx].title);
-        int lw = (int)strlen(lab) * pf_font_s.w, lx = cx - lw / 2;
-        uint16_t fg = on ? PF_WHITE : PF_RGB(160, 166, 180);
-        for (int k = 0; lab[k]; k++) {
-            const uint8_t *gl = pf_font_s.data + ((lab[k] < 0x20 || lab[k] > 0x7E ? '?' : lab[k]) - 0x20) * (pf_font_s.w * pf_font_s.h / 2);
-            for (int yy = 0; yy < pf_font_s.h; yy++) {
-                int by = ly + yy - y0;
-                for (int xx = 0; xx < pf_font_s.w; xx += 2) {
-                    uint8_t b = *gl++;
-                    if (by < 0 || by >= lines) {
-                        continue;
-                    }
-                    for (int q = 0; q < 2; q++) {
-                        int a4 = q ? b & 15 : b >> 4;
-                        if (a4) {
-                            buf[by * PF_UI_W + lx + k * pf_font_s.w + xx + q] = pf_ui_px(pf_ui_blend(C_GRID_BG, fg, a4));
-                        }
-                    }
-                }
-            }
-        }
+        int lw = (int)strlen(lab) * pf_font_s.w;
+        draw_text_buf(buf, y0, lines, cx - lw / 2, top + G_ICON + 1, lab, on ? PF_WHITE : PF_RGB(160, 166, 180), C_GRID_BG);
     }
+    /* clip: nothing above the area (the title bar) */
 }
 
-static void grid_detail(const grid_t *g)
+static void grid_detail(const grid_t *g, const char *msg)
 {
     char d[PF_UI_COLS + 1];
-    int pages = (g->n + G_PAGE - 1) / G_PAGE;
-    if (g->n) {
+    if (msg) {
+        snprintf(d, sizeof(d), "%s", msg);
+    } else if (g->n) {
         const app_ent_t *a = &g->apps[g->sel];
-        if (pages > 1) {
-            snprintf(d, sizeof(d), "%.14s %s %uK  %d/%d", a->title, a->kind, a->kb, g->page + 1, pages);
+        if (a->sys >= 0) {
+            snprintf(d, sizeof(d), "%.30s", SYS_APPS[a->sys].about);
         } else {
             snprintf(d, sizeof(d), "%.18s  %s  %uK", a->title, a->kind, a->kb);
         }
     } else {
-        snprintf(d, sizeof(d), "no apps in CardputerIDE/apps");
+        d[0] = 0;
     }
+    pf_ui_fill(0, G_DETAIL, PF_UI_W, 12, C_GRID_BG);
     pf_ui_text_center(G_DETAIL, &pf_font_s, PF_RGB(200, 204, 214), C_GRID_BG, d);
 }
 
-static void grid_hint(void)
+static void grid_hint(const grid_t *g)
 {
     pf_ui_fill(0, 123, PF_UI_W, PF_UI_H - 123, C_GRID_BG);
-    pf_ui_text_aa(0, 123, &pf_font_s, PF_RGB(110, 116, 132), C_GRID_BG, " Enter run  Del delete  Esc");
+    pf_ui_text_aa(0, 123, &pf_font_s, PF_RGB(110, 116, 132), C_GRID_BG,
+                  g->moving ? " Arrows: move  Enter: done" : " Enter open  Tab more  Del delete");
 }
 
-static void grid_redraw(grid_t *g, bool all)
+static void grid_redraw(grid_t *g, bool all, const char *msg)
 {
     if (all) {
         pf_ui_line(ROW_TITLE, C_FG, C_BAR, " Apps");
         s_icons_bg = C_BAR;
         draw_sys_icons(true);
-        grid_hint();
+        grid_hint(g);
     }
-    pf_ui_render(G_AREA_Y, G_DETAIL - G_AREA_Y, grid_draw_cb, g);
-    grid_detail(g);
+    grid_scroll_to_sel(g);
+    grid_draw_t d = {.g = g};
+    for (int i = 0; i < g->n && d.nvis < G_CACHE; i++) {
+        cell_t c = cell_of(g, i);
+        int sy = G_AREA_Y - g->scroll + c.y;
+        if (sy + G_ROW_H > G_AREA_Y && sy < G_DETAIL) {
+            d.visible[d.nvis] = i;
+            d.icon[d.nvis] = grid_icon(g, i);
+            d.nvis++;
+        }
+    }
+    pf_ui_render(G_AREA_Y, G_AREA_H, grid_draw_cb, &d);
+    grid_detail(g, msg);
 }
 
 static bool delete_app(const char *name)
@@ -955,11 +1336,55 @@ static bool delete_app(const char *name)
     return gone > 0;
 }
 
+/* open an entry: a system app's screen or run my app */
+static void open_entry(const app_ent_t *a)
+{
+    pf_ui_clear(C_BG);
+    if (a->sys >= 0) {
+        SYS_APPS[a->sys].run();
+    } else {
+        run_app(a->name);
+    }
+}
+
+/* move sel by keys inside the grid; up/down cross into the other section at the same column */
+static int grid_step(const grid_t *g, int sel, int dx, int dy)
+{
+    bool sys = sel < g->nsys;
+    int lo = sys ? 0 : g->nsys, hi = sys ? g->nsys : g->n;
+    int k = sel - lo;
+    if (dx) {
+        int t = sel + dx;
+        return t >= 0 && t < g->n ? t : sel;
+    }
+    if (dy > 0) {
+        if (k + G_COLS < hi - lo) {
+            return sel + G_COLS;
+        }
+        if ((k / G_COLS) < (hi - lo - 1) / G_COLS) {
+            return hi - 1;                      /* last row shorter */
+        }
+        if (sys && g->n > g->nsys) {            /* into my apps */
+            int t = g->nsys + k % G_COLS;
+            return t < g->n ? t : g->n - 1;
+        }
+        return sel;
+    }
+    if (k >= G_COLS) {
+        return sel - G_COLS;
+    }
+    if (!sys && g->nsys) {                      /* up into the system section's last row */
+        int last_row = (g->nsys - 1) / G_COLS, t = last_row * G_COLS + k % G_COLS;
+        return t < g->nsys ? t : g->nsys - 1;
+    }
+    return sel;
+}
+
 static void apps_screen(void)
 {
     grid_t g = {0};
-    g.apps = calloc(MAX_APPS, sizeof(app_ent_t));
-    g.icons = malloc(sizeof(*g.icons) * G_PAGE);
+    g.apps = calloc(MAX_APPS + N_SYS, sizeof(app_ent_t));
+    g.icons = malloc(sizeof(*g.icons) * G_CACHE);
     if (!g.apps || !g.icons) {
         free(g.apps);
         free(g.icons);
@@ -967,17 +1392,20 @@ static void apps_screen(void)
         message("Apps", l, 1, C_ERR);
         return;
     }
+    static int last_sel;
+    g.sel = last_sel;
     bool reload = true;
+    const char *msg = NULL;
     while (1) {
         if (reload) {
-            g.n = list_apps(g.apps, MAX_APPS);
+            g.n = list_apps(g.apps, MAX_APPS + N_SYS, &g.nsys);
             if (g.sel >= g.n) {
                 g.sel = g.n ? g.n - 1 : 0;
             }
-            g.page = g.sel / G_PAGE;
+            grid_forget_icons(&g);
             pf_ui_clear(C_GRID_BG);
-            grid_load_page(&g);
-            grid_redraw(&g, true);
+            grid_redraw(&g, true, msg);
+            msg = NULL;
             reload = false;
         }
         pf_key_t k;
@@ -986,47 +1414,194 @@ static void apps_screen(void)
             continue;
         }
         int old = g.sel;
+        int dx = k.key == PF_KEY_RIGHT || k.key == '/' ? 1 : k.key == PF_KEY_LEFT || k.key == ',' ? -1 : 0;
+        int dy = k_down(&k) ? 1 : k_up(&k) ? -1 : 0;
+        if (g.moving) {
+            /* move the selected app inside its section */
+            if (dx || dy) {
+                int t = grid_step(&g, g.sel, dx, dy);
+                bool same = (t < g.nsys) == (g.sel < g.nsys);
+                if (t != g.sel && same) {
+                    app_ent_t tmp = g.apps[g.sel];
+                    int step = t > g.sel ? 1 : -1;
+                    for (int i = g.sel; i != t; i += step) {
+                        g.apps[i] = g.apps[i + step];
+                    }
+                    g.apps[t] = tmp;
+                    g.sel = t;
+                    grid_forget_icons(&g);
+                    grid_redraw(&g, false, NULL);
+                }
+            } else if (k_enter(&k) || k_back(&k) || k.key == PF_KEY_G0) {
+                save_order(&g, g.sel < g.nsys);
+                g.moving = false;
+                grid_hint(&g);
+                grid_redraw(&g, false, "Order saved");
+            }
+            continue;
+        }
         if (k.key == PF_KEY_ESC || k.key == PF_KEY_G0 || k.key == '`') {
             break;
         } else if (g.n == 0) {
             continue;
-        } else if (k.key == PF_KEY_RIGHT || k.key == '/') {
-            g.sel = g.sel + 1 < g.n ? g.sel + 1 : g.sel;
-        } else if (k.key == PF_KEY_LEFT || k.key == ',') {
-            g.sel = g.sel > 0 ? g.sel - 1 : 0;
-        } else if (k_down(&k)) {
-            g.sel = g.sel + G_COLS < g.n ? g.sel + G_COLS : g.sel;
-        } else if (k_up(&k)) {
-            g.sel = g.sel >= G_COLS ? g.sel - G_COLS : g.sel;
+        } else if (dx || dy) {
+            g.sel = grid_step(&g, g.sel, dx, dy);
         } else if (k_enter(&k)) {
-            pf_ui_clear(C_BG);
-            run_app(g.apps[g.sel].name);
+            last_sel = g.sel;
+            open_entry(&g.apps[g.sel]);
             reload = true;
             continue;
-        } else if (k.key == PF_KEY_BACKSPACE || k.key == PF_KEY_DELETE) {
+        } else if (k.key == PF_KEY_TAB) {
+            app_ent_t *a = &g.apps[g.sel];
+            pin_t pins[MAX_PINS];
+            int np = pins_load(pins), pi = pin_index(pins, np, a);
+            const char *items[5];
+            int act[5], n = 0;
+            items[n] = "Open";
+            act[n++] = 0;
+            items[n] = pi >= 0 ? "Unpin from Home" : "Pin to Home";
+            act[n++] = 1;
+            items[n] = "Move";
+            act[n++] = 2;
+            items[n] = "Reset this section's order";
+            act[n++] = 3;
+            if (a->sys < 0) {
+                items[n] = "Delete";
+                act[n++] = 4;
+            }
+            int sel = 0;
+            char ttl[PF_UI_COLS + 1];
+            snprintf(ttl, sizeof(ttl), "%.24s", a->title);
+            pf_ui_clear(C_BG);
+            int pick = list_menu(ttl, items, n, &sel, " Enter: select  Esc: back", NULL);
+            pick = pick >= 0 ? act[pick] : -1;
+            if (pick == 0) {
+                last_sel = g.sel;
+                open_entry(a);
+            } else if (pick == 1) {
+                if (pi >= 0) {
+                    memmove(&pins[pi], &pins[pi + 1], (np - pi - 1) * sizeof(pin_t));
+                    np--;
+                    msg = "Unpinned from Home";
+                } else if (np >= MAX_PINS) {
+                    msg = "Home is full: 6 pins at most";
+                } else {
+                    pins[np].sys = a->sys >= 0;
+                    strlcpy(pins[np].id, a->name, sizeof(pins[np].id));
+                    np++;
+                    msg = "Pinned to Home";
+                }
+                pins_save(pins, np);
+            } else if (pick == 2) {
+                g.moving = true;
+                pf_ui_clear(C_GRID_BG);
+                grid_redraw(&g, true, "Move it, then Enter");
+                continue;
+            } else if (pick == 3) {
+                layout_set_line(a->sys >= 0 ? 'S' : 'U', NULL);
+                msg = a->sys >= 0 ? "System apps: A-Z" : "My apps: newest first";
+            } else if (pick == 4) {
+                char q[PF_UI_COLS + 1];
+                snprintf(q, sizeof(q), "delete app \"%.16s\"?", a->title);
+                if (confirm("Delete", q, "(its source project is kept)")) {
+                    bool ok = delete_app(a->name);
+                    if (pi >= 0) {
+                        memmove(&pins[pi], &pins[pi + 1], (np - pi - 1) * sizeof(pin_t));
+                        pins_save(pins, np - 1);
+                    }
+                    msg = ok ? "Deleted" : "Delete failed";
+                }
+            }
+            reload = true;
+            continue;
+        } else if ((k.key == PF_KEY_BACKSPACE || k.key == PF_KEY_DELETE) && g.apps[g.sel].sys < 0) {
             char ttl[PF_UI_COLS], q[PF_UI_COLS + 1];
             snprintf(ttl, sizeof(ttl), "Delete %.16s", g.apps[g.sel].title);
             snprintf(q, sizeof(q), "delete app \"%.16s\"?", g.apps[g.sel].title);
             pf_ui_clear(C_BG);
             if (confirm(ttl, q, "(its source project is kept)")) {
                 bool ok = delete_app(g.apps[g.sel].name);
-                status(ok ? C_OK : C_ERR, ok ? " deleted" : " delete failed");
-                vTaskDelay(pdMS_TO_TICKS(500));
+                msg = ok ? "Deleted" : "Delete failed";
             }
             reload = true;
             continue;
         }
         if (g.sel != old) {
-            int page = g.sel / G_PAGE;
-            if (page != g.page) {
-                g.page = page;
-                grid_load_page(&g);
-            }
-            grid_redraw(&g, false);
+            grid_redraw(&g, false, NULL);
         }
     }
+    last_sel = g.sel;
     free(g.apps);
     free(g.icons);
+}
+
+/* ---- home's pinned items ---- */
+
+typedef struct {
+    app_ent_t ent;
+    uint16_t icon16[256];
+} pinned_t;
+
+/* fill pinned[] from the saved pins that still exist; returns how many */
+static int pinned_load(pinned_t *out)
+{
+    pin_t pins[MAX_PINS];
+    int np = pins_load(pins), n = 0;
+    uint16_t *big = malloc(G_ICON * G_ICON * 2);
+    for (int i = 0; i < np; i++) {
+        app_ent_t *a = &out[n].ent;
+        memset(a, 0, sizeof(*a));
+        if (pins[i].sys) {
+            int s = 0;
+            while (s < N_SYS && strcmp(SYS_APPS[s].id, pins[i].id)) {
+                s++;
+            }
+            if (s == N_SYS) {
+                continue;
+            }
+            a->sys = s;
+            strlcpy(a->name, SYS_APPS[s].id, sizeof(a->name));
+            strlcpy(a->title, SYS_APPS[s].title, sizeof(a->title));
+            memcpy(out[n].icon16, SYS_APPS[s].icon, sizeof(out[n].icon16));
+        } else {
+            char path[96];
+            struct stat st;
+            static const char *const EXT[] = {"wasm", "py", "elf"};
+            static const char *const KIND[] = {"C", "PY", "ELF"};
+            int e = 0;
+            for (; e < 3; e++) {
+                snprintf(path, sizeof(path), "%s/%s.%s", PF_APP_DIR, pins[i].id, EXT[e]);
+                if (stat(path, &st) == 0) {
+                    break;
+                }
+            }
+            if (e == 3) {
+                continue;                       /* deleted since */
+            }
+            a->sys = -1;
+            strlcpy(a->name, pins[i].id, sizeof(a->name));
+            strcpy(a->kind, KIND[e]);
+            a->kb = (unsigned)((st.st_size + 1023) / 1024);
+            app_title(a);
+            if (big) {
+                entry_icon32(big, a);
+                for (int y = 0; y < 16; y++) {       /* 32 -> 16: keep a pixel of each 2x2 */
+                    for (int x = 0; x < 16; x++) {
+                        uint16_t c = big[(y * 2) * G_ICON + x * 2];
+                        if (c == ICON_KEY) {
+                            c = big[(y * 2 + 1) * G_ICON + x * 2 + 1];
+                        }
+                        out[n].icon16[y * 16 + x] = c;
+                    }
+                }
+            } else {
+                memcpy(out[n].icon16, icon_apps, sizeof(out[n].icon16));
+            }
+        }
+        n++;
+    }
+    free(big);
+    return n;
 }
 
 void info_screen(const char *ttl, void (*fill)(char lines[][PF_UI_COLS + 1], int *n))
@@ -2235,44 +2810,48 @@ static void settings_screen(void)
 {
     int sel = 0;
     while (1) {
-        char r[9][PF_UI_COLS + 1];
-        ui_row(r[0], sizeof(r[0]), ROW_GO, "Display & power", NULL);
+        char r[10][PF_UI_COLS + 1];
+        ui_row(r[0], sizeof(r[0]), ROW_GO, "Network", NULL);
+        ui_row(r[1], sizeof(r[1]), ROW_GO, "Display & power", NULL);
         char tz[16];
         ui_tz_name(tz, sizeof(tz));
-        ui_row(r[1], sizeof(r[1]), ROW_PICK, "Time zone", tz);
+        ui_row(r[2], sizeof(r[2]), ROW_PICK, "Time zone", tz);
         char as[24];
         ui_autostart_name(as, sizeof(as));
-        ui_row(r[2], sizeof(r[2]), ROW_GO, "Auto start", as[0] ? as : "Off");
-        ui_row(r[3], sizeof(r[3]), ROW_GO, "System monitor", NULL);
-        ui_row(r[4], sizeof(r[4]), ROW_GO, "Check for updates", NULL);
-        ui_row(r[5], sizeof(r[5]), ROW_GO, "Run self-test", NULL);
-        ui_row(r[6], sizeof(r[6]), ROW_GO, "Reboot", NULL);
-        ui_row(r[7], sizeof(r[7]), ROW_GO, "Reboot to USB serial", NULL);
-        ui_row(r[8], sizeof(r[8]), ROW_GO, "About", NULL);
-        const char *items[9];
-        for (int i = 0; i < 9; i++) {
+        ui_row(r[3], sizeof(r[3]), ROW_GO, "Auto start", as[0] ? as : "Off");
+        ui_row(r[4], sizeof(r[4]), ROW_GO, "System monitor", NULL);
+        ui_row(r[5], sizeof(r[5]), ROW_GO, "Check for updates", NULL);
+        ui_row(r[6], sizeof(r[6]), ROW_GO, "Run self-test", NULL);
+        ui_row(r[7], sizeof(r[7]), ROW_GO, "Reboot", NULL);
+        ui_row(r[8], sizeof(r[8]), ROW_GO, "Reboot to USB serial", NULL);
+        ui_row(r[9], sizeof(r[9]), ROW_GO, "About", NULL);
+        const char *items[10];
+        for (int i = 0; i < 10; i++) {
             items[i] = r[i];
         }
-        int pick = list_menu("Settings", items, 9, &sel, " Enter: select  Esc: back", NULL);
+        int pick = list_menu("Settings", items, 10, &sel, " Enter: select  Esc: back", NULL);
         switch (pick) {
         case -1:
             return;
         case 0:
-            display_screen();
+            network_screen();
             break;
         case 1:
-            ui_tz_step(ui_list_dir());
+            display_screen();
             break;
         case 2:
-            autostart_screen();
+            ui_tz_step(ui_list_dir());
             break;
         case 3:
-            sysmon_screen();
+            autostart_screen();
             break;
         case 4:
+            sysmon_screen();
+            break;
+        case 5:
             updates_screen();
             break;
-        case 5: {
+        case 6: {
             char path[64];
             if (pf_app_find("selftest", path, sizeof(path)) == PF_APP_NONE) {
                 const char *l[] = {"Self-test app not found", "", "Expected:", "CardputerIDE/apps/selftest.wasm"};
@@ -2282,14 +2861,14 @@ static void settings_screen(void)
             }
             break;
         }
-        case 6:
+        case 7:
             if (confirm("Reboot", "Restart the Cardputer?", NULL)) {
                 status(C_WARN, "Restarting...");
                 vTaskDelay(pdMS_TO_TICKS(300));
                 esp_restart();
             }
             break;
-        case 7:
+        case 8:
             if (confirm("Reboot to USB serial", "USB serial until the next", "restart (esptool, logs)?")) {
                 status(C_WARN, "Restarting, USB serial once...");
                 pf_usb_reboot_serial_once();
@@ -2305,17 +2884,33 @@ static void settings_screen(void)
 
 /* ---------- home: icon carousel ---------- */
 
+/* Home: WebIDE, Apps, the apps pinned from the Apps screen, Settings */
+enum { H_WEBIDE, H_APPS, H_PIN, H_SETTINGS };
 typedef struct {
     const uint16_t *icon;
     const char *name;
+    uint8_t kind;
+    int8_t pin;               /* H_PIN: index in s_pinned */
 } home_item_t;
 
-enum { H_APPS, H_WEBIDE, H_FILES, H_KEYBOARD, H_REMOTE, H_CALC, H_NETWORK, H_TOOLS, H_SETTINGS, HOME_N };
-static const home_item_t HOME[HOME_N] = {
-    [H_APPS] = {icon_apps, "Apps"}, [H_WEBIDE] = {icon_webui, "WebIDE"}, [H_FILES] = {icon_files, "Files"},
-    [H_KEYBOARD] = {icon_keyboard, "Keyboard Mode"}, [H_REMOTE] = {icon_remote, "Remote"}, [H_CALC] = {icon_calc, "Calculator"},
-    [H_NETWORK] = {icon_wifi, "Network"}, [H_TOOLS] = {icon_tools, "Tools"}, [H_SETTINGS] = {icon_settings, "Settings"},
-};
+static pinned_t *s_pinned;    /* MAX_PINS, made once */
+static home_item_t HOME[3 + MAX_PINS];
+static int HOME_N;
+
+static void home_build(void)
+{
+    if (!s_pinned) {
+        s_pinned = calloc(MAX_PINS, sizeof(pinned_t));
+    }
+    int np = s_pinned ? pinned_load(s_pinned) : 0;
+    HOME_N = 0;
+    HOME[HOME_N++] = (home_item_t){icon_webui, "WebIDE", H_WEBIDE, -1};
+    HOME[HOME_N++] = (home_item_t){icon_apps, "Apps", H_APPS, -1};
+    for (int i = 0; i < np; i++) {
+        HOME[HOME_N++] = (home_item_t){s_pinned[i].icon16, s_pinned[i].ent.title, H_PIN, (int8_t)i};
+    }
+    HOME[HOME_N++] = (home_item_t){icon_settings, "Settings", H_SETTINGS, -1};
+}
 #define BAND_Y    13         /* icon band */
 #define BAND_H    76
 #define LABEL_Y   90         /* big name (pf_font_l, 20 px) */
@@ -2435,34 +3030,33 @@ static void home_detail(int sel, char *out, size_t n)
 {
     pf_net_status_t net;
     pf_net_get_status(&net);
-    switch (sel) {
+    switch (HOME[sel].kind) {
     case H_APPS: {
         int c = count_apps();
-        snprintf(out, n, c == 1 ? "1 app on the SD card" : "%d apps on the SD card", c);
+        snprintf(out, n, c == 1 ? "System apps + 1 of yours" : "System apps + %d of yours", c);
         break;
     }
     case H_WEBIDE:
         snprintf(out, n, pf_net_services_on() ? "Running" : "Open in a browser");
         break;
-    case H_FILES:
-        snprintf(out, n, s_ctx->sd_ok ? "SD card, %lu MB" : "No SD card", (unsigned long)s_ctx->sd_mb);
+    case H_PIN: {
+        const app_ent_t *a = &s_pinned[HOME[sel].pin].ent;
+        if (a->sys >= 0) {
+            snprintf(out, n, "%s", SYS_APPS[a->sys].about);
+        } else {
+            snprintf(out, n, "My app  %s  %uK", a->kind, a->kb);
+        }
         break;
-    case H_KEYBOARD: snprintf(out, n, "Type on a computer: USB, Bluetooth"); break;
-    case H_REMOTE: snprintf(out, n, "IR remotes: learn and send"); break;
-    case H_CALC: snprintf(out, n, "Calc, programmer, electronics..."); break;
-    case H_NETWORK:
+    }
+    default:
         if (net.mode == PF_NET_MODE_OFF) {
-            snprintf(out, n, "Wi-Fi off");
-        } else if (net.ap_on) {
-            snprintf(out, n, "Hotspot on");
+            snprintf(out, n, "Network (Wi-Fi off), display, updates");
         } else if (net.state == PF_NET_CONNECTED) {
             snprintf(out, n, "Wi-Fi: %.20s", net.ssid);
         } else {
-            snprintf(out, n, net.saved_count ? "Wi-Fi: searching..." : "Wi-Fi: not set up");
+            snprintf(out, n, "Network, display, updates, about");
         }
         break;
-    case H_TOOLS: snprintf(out, n, "Hardware tests and meters"); break;
-    default: snprintf(out, n, "Display, USB, updates, about"); break;
     }
 }
 
@@ -2567,7 +3161,7 @@ static int home_screen(int *sel)
             dir = 1;
         } else if (k_enter(&k)) {
             return *sel;
-        } else if (k.key >= '1' && k.key < '1' + HOME_N) {
+        } else if (k.key >= '1' && k.key < '1' + HOME_N && k.key <= '9') {
             *sel = k.key - '1';
             return *sel;
         }
@@ -2608,12 +3202,12 @@ void ui_run(const ui_ctx_t *ctx)
     }
 
     ui_sysmon_start();
+    home_build();
     int sel = 0;
     if (ide_nvs_get("ide_boot", 0xff) != 0xff) {     /* rebooted to switch USB to network */
         ide_nvs_set("ide_boot", -1);
         pf_ui_clear(C_BG);
         webide_run(VIA_USB);
-        sel = 1;
     } else if (ide_nvs_get("drive_boot", 0) == 1) {   /* rebooted to switch USB for the drive */
         ide_nvs_set("drive_boot", -1);
         pf_ui_clear(C_BG);
@@ -2622,20 +3216,18 @@ void ui_run(const ui_ctx_t *ctx)
         ui_autostart_boot();
     }
     while (1) {
+        home_build();                           /* pins may have changed */
+        if (sel >= HOME_N) {
+            sel = HOME_N - 1;
+        }
         pf_ui_clear(C_HOME_BG);
         int pick = home_screen(&sel);
         pf_ui_clear(C_BG);
-        switch (pick) {
+        switch (HOME[pick].kind) {
         case H_APPS: apps_screen(); break;
         case H_WEBIDE: webui_screen(); break;
-        case H_FILES: files_screen(); break;
-        case H_KEYBOARD: keyboard_mode_screen(); break;
-        case H_REMOTE: remote_screen(); break;
-        case H_CALC: calc_screen_home(); break;
-        case H_NETWORK: network_screen(); break;
-        case H_TOOLS: tools_screen(); break;
-        case H_SETTINGS: settings_screen(); break;
-        default: break;   /* back on home: stay */
+        case H_PIN: open_entry(&s_pinned[HOME[pick].pin].ent); break;
+        default: settings_screen(); break;
         }
     }
 }

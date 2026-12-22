@@ -1173,13 +1173,13 @@ void tools_screen(void)
     };
     static int sel;
     while (1) {
-        int pick = tools_tiles("Tools", tiles, N(tiles), &sel);
+        int pick = tools_tiles("Lab", tiles, N(tiles), &sel);
         switch (pick) {
-        case 0: category("Tools: Bluetooth", T_BT, N(T_BT)); break;
-        case 1: category("Tools: Ports", T_PORTS, N(T_PORTS)); break;
-        case 2: category("Tools: Audio", T_AUDIO, N(T_AUDIO)); break;
-        case 3: category("Tools: Sensors", T_SENSORS, N(T_SENSORS)); break;
-        case 4: category("Tools: Device", T_DEVICE, N(T_DEVICE)); break;
+        case 0: category("Lab: Bluetooth", T_BT, N(T_BT)); break;
+        case 1: category("Lab: Ports", T_PORTS, N(T_PORTS)); break;
+        case 2: category("Lab: Audio", T_AUDIO, N(T_AUDIO)); break;
+        case 3: category("Lab: Sensors", T_SENSORS, N(T_SENSORS)); break;
+        case 4: category("Lab: Device", T_DEVICE, N(T_DEVICE)); break;
         default: return;
         }
     }

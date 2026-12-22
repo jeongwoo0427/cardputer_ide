@@ -260,11 +260,22 @@ def c_graph():
     d.line(pts, fill=(255, 150, 60))
     return img
 
+def lab():
+    """lab: a flask with liquid and a bubble"""
+    img, d = new()
+    glass = (200, 210, 225)
+    d.rectangle((6, 0, 9, 5), outline=glass)
+    d.polygon([(6, 5), (9, 5), (14, 14), (1, 14)], outline=glass)
+    d.polygon([(4, 9), (11, 9), (13, 13), (2, 13)], fill=(80, 200, 140))
+    d.point((7, 11), fill=(220, 255, 230)); d.point((9, 12), fill=(220, 255, 230))
+    d.line((5, 0, 10, 0), fill=(255, 255, 255))
+    return img
+
 ICONS = [("apps", apps), ("webui", webui), ("wifi", wifi), ("settings", settings), ("about", about),
          ("hotspot", hotspot), ("usb", usb), ("files", files), ("tools", tools),
          ("bt", bt), ("ports", ports), ("audio", audio), ("sensors", sensors), ("device", device),
          ("keyboard", keyboard), ("remote", remote), ("calc", calc), ("c_prog", c_prog),
-         ("c_elec", c_elec), ("c_units", c_units), ("c_life", c_life), ("c_graph", c_graph)]
+         ("c_elec", c_elec), ("c_units", c_units), ("c_life", c_life), ("c_graph", c_graph), ("lab", lab)]
 
 def rgb565(c):
     r, g, b = c

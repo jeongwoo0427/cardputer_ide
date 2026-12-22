@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.0
+
+- Home screen: WebIDE, Apps, the apps you pin, Settings
+- Apps: one icon grid in two sections. SYSTEM holds the built-in apps (Calculator, Files, Keyboard Mode, Lab, Remote), A-Z; MY APPS holds the installed ones, newest first. Tab on an app: Pin to Home / Unpin, Move (rearrange inside its section), Reset the section's order, Delete (my apps)
+- Tools is now **Lab**, inside Apps; Network moved into Settings
+- Installing from the WebIDE records the install time (`installed` in `apps/<id>.json`) for the newest-first order
+
 ## 0.16.1
 
 - The USB port setting (Network / Serial) is gone: the cable is always the USB network plus the USB drive, so USB drive and WebIDE over USB need no restart any more

@@ -1941,7 +1941,7 @@ async function installApp() {
     await buildIcon(app);
     await api(`/apps/${app.id}?type=${b.type}`, { method: 'PUT', body: b.body });
     // the name the Apps screen shows
-    await fsWrite(`${APPS}/${app.id}.json`, `${JSON.stringify({ name: app.name, project: app.dir })}\n`);
+    await fsWrite(`${APPS}/${app.id}.json`, `${JSON.stringify({ name: app.name, project: app.dir, installed: Math.floor(Date.now() / 1000) })}\n`);
     localStorage.removeItem(changedKey(app.id));
     if (nodes.get(APPS)) await loadDir(APPS); else { await loadDir('/CardputerIDE'); await loadDir(APPS); }
     renderProject();
