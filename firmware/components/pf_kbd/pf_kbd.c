@@ -169,6 +169,43 @@ void pf_kbd_raw_event(uint8_t ev)
     }
 }
 
+bool pf_kbd_inject(uint16_t key, uint8_t mods)
+{
+    if (!s_queue) {
+        return false;
+    }
+    if (key != PF_KEY_REDRAW) {
+        pf_power_activity();
+    }
+    /* the key's place on the grid, for apps that look at row / col */
+    uint8_t row = 0xFF, col = 0xFF;
+    for (int r = 0; r < 4 && row == 0xFF; r++) {
+        for (int c = 0; c < 14; c++) {
+            const keyval_t *kv = &KEYMAP[r][c];
+            if (kv->normal == key || kv->shift == key || (kv->fn && kv->fn == key)) {
+                row = r, col = c;
+                if (kv->normal != key && kv->shift == key) {
+                    mods |= PF_MOD_SHIFT;
+                } else if (kv->normal != key && kv->fn == key) {
+                    mods |= PF_MOD_FN;
+                }
+                break;
+            }
+        }
+    }
+    pf_key_t k = {.key = key, .mods = mods, .row = row, .col = col, .pressed = 1};
+    if (s_app_mode == PF_KBD_APP_KEYS && key != PF_KEY_G0 && key != PF_KEY_ESC && key != PF_KEY_REDRAW) {
+        bool ok = xQueueSend(s_app_queue, &k, 0) == pdTRUE;
+        k.pressed = 0;
+        xQueueSend(s_app_queue, &k, 0);
+        return ok;
+    }
+    if (s_app_mode == PF_KBD_APP_RAW && key != PF_KEY_G0 && key != PF_KEY_ESC) {
+        return false;                  /* the app reads the chip itself */
+    }
+    return xQueueSend(s_queue, &k, 0) == pdTRUE;
+}
+
 static void kbd_task(void *arg)
 {
     bool g0_prev = false;
@@ -252,9 +289,15 @@ void pf_kbd_prepare_sleep(void)
     wr(REG_INT_STAT, 0x03);     /* INT back high, so only a new key pulls it low */
 }
 
-bool pf_kbd_get(pf_key_t *out, TickType_t wait)
+bool pf_kbd_get_any(pf_key_t *out, TickType_t wait)
 {
     return s_queue && xQueueReceive(s_queue, out, wait) == pdTRUE;
+}
+
+bool pf_kbd_get(pf_key_t *out, TickType_t wait)
+{
+    /* PF_KEY_REDRAW only reaches screens that ask for it, so it never counts as "any key" */
+    return pf_kbd_get_any(out, wait) && out->key != PF_KEY_REDRAW;
 }
 
 void pf_kbd_flush(void)

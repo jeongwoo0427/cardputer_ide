@@ -74,6 +74,7 @@
         <button data-p="output" class="active">OUTPUT</button>
         <button data-p="problems">PROBLEMS <span id="pcount" class="badge" hidden>0</span></button>
         <button data-p="devlog">DEVICE LOG</button>
+        <button data-p="screen">SCREEN</button>
         <span class="grow"></span>
         <button class="ib" id="clear" title="Clear">⌫</button>
         <button class="ib" id="hidepanel" title="Close Panel (⌘J)">✕</button>
@@ -81,6 +82,17 @@
       <pre id="p-output" class="pbody" tabindex="0"></pre>
       <div id="p-problems" class="pbody" tabindex="0" hidden></div>
       <pre id="p-devlog" class="pbody" tabindex="0" hidden></pre>
+      <div id="p-screen" class="pbody" hidden>
+        <div id="scr-bar">
+          <button id="scr-pause" title="Pause or resume the live view">Pause</button>
+          <select id="scr-zoom" title="Zoom"><option value="0">Fit</option><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option></select>
+          <button id="scr-g0" title="Press the G0 side button">G0</button>
+          <button id="scr-esc" title="Press Esc">Esc</button>
+          <button id="scr-shot" title="Save a PNG (2×; Shift-click for 1×)">Screenshot</button>
+          <span id="scr-state" class="dim"></span>
+        </div>
+        <div id="scr-wrap"><canvas id="scr-canvas" width="240" height="135" tabindex="0" title="Click here, then type: keys go to the Cardputer"></canvas></div>
+      </div>
     </section>
   </section>
 </div>

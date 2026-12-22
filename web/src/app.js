@@ -114,13 +114,160 @@ let activePanel = 'output';
 function showPanel(name) {
   togglePanel(true);
   for (const b of document.querySelectorAll('#ptabs button[data-p]')) b.classList.toggle('active', b.dataset.p === name);
-  for (const p of ['output', 'problems', 'devlog']) $('p-' + p).hidden = p !== name;
+  for (const p of ['output', 'problems', 'devlog', 'screen']) $('p-' + p).hidden = p !== name;
   activePanel = name;
+  if (window.screenView) window.screenView.update();
 }
 for (const b of document.querySelectorAll('#ptabs button[data-p]')) b.onclick = () => showPanel(b.dataset.p);
-$('clear').onclick = () => { if (activePanel !== 'problems') $('p-' + activePanel).textContent = ''; };
+$('clear').onclick = () => { if (activePanel !== 'problems' && activePanel !== 'screen') $('p-' + activePanel).textContent = ''; };
 $('hidepanel').onclick = () => togglePanel(false);
-function togglePanel(show = $('panel').hidden) { $('panel').hidden = !show; $('psash').hidden = !show; }
+function togglePanel(show = $('panel').hidden) { $('panel').hidden = !show; $('psash').hidden = !show; if (window.screenView) window.screenView.update(); }
+
+/* ================= Screen view: the Cardputer's screen, live, and keys to it ================= */
+
+const screenView = (() => {
+  const W = 240, H = 135;
+  const cv = $('scr-canvas'), ctx = cv.getContext('2d');
+  const img = ctx.createImageData(W, H);
+  let seq = 0, running = false, paused = false, gotFrame = false, lastErr = '';
+  const state = (t) => { $('scr-state').textContent = t; };
+  const ZOOM_KEY = 'cide.screenZoom';
+  let zoom = +(localStorage.getItem(ZOOM_KEY) || 0);
+  $('scr-zoom').value = String(zoom);
+
+  function layout() {
+    let z = zoom;
+    if (!z) {
+      const r = $('scr-wrap').getBoundingClientRect();
+      z = Math.max(1, Math.min(Math.floor((r.width - 8) / W), Math.floor((r.height - 8) / H)));
+    }
+    cv.style.width = W * z + 'px';
+    cv.style.height = H * z + 'px';
+  }
+  new ResizeObserver(() => { if (!$('p-screen').hidden) layout(); }).observe($('scr-wrap'));
+  $('scr-zoom').onchange = () => { zoom = +$('scr-zoom').value; try { localStorage.setItem(ZOOM_KEY, zoom); } catch {} layout(); };
+
+  // reply: "CIDS" u32 seq, u16 w, u16 h, u8 fmt, u8 0, runs {u16 y, u16 n, pixels} ..., u16 0xFFFF
+  function apply(buf) {
+    const d = new DataView(buf), px = img.data;
+    if (buf.byteLength < 14 || d.getUint32(0) !== 0x43494453) throw new Error('bad screen data');
+    const newSeq = d.getUint32(4, true), w = d.getUint16(8, true), fmt = d.getUint8(12);
+    const bpp = fmt === 1 ? 2 : 1;
+    let o = 14, rows = 0;
+    while (o + 2 <= buf.byteLength) {
+      const y = d.getUint16(o, true);
+      if (y === 0xFFFF) break;
+      const n = d.getUint16(o + 2, true);
+      o += 4;
+      for (let r = 0; r < n; r++, rows++) {
+        let p = (y + r) * W * 4;
+        for (let x = 0; x < w; x++, p += 4) {
+          if (fmt === 1) {
+            const v = (d.getUint8(o) << 8) | d.getUint8(o + 1);
+            const r5 = v >> 11, g6 = (v >> 5) & 63, b5 = v & 31;
+            px[p] = (r5 << 3) | (r5 >> 2); px[p + 1] = (g6 << 2) | (g6 >> 4); px[p + 2] = (b5 << 3) | (b5 >> 2);
+          } else {
+            const v = d.getUint8(o);
+            px[p] = ((v >> 5) * 255 / 7) | 0; px[p + 1] = (((v >> 2) & 7) * 255 / 7) | 0; px[p + 2] = (v & 3) * 85;
+          }
+          px[p + 3] = 255;
+          o += bpp;
+        }
+      }
+    }
+    seq = newSeq;
+    if (rows) ctx.putImageData(img, 0, 0);
+    if (!gotFrame) { gotFrame = true; }
+    state(fmt === 2 ? 'Live (reduced colors: low memory on the Cardputer)' : 'Live · click the screen to type on the Cardputer');
+  }
+
+  async function loop() {
+    running = true;
+    seq = 0;
+    gotFrame = false;
+    state('Connecting…');
+    while (wanted()) {
+      const t0 = performance.now();
+      try {
+        const r = await api('/screen?since=' + seq, { raw: true });
+        if (r.status === 503) {
+          state((await r.text()).trim() || 'The Cardputer cannot show its screen right now');
+          await sleep(2000);
+          seq = 0;
+          continue;
+        }
+        if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).trim());
+        apply(await r.arrayBuffer());
+        lastErr = '';
+      } catch (e) {
+        if (String(e) !== lastErr) state('Not connected: ' + (e.message || e));
+        lastErr = String(e);
+        seq = 0;
+        await sleep(1500);
+      }
+      const wait = 120 - (performance.now() - t0);
+      if (wait > 0) await sleep(wait);
+    }
+    running = false;
+    if (!paused) api('/screen', { method: 'DELETE', raw: true }).catch(() => {});
+    if (paused) state('Paused');
+  }
+  const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+  const wanted = () => !paused && !$('panel').hidden && !$('p-screen').hidden && document.visibilityState === 'visible';
+
+  function update() {
+    if ($('p-screen').hidden) return;
+    layout();
+    if (wanted() && !running) loop();
+  }
+  document.addEventListener('visibilitychange', update);
+  $('scr-pause').onclick = () => {
+    paused = !paused;
+    $('scr-pause').textContent = paused ? 'Resume' : 'Pause';
+    if (paused) state('Paused');
+    update();
+  };
+
+  // keys: sent one at a time, in order
+  let keyChain = Promise.resolve();
+  function sendKey(key, mods = 0) {
+    keyChain = keyChain.then(() => api('/screen/key', { method: 'POST', body: JSON.stringify({ key, mods }), raw: true }))
+      .catch((e) => state('Key not sent: ' + (e.message || e)));
+  }
+  const NAMED = new Set(['Enter', 'Escape', 'Backspace', 'Tab', 'Delete', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+  cv.addEventListener('keydown', (e) => {
+    if (e.metaKey) return;                                  // ⌘ shortcuts belong to the IDE
+    let key = null;
+    if (e.key.length === 1 && e.key.charCodeAt(0) >= 32 && e.key.charCodeAt(0) < 127) key = e.key.charCodeAt(0);
+    else if (NAMED.has(e.key) || /^F([1-9]|1[0-2])$/.test(e.key)) key = e.key;
+    if (key === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const mods = (e.ctrlKey ? 4 : 0) | (e.altKey ? 8 : 0);
+    sendKey(key, mods);
+  });
+  cv.addEventListener('mousedown', () => setTimeout(() => cv.focus()));
+  $('scr-g0').onclick = () => { sendKey('G0'); cv.focus(); };
+  $('scr-esc').onclick = () => { sendKey('Escape'); cv.focus(); };
+  $('scr-shot').onclick = (e) => {
+    const z = e.shiftKey ? 1 : 2;
+    const c = document.createElement('canvas');
+    c.width = W * z; c.height = H * z;
+    const x = c.getContext('2d');
+    x.imageSmoothingEnabled = false;
+    x.drawImage(cv, 0, 0, c.width, c.height);
+    const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
+    c.toBlob((b) => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(b);
+      a.download = `cardputer-${stamp}.png`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }, 'image/png');
+  };
+  return { update, sendKey };
+})();
+window.screenView = screenView;
 
 /* ================= modal dialogs ================= */
 
@@ -2840,7 +2987,7 @@ async function focusExplorer() {
 }
 function focusPanel() {
   togglePanel(true);
-  $('p-' + activePanel).focus();
+  (activePanel === 'screen' ? $('scr-canvas') : $('p-' + activePanel)).focus();
 }
 const focusLeft = () => { if (focusArea() !== 'explorer') focusExplorer(); };
 const focusRight = () => { const a = focusArea(); if (a === 'explorer' || a === 'sidebar' || a === 'panel' || a === 'none') focusEditor(); };
@@ -2902,7 +3049,7 @@ function panelEdge(end) {
   if (activePanel === 'problems') { probSel = end ? 1e9 : -1; panelMove(end ? 0 : 1); } else box.scrollTop = end ? box.scrollHeight : 0;
 }
 function panelOpen() { if (activePanel === 'problems' && probSel >= 0) { const d = problems[probSel]; if (d && d.path) openFile(d.path, { line: d.line }); } }
-function panelCycle(d) { const ps = ['output', 'problems', 'devlog']; showPanel(ps[(ps.indexOf(activePanel) + d + 3) % 3]); focusPanel(); }
+function panelCycle(d) { const ps = ['output', 'problems', 'devlog', 'screen']; showPanel(ps[(ps.indexOf(activePanel) + d + ps.length) % ps.length]); focusPanel(); }
 function panelClose() { togglePanel(false); focusEditor(); }
 function clearPanel() { if (activePanel !== 'problems') $('p-' + activePanel).textContent = ''; }
 
@@ -2962,6 +3109,7 @@ const COMMANDS = [
   C('view.output', 'View: Output', () => showPanel('output'), ['mod+shift+u']),
   C('view.problems', 'View: Problems', () => showPanel('problems'), ['mod+shift+m']),
   C('view.devlog', 'View: Device Log', () => showPanel('devlog'), ['mod+shift+y']),
+  C('view.screen', 'View: Cardputer Screen', () => { showPanel('screen'); focusPanel(); }),
   C('view.clearOutput', 'View: Clear Output', () => clearPanel()),
   C('view.uiBigger', 'View: Zoom In (whole IDE, this browser)', () => stepUiScale(1), ['mod+=']),
   C('view.uiSmaller', 'View: Zoom Out (whole IDE, this browser)', () => stepUiScale(-1), ['mod+-']),
@@ -3051,6 +3199,7 @@ function contextActive(when, e) {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pollDevice(); });
 document.addEventListener('keydown', (e) => {
   if (!$('modal').hidden || !$('login').hidden || recording) return;
+  if (document.activeElement === $('scr-canvas') && !e.metaKey) return;   // the Screen view sends keys to the Cardputer (⌘ shortcuts stay with the IDE)
   if (!$('settings-dlg').hidden) {
     if (e.key === 'Escape') { e.preventDefault(); closeSettings(); }
     return;

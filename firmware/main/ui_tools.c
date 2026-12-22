@@ -1081,8 +1081,12 @@ int tools_tiles(const char *ttl, const tools_tile_t *t, int n, int *sel)
     pf_kbd_flush();
     while (1) {
         pf_key_t k;
-        if (!pf_kbd_get(&k, pdMS_TO_TICKS(500))) {
+        if (!pf_kbd_get_any(&k, pdMS_TO_TICKS(500))) {
             draw_sys_icons(false);
+            continue;
+        }
+        if (k.key == PF_KEY_REDRAW) {
+            tiles_draw(t, n, *sel);
             continue;
         }
         int s = *sel;

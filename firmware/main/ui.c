@@ -326,8 +326,16 @@ int list_menu(const char *ttl, const char *const items[], int n, int *sel,
             }
         }
         pf_key_t k;
-        if (!pf_kbd_get(&k, key_wait)) {
+        if (!pf_kbd_get_any(&k, key_wait)) {
             draw_sys_icons(false);
+            continue;
+        }
+        if (k.key == PF_KEY_REDRAW) {                      /* the WebIDE's Screen view started */
+            title(ttl);
+            clear_body();
+            hint(hint_text);
+            draw_sys_icons(true);
+            drawn_sel = -1;
             continue;
         }
         if (k_up(&k) && *sel > 0) {
@@ -1409,8 +1417,13 @@ static void apps_screen(void)
             reload = false;
         }
         pf_key_t k;
-        if (!pf_kbd_get(&k, pdMS_TO_TICKS(300))) {
+        if (!pf_kbd_get_any(&k, pdMS_TO_TICKS(300))) {
             draw_sys_icons(false);
+            continue;
+        }
+        if (k.key == PF_KEY_REDRAW) {
+            pf_ui_clear(C_GRID_BG);
+            grid_redraw(&g, true, NULL);
             continue;
         }
         int old = g.sel;
@@ -2342,8 +2355,12 @@ static void webide_run(int via)
             break;
         }
         pf_key_t k;
-        if (!pf_kbd_get(&k, pdMS_TO_TICKS(500))) {
+        if (!pf_kbd_get_any(&k, pdMS_TO_TICKS(500))) {
             draw_sys_icons(false);
+            continue;
+        }
+        if (k.key == PF_KEY_REDRAW) {
+            ide_redraw_all(via);
             continue;
         }
         if (k_back(&k)) {
@@ -3139,7 +3156,7 @@ static int home_screen(int *sel)
     int64_t next_refresh = esp_timer_get_time() + 1000000;
     while (1) {
         pf_key_t k;
-        if (!pf_kbd_get(&k, pdMS_TO_TICKS(200))) {
+        if (!pf_kbd_get_any(&k, pdMS_TO_TICKS(200))) {
             if (esp_timer_get_time() >= next_refresh) {
                 home_title(false);
                 char d[PF_UI_COLS + 1];
@@ -3151,6 +3168,14 @@ static int home_screen(int *sel)
         }
         if (k.key == PF_KEY_G0) {
             home_g0();
+            home_hint();
+            continue;
+        }
+        if (k.key == PF_KEY_REDRAW) {
+            pf_ui_clear(C_HOME_BG);
+            home_title(true);
+            pf_ui_render(BAND_Y - 1, BAND_H + 1, carousel_draw, &pos);
+            home_text(*sel);
             home_hint();
             continue;
         }

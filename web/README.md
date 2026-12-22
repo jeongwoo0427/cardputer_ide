@@ -14,6 +14,14 @@ The development environment that the Cardputer serves from `CardputerIDE/www` on
 | Ctrl/⌘+Enter, F5 | build and run on the Cardputer (not installed) |
 | toolbar ⤓, Vim `:install` | install on the Cardputer's Apps screen |
 
+## Screen
+
+The **SCREEN** tab of the bottom panel (palette: "View: Cardputer Screen") shows the Cardputer's screen live: the WebIDE screen, or the app you ran from the IDE (the web server runs only while the WebIDE is open on the Cardputer). A still app screen appears once the app draws again.
+
+- Click the screen, then type: keys go to the Cardputer (letters, Enter, Esc, Backspace, Tab, Delete, arrows, F1-F12, Ctrl / Alt). ⌘ shortcuts stay with the IDE; click elsewhere to type in the IDE again.
+- **G0** and **Esc** buttons press those keys; **Screenshot** saves a PNG at 2× (Shift-click: 1×); zoom: Fit or 1×-4×; **Pause** stops the updates.
+- The Cardputer keeps a copy of its screen only while the tab is open (64 KB; 32 KB with fewer colours when memory is short) and drops it 10 s after the tab closes.
+
 ## Build and install
 
 ```sh

@@ -252,6 +252,7 @@ static esp_err_t h_coredump(httpd_req_t *req)
 
 void device_api_register(httpd_handle_t srv)
 {
+    screen_api_register(srv);
     const httpd_uri_t uris[] = {
         {.uri = "/device",          .method = HTTP_GET,  .handler = h_device},
         {.uri = "/device",          .method = HTTP_PUT,  .handler = h_device},

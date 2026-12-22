@@ -24,6 +24,7 @@ enum {
     PF_KEY_RIGHT,
     PF_KEY_F1        = 0x110,   /* .. PF_KEY_F12 = 0x11B */
     PF_KEY_G0        = 0x120,   /* the G0 side button */
+    PF_KEY_REDRAW    = 0x130,   /* not a key: "draw the whole screen again" (the WebIDE's Screen view started) */
 };
 
 #define PF_MOD_SHIFT 0x01
@@ -52,6 +53,8 @@ esp_err_t pf_kbd_init(i2c_master_bus_handle_t bus);
 
 /** Wait up to @p wait ticks for the next key press. */
 bool pf_kbd_get(pf_key_t *out, TickType_t wait);
+/** Like pf_kbd_get, and also returns PF_KEY_REDRAW (for screens that can draw themselves again). */
+bool pf_kbd_get_any(pf_key_t *out, TickType_t wait);
 
 /** Drop any queued key presses. */
 void pf_kbd_flush(void);
@@ -68,6 +71,9 @@ bool pf_kbd_app_get(pf_key_t *out, TickType_t wait);
 /* PF_KBD_APP_RAW: a TCA8418 event byte the app read from the chip itself. An Esc press
  * still reaches the UI (pf_kbd_get gets PF_KEY_ESC), so an app can always be stopped. */
 void pf_kbd_raw_event(uint8_t ev);
+/** A key from elsewhere (the WebIDE's Screen view): goes where a real press would; an app
+ *  in PF_KBD_APP_KEYS gets a press and a release. Returns false if it was dropped. */
+bool pf_kbd_inject(uint16_t key, uint8_t mods);
 
 #ifdef __cplusplus
 }

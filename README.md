@@ -6,7 +6,7 @@ Write C and Python apps in your browser and run them on the **M5Stack Cardputer 
 
 ## Features
 
-- **Web IDE** served by the Cardputer: editor with Vim keys, file explorer for the SD card, live error checking, hover info and go to definition.
+- **Web IDE** served by the Cardputer: editor with Vim keys, file explorer for the SD card, live error checking, hover info and go to definition. The **Screen** panel shows the Cardputer's screen live and sends your keyboard to it.
 - **C apps** use ESP-IDF APIs (`driver/gpio.h`, `driver/i2c_master.h`, `esp_lcd`, …). They are compiled to WebAssembly in the browser and run sandboxed on the device.
 - **Python apps** run on MicroPython with `machine`, `framebuf` and board modules for the display, keyboard and sensors.
 - **Parts and network for apps**: files on the SD card, HTTP/HTTPS, WS2812 LED strips, servos, IR remote send/receive, Grove ENV sensors.
@@ -19,7 +19,7 @@ Write C and Python apps in your browser and run them on the **M5Stack Cardputer 
 You need a Cardputer ADV, a microSD card, and Chrome or Edge on a computer for the first install.
 
 1. **Install**: open the [install page](https://jeongwoo0427.github.io/cardputer_ide/), connect the Cardputer while holding **G0**, and click *Install*.
-2. **Connect to Wi-Fi**: on the Cardputer, **Network → Scan & join**. The web IDE downloads to the SD card the first time.
+2. **Connect to Wi-Fi**: on the Cardputer, **Settings → Network → Scan & join**. The web IDE downloads to the SD card the first time.
 3. **Open the IDE**: on the Cardputer, **WebIDE** → *Wi-Fi*, *Hotspot* or *USB*, then open the address it shows (usually `http://cardputer-ide.local/`).
 4. **Run a tutorial**: open `src/tutorials/01_hello_c/main.c` and press **Run** (Ctrl/Cmd+Enter).
 

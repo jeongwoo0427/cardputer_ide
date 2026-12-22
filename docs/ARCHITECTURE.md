@@ -114,8 +114,8 @@ firmware/                 ESP-IDF project (v5.5)
   main/                   device UI: home, Apps, WebIDE, Files, Network, Tools, Settings
   components/
     pf_board/             pins, buses, power and idle handling, battery
-    pf_ui/                LCD drawing, fonts
-    pf_kbd/               keyboard (TCA8418), G0 button
+    pf_ui/                LCD drawing, fonts, screen mirror for the WebIDE's Screen view
+    pf_kbd/               keyboard (TCA8418), G0 button, keys injected from the WebIDE
     pf_log/               log ring buffer (shown in the IDE)
     pf_net/               Wi-Fi, hotspot, mDNS, HTTP API, file API, sign-in
     pf_usb/               USB network (ECM), USB drive (MSC), USB keyboard (HID, Keyboard Mode)

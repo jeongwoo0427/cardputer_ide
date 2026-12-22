@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 #include "esp_err.h"
 #include "pf_font.h"
@@ -29,6 +30,16 @@ extern "C" {
 #define PF_UI_COLS 30   /* 240 / 8  (pf_font_s) */
 #define PF_UI_ROWS 11   /* 135 / 12 (pf_font_s), 3 px left at the bottom */
 #define PF_UI_ROW_H 12
+
+/* ---- mirror for the WebIDE's Screen view: a copy of the screen while it is on ----
+ * format 1 = RGB565 big-endian, 2 = RGB332, 0 = off. Rows remember a change counter. */
+bool pf_ui_mirror_start(void);              /* false: not enough memory */
+void pf_ui_mirror_stop(void);
+int pf_ui_mirror_format(void);
+uint32_t pf_ui_mirror_seq(void);
+/** The next run of rows changed after `since` from row y on: its first row and *n; -1 = none. */
+int pf_ui_mirror_rows(uint32_t since, int y, int *n);
+const void *pf_ui_mirror_data(void);
 
 /** Bring up the LCD (SPI bus, panel, backlight). */
 esp_err_t pf_ui_init(void);

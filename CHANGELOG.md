@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.18.0
+
+- WebIDE: **Screen** panel tab: the Cardputer's screen live in the browser, with keys sent to it (click the screen and type), G0 / Esc buttons, zoom and PNG screenshots
+- The Cardputer keeps a copy of its screen only while the Screen tab is open (`GET /screen`, `POST /screen/key`, `DELETE /screen`)
+
 ## 0.17.0
 
 - Home screen: WebIDE, Apps, the apps you pin, Settings

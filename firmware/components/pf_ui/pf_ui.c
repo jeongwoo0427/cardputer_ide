@@ -66,10 +66,109 @@ static bool on_color_done(esp_lcd_panel_io_handle_t io,
     return woken == pdTRUE;
 }
 
+/* ---- mirror: a copy of the screen for the WebIDE's Screen view, only while it is open ----
+ * fmt 1: RGB565 big-endian as sent to the panel (64 KB); fmt 2: RGB332 (32 KB) when the
+ * heap is short. Each row remembers the change counter of its last write. */
+static void *volatile s_mirror;
+static uint8_t s_mirror_fmt;
+static volatile uint32_t s_seq = 1;
+static uint32_t s_row_seq[BOARD_LCD_HEIGHT];
+
+static void mirror_rows(void *mirror, int x, int y, int w, int h, const uint16_t *src)
+{
+    uint32_t seq = ++s_seq;
+    for (int r = 0; r < h; r++) {
+        int yy = y + r;
+        if (yy < 0 || yy >= BOARD_LCD_HEIGHT) {
+            continue;
+        }
+        const uint16_t *s = src + r * w;
+        if (s_mirror_fmt == 1) {
+            memcpy((uint16_t *)mirror + yy * BOARD_LCD_WIDTH + x, s, w * 2);
+        } else {
+            uint8_t *d = (uint8_t *)mirror + yy * BOARD_LCD_WIDTH + x;
+            for (int i = 0; i < w; i++) {
+                uint16_t c = be16(s[i]);
+                d[i] = (uint8_t)(((c >> 13) << 5) | (((c >> 8) & 7) << 2) | ((c >> 3) & 3));
+            }
+        }
+        s_row_seq[yy] = seq;
+    }
+}
+
+bool pf_ui_mirror_start(void)
+{
+    if (s_mirror) {
+        return true;
+    }
+    const size_t big = BOARD_LCD_WIDTH * BOARD_LCD_HEIGHT * 2, small = big / 2;
+    /* full colour only with room to spare: apps and the network need the heap too */
+    if (heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) > big + 48 * 1024) {
+        s_mirror = heap_caps_calloc(1, big, MALLOC_CAP_8BIT);
+        s_mirror_fmt = 1;
+    }
+    if (!s_mirror && heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) > small + 24 * 1024) {
+        s_mirror = heap_caps_calloc(1, small, MALLOC_CAP_8BIT);
+        s_mirror_fmt = 2;
+    }
+    if (!s_mirror) {
+        return false;
+    }
+    uint32_t seq = ++s_seq;
+    for (int i = 0; i < BOARD_LCD_HEIGHT; i++) {
+        s_row_seq[i] = seq;
+    }
+    return true;
+}
+
+void pf_ui_mirror_stop(void)
+{
+    void *m = s_mirror;
+    s_mirror = NULL;
+    vTaskDelay(pdMS_TO_TICKS(20));     /* a blit in progress finishes first */
+    free(m);
+}
+
+int pf_ui_mirror_format(void)
+{
+    return s_mirror ? s_mirror_fmt : 0;
+}
+
+uint32_t pf_ui_mirror_seq(void)
+{
+    return s_seq;
+}
+
+int pf_ui_mirror_rows(uint32_t since, int y, int *n)
+{
+    /* the next run of rows changed after `since`, from row y on: its start, *n rows; -1 = none */
+    while (y < BOARD_LCD_HEIGHT && s_row_seq[y] <= since) {
+        y++;
+    }
+    if (y >= BOARD_LCD_HEIGHT) {
+        return -1;
+    }
+    int e = y;
+    while (e < BOARD_LCD_HEIGHT && s_row_seq[e] > since) {
+        e++;
+    }
+    *n = e - y;
+    return y;
+}
+
+const void *pf_ui_mirror_data(void)
+{
+    return s_mirror;
+}
+
 /* Send a block and wait until DMA is done, so s_buf can be reused. */
 static void blit(int x, int y, int w, int h)
 {
     esp_lcd_panel_draw_bitmap(s_panel, x, y, x + w, y + h, s_buf);
+    void *mirror = s_mirror;         /* read once: the view can stop meanwhile */
+    if (mirror) {
+        mirror_rows(mirror, x, y, w, h, s_buf);   /* while the DMA runs */
+    }
     xSemaphoreTake(s_done, portMAX_DELAY);
 }
 
