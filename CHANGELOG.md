@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.0
+
+- **Python** in Apps: an interactive MicroPython prompt on the Cardputer: results right away, blocks with automatic indentation, Tab completion, history (kept on the SD card), Ctrl+C stops running code. A small 40-column font fits more on the screen
+- WebIDE: **PYTHON** panel tab: the same prompt from the browser (`/repl`); the Cardputer shows the session too
+- Between REPL statements the keyboard and the screen go back to the prompt; a drawing stays up until a key is pressed
+
 ## 0.18.0
 
 - WebIDE: **Screen** panel tab: the Cardputer's screen live in the browser, with keys sent to it (click the screen and type), G0 / Esc buttons, zoom and PNG screenshots

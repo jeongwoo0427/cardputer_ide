@@ -14,6 +14,15 @@ The development environment that the Cardputer serves from `CardputerIDE/www` on
 | Ctrl/⌘+Enter, F5 | build and run on the Cardputer (not installed) |
 | toolbar ⤓, Vim `:install` | install on the Cardputer's Apps screen |
 
+## Python
+
+The **PYTHON** tab of the bottom panel (palette: "View: Python REPL") is a MicroPython prompt running on the Cardputer: type a line, see the result. Enter starts it; the Cardputer shows the same session on its screen.
+
+- Enter runs the line; a block (`def`, `for`, `if` ...) continues with `...` and is indented for you; an empty line ends it. Backspace in the indentation goes back one level.
+- Tab completes names (`math.s` → `sin sqrt`); ↑ / ↓ history (kept in this browser); Ctrl+C stops running code; pasting several lines sends them in order.
+- The same modules as apps (`machine`, `lcd`, `cardputer`, `time`, files on the SD card, ...); `import` of your own files works in apps, not here. Restart starts a fresh interpreter; Stop ends it.
+- On the Cardputer without a browser: **Apps → Python** (Esc at the prompt leaves).
+
 ## Screen
 
 The **SCREEN** tab of the bottom panel (palette: "View: Cardputer Screen") shows the Cardputer's screen live: the WebIDE screen, or the app you ran from the IDE (the web server runs only while the WebIDE is open on the Cardputer). A still app screen appears once the app draws again.

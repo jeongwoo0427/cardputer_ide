@@ -24,11 +24,14 @@
 #include <sys/stat.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/message_buffer.h"
+#include "freertos/semphr.h"
 #include "esp_cpu.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "pf_py_dev.h"
+#include "pf_appapi.h"
 #include "xtensa/hal.h"
 #include "pf_crumb.h"
 #include "pf_board.h"
@@ -43,6 +46,9 @@
 #include "py/stackctrl.h"
 #include "py/builtin.h"
 #include "py/reader.h"
+#include "py/repl.h"
+#include "py/mpstate.h"
+#include "genhdr/mpversion.h"
 
 static const char *TAG = "pf_python";
 
@@ -259,40 +265,78 @@ static void set_argv(int argc, char *argv[])
 #endif
 }
 
-void pf_python_run(const char *path, int argc, char *argv[], pf_run_result_t *res)
+/* GC heap first, while the largest block is still whole (see pf_wasm.c) */
+static void *heap_take(size_t *heap_size, pf_run_result_t *res)
 {
-    memset(res, 0, sizeof(*res));
-    res->heap_before = free_internal();
-
-    /* GC heap first, while the largest block is still whole (see pf_wasm.c) */
     static const size_t sizes[] = {64 * 1024, 48 * 1024, 32 * 1024};
-    size_t heap_size = 64 * 1024;
-    void *heap = pf_arena_take(heap_size);      /* the block reserved at boot */
+    *heap_size = 64 * 1024;
+    void *heap = pf_arena_take(*heap_size);      /* the block reserved at boot */
     for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]) && !heap; i++) {
         heap = heap_caps_malloc(sizes[i], MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-        heap_size = sizes[i];
+        *heap_size = sizes[i];
     }
     if (!heap) {
         char msg[80];
         snprintf(msg, sizeof(msg), "not enough memory for Python (largest block %u KB)",
                  (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024));
         set_error(res, -ENOMEM, msg);
+    }
+    return heap;
+}
+
+static void heap_give(void *heap)
+{
+    pf_arena_owns(heap) ? pf_arena_give(heap) : heap_caps_free(heap);
+}
+
+static void py_start(void *heap, size_t heap_size, volatile int *stack_top)
+{
+    pf_crumb_set("py:init");
+    mp_stack_set_top((void *)stack_top);
+    mp_stack_set_limit(STACK_LIMIT);
+    gc_init(heap, (uint8_t *)heap + heap_size);
+    mp_init();
+}
+
+static void py_finish(void)
+{
+    pf_crumb_set("py:deinit");
+    gc_sweep_all();                 /* finalisers: files the app left open are flushed and closed */
+    mp_deinit();
+}
+
+/* "NameError: name 'x' isn't defined" as the run's error line */
+static void exc_to_error(mp_obj_t exc, pf_run_result_t *res)
+{
+    vstr_t v;
+    vstr_init(&v, 64);
+    mp_print_t pr;
+    vstr_init_print(&v, 64, &pr);
+    mp_obj_print_helper(&pr, exc, PRINT_EXC);
+    set_error(res, -EFAULT, vstr_null_terminated_str(&v));
+    vstr_clear(&v);
+}
+
+void pf_python_run(const char *path, int argc, char *argv[], pf_run_result_t *res)
+{
+    memset(res, 0, sizeof(*res));
+    res->heap_before = free_internal();
+
+    size_t heap_size;
+    void *heap = heap_take(&heap_size, res);
+    if (!heap) {
         return;
     }
 
     size_t len = 0;
     char *src = read_source(path, &len, res);
     if (!src) {
-        pf_arena_owns(heap) ? pf_arena_give(heap) : heap_caps_free(heap);
+        heap_give(heap);
         return;
     }
 
-    pf_crumb_set("py:init");
     volatile int stack_top;
-    mp_stack_set_top((void *)&stack_top);
-    mp_stack_set_limit(STACK_LIMIT);
-    gc_init(heap, (uint8_t *)heap + heap_size);
-    mp_init();
+    py_start(heap, heap_size, &stack_top);
     set_argv(argc, argv);
 #if MICROPY_PY_SYS_PATH
     mp_obj_list_append(mp_sys_path, MP_OBJ_NEW_QSTR(MP_QSTR_));   /* "" = the bundle */
@@ -335,14 +379,7 @@ void pf_python_run(const char *path, int argc, char *argv[], pf_run_result_t *re
             set_error(res, -ECANCELED, STOP_MSG);
         } else {
             mp_obj_print_exception(&mp_plat_print, exc);
-            /* "NameError: name 'x' isn't defined" as the run's error line */
-            vstr_t v;
-            vstr_init(&v, 64);
-            mp_print_t pr;
-            vstr_init_print(&v, 64, &pr);
-            mp_obj_print_helper(&pr, exc, PRINT_EXC);
-            set_error(res, -EFAULT, vstr_null_terminated_str(&v));
-            vstr_clear(&v);
+            exc_to_error(exc, res);
             res->exit_code = 1;
         }
     }
@@ -350,12 +387,304 @@ void pf_python_run(const char *path, int argc, char *argv[], pf_run_result_t *re
     res->run_us = esp_timer_get_time() - t0;
     fflush(stdout);
 
-    pf_crumb_set("py:deinit");
-    gc_sweep_all();                 /* finalisers: files the app left open are flushed and closed */
-    mp_deinit();
-    pf_arena_owns(heap) ? pf_arena_give(heap) : heap_caps_free(heap);
+    py_finish();
+    heap_give(heap);
     free(src);
     res->heap_after = free_internal();
     ESP_LOGI(TAG, "%s finished: exit %d, err %d, %lld us", path, res->exit_code, res->err,
              (long long)res->run_us);
+}
+
+/* ---- REPL ----
+ * Lines come in through a message buffer (from the device's Python screen or the WebIDE);
+ * the transcript (prompt, the line, results) goes to stdout, like an app's output.
+ * "\x03" cancels the statement being typed; pf_python_repl_interrupt() stops running code. */
+
+#define REPL_IN_SIZE 1024
+static MessageBufferHandle_t s_repl_in;
+static volatile bool s_repl_busy;           /* running a statement */
+static volatile bool s_repl_waiting;        /* waiting for a line */
+static volatile bool s_repl_drew;           /* a statement drew on the screen */
+/* Tab completion is answered by the REPL thread while it waits for a line */
+static SemaphoreHandle_t s_compl_done;
+static char *volatile s_compl_req;
+static char *s_compl_out;
+static size_t s_compl_out_len;
+
+bool pf_python_repl_input(const char *line)
+{
+    MessageBufferHandle_t mb = s_repl_in;
+    size_t n = strlen(line);
+    if (!mb || n >= REPL_IN_SIZE / 2) {
+        return false;
+    }
+    return xMessageBufferSend(mb, line, n, pdMS_TO_TICKS(500)) == n;   /* waits while code runs */
+}
+
+void pf_python_repl_interrupt(void)
+{
+    if (s_repl_busy) {
+        mp_sched_keyboard_interrupt();
+    } else {
+        pf_python_repl_input("\x03");
+    }
+}
+
+bool pf_python_repl_active(void)
+{
+    return s_repl_in != NULL;
+}
+
+bool pf_python_repl_idle(void)
+{
+    return s_repl_waiting;
+}
+
+bool pf_python_repl_take_drew(void)
+{
+    bool d = s_repl_drew;
+    s_repl_drew = false;
+    return d;
+}
+
+/* Completion for the text before the cursor: out = what to insert, then (after a '\n')
+ * the candidates when there are several. Only while the REPL waits for a line. */
+bool pf_python_repl_complete(const char *text, char *out, size_t out_len)
+{
+    if (!s_repl_waiting || !s_compl_done || s_compl_req) {
+        return false;
+    }
+    s_compl_out = out;
+    s_compl_out_len = out_len;
+    out[0] = 0;
+    xSemaphoreTake(s_compl_done, 0);
+    s_compl_req = (char *)text;
+    bool ok = xSemaphoreTake(s_compl_done, pdMS_TO_TICKS(500)) == pdTRUE;
+    s_compl_req = NULL;
+    return ok;
+}
+
+/* A plain word (no "."): the REPL's globals and the builtins that start with it
+ * (mp_repl_autocomplete only looks at the globals): the common part to insert, and the names. */
+static bool complete_top(const char *text, vstr_t *ins, vstr_t *list)
+{
+    const char *w = text + strlen(text);
+    while (w > text && (unichar_isalpha(w[-1]) || unichar_isdigit(w[-1]) || w[-1] == '_')) {
+        w--;
+    }
+    if ((w > text && w[-1] == '.') || !*w || !strncmp(text, "import ", 7) || !strncmp(text, "from ", 5)) {
+        return false;                           /* an attribute, a module, or nothing typed */
+    }
+    size_t wl = strlen(w);
+    const mp_map_t *maps[2] = {&mp_globals_get()->map, &mp_module_builtins.globals->map};
+    const char *first = NULL;
+    size_t common = 0;
+    for (size_t i = 0, m = 0; m < 2; i++) {
+        const mp_map_t *map = maps[m];
+        if (i >= map->alloc) {
+            m++;
+            i = (size_t)-1;
+            continue;
+        }
+        if (!mp_map_slot_is_filled(map, i) || !mp_obj_is_qstr(map->table[i].key)) {
+            continue;
+        }
+        size_t n;
+        const char *name = (const char *)qstr_data(MP_OBJ_QSTR_VALUE(map->table[i].key), &n);
+        if (n < wl || strncmp(name, w, wl) || (name[0] == '_' && w[0] != '_')) {
+            continue;
+        }
+        if (m == 1 && mp_map_lookup((mp_map_t *)maps[0], map->table[i].key, MP_MAP_LOOKUP)) {
+            continue;                           /* already listed from the globals */
+        }
+        if (!first) {
+            first = name;
+            common = n;
+        } else {
+            size_t j = wl;
+            while (j < common && j < n && first[j] == name[j]) {
+                j++;
+            }
+            common = j;
+        }
+        vstr_printf(list, "%s%s", list->len ? " " : "", name);
+    }
+    if (first && common > wl) {
+        vstr_add_strn(ins, first + wl, common - wl);
+    }
+    if (first && !strchr(vstr_null_terminated_str(list), ' ')) {
+        vstr_reset(list);                       /* one name: nothing to list */
+    }
+    return true;
+}
+
+static void repl_do_complete(void)
+{
+    const char *text = s_compl_req;
+    vstr_t list;
+    vstr_init(&list, 64);
+    mp_print_t pr;
+    vstr_init_print(&list, 64, &pr);
+    vstr_t ins;
+    vstr_init(&ins, 16);
+    nlr_buf_t nlr;
+    if (nlr_push(&nlr) == 0) {
+        if (complete_top(text, &ins, &list)) {
+            nlr_pop();
+            goto done;
+        }
+        const char *compl = NULL;
+        size_t n = mp_repl_autocomplete(text, strlen(text), &pr, &compl);
+        if (compl) {
+            vstr_add_strn(&ins, compl, n);
+        }
+        /* the list as words: MicroPython lays it out in columns */
+        char *l = vstr_null_terminated_str(&list), *o = l;
+        for (char *c = l; *c; c++) {
+            if (*c == ' ' || *c == '\n') {
+                if (o > l && o[-1] != ' ') {
+                    *o++ = ' ';
+                }
+            } else {
+                *o++ = *c;
+            }
+        }
+        while (o > l && o[-1] == ' ') {
+            o--;
+        }
+        list.len = o - l;
+        nlr_pop();
+    }
+done:
+    snprintf(s_compl_out, s_compl_out_len, "%s\n%s", vstr_null_terminated_str(&ins), vstr_null_terminated_str(&list));
+    vstr_clear(&ins);
+    vstr_clear(&list);
+    xSemaphoreGive(s_compl_done);
+}
+
+/* Wait for a line: 0 = got one, 1 = stop the REPL */
+static int repl_read(char *buf, size_t cap, size_t *len)
+{
+    s_repl_waiting = true;
+    while (!s_stop) {
+        if (s_compl_req) {
+            repl_do_complete();
+        }
+        size_t n = xMessageBufferReceive(s_repl_in, buf, cap - 1, pdMS_TO_TICKS(50));
+        if (n) {
+            buf[n] = 0;
+            *len = n;
+            s_repl_waiting = false;
+            return 0;
+        }
+    }
+    s_repl_waiting = false;
+    return 1;
+}
+
+static void repl_exec(const char *src, size_t len)
+{
+    s_last_yield = esp_timer_get_time();
+    s_repl_busy = true;
+    nlr_buf_t nlr;
+    if (nlr_push(&nlr) == 0) {
+        mp_lexer_t *lex = mp_lexer_new_from_str_len(MP_QSTR__lt_stdin_gt_, src, len, 0);
+        qstr source_name = lex->source_name;
+        mp_parse_tree_t tree = mp_parse(lex, MP_PARSE_SINGLE_INPUT);
+        mp_obj_t fun = mp_compile(&tree, source_name, true);
+        mp_call_function_0(fun);
+        nlr_pop();
+    } else {
+        mp_obj_t exc = MP_OBJ_FROM_PTR(nlr.ret_val);
+        if (!(s_stop && mp_obj_is_subclass_fast(MP_OBJ_FROM_PTR(mp_obj_get_type(exc)),
+                                                MP_OBJ_FROM_PTR(&mp_type_KeyboardInterrupt)))) {
+            mp_obj_print_exception(&mp_plat_print, exc);
+        }
+    }
+    s_repl_drew = pf_appapi_repl_pause() || s_repl_drew;
+    s_repl_busy = false;
+    /* an interrupt that arrived just after the statement ended: drop it */
+    MP_STATE_MAIN_THREAD(mp_pending_exception) = MP_OBJ_NULL;
+    fflush(stdout);
+}
+
+void pf_python_repl(pf_run_result_t *res)
+{
+    memset(res, 0, sizeof(*res));
+    res->heap_before = free_internal();
+    size_t heap_size;
+    void *heap = heap_take(&heap_size, res);
+    if (!heap) {
+        return;
+    }
+    s_compl_done = xSemaphoreCreateBinary();
+    MessageBufferHandle_t mb = xMessageBufferCreate(REPL_IN_SIZE);
+    vstr_t code;
+    char *line = malloc(REPL_IN_SIZE / 2 + 1);
+    if (!mb || !s_compl_done || !line) {
+        set_error(res, -ENOMEM, "not enough memory for the REPL");
+        goto out;
+    }
+    volatile int stack_top;
+    py_start(heap, heap_size, &stack_top);
+    res->heap_loaded = free_internal();
+    s_stop = false;
+    pf_py_dev_reset();
+    mount_sd();
+    s_running = true;
+    s_repl_in = mb;
+    int64_t t0 = esp_timer_get_time();
+    pf_crumb_set("py:repl");
+    printf("MicroPython %s, %u KB heap\nTab completes, Ctrl+C stops, Esc leaves\n",
+           MICROPY_VERSION_STRING, (unsigned)(heap_size / 1024));
+
+    vstr_init(&code, 64);
+    while (!s_stop) {
+        printf(code.len ? "... " : ">>> ");
+        fflush(stdout);
+        size_t n;
+        if (repl_read(line, REPL_IN_SIZE / 2 + 1, &n)) {
+            break;
+        }
+        if (line[0] == 0x03) {                  /* Ctrl+C at the prompt */
+            printf("^C\n");
+            vstr_reset(&code);
+            continue;
+        }
+        while (n && (line[n - 1] == '\n' || line[n - 1] == '\r')) {
+            line[--n] = 0;
+        }
+        printf("%s\n", line);
+        if (code.len) {
+            vstr_add_byte(&code, '\n');
+        }
+        vstr_add_strn(&code, line, n);
+        if (mp_repl_continue_with_input(vstr_null_terminated_str(&code))) {
+            continue;
+        }
+        repl_exec(code.buf, code.len);
+        vstr_reset(&code);
+        gc_collect();
+    }
+    vstr_clear(&code);
+    s_repl_in = NULL;
+    vTaskDelay(pdMS_TO_TICKS(20));              /* a sender in progress finishes */
+    s_running = false;
+    res->run_us = esp_timer_get_time() - t0;
+    if (s_stop) {
+        set_error(res, -ECANCELED, STOP_MSG);
+    }
+    fflush(stdout);
+    py_finish();
+out:
+    free(line);
+    if (mb) {
+        vMessageBufferDelete(mb);
+    }
+    if (s_compl_done) {
+        vSemaphoreDelete(s_compl_done);
+        s_compl_done = NULL;
+    }
+    heap_give(heap);
+    res->heap_after = free_internal();
 }

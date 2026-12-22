@@ -10,3 +10,4 @@ typedef struct {
 
 extern const pf_font_t pf_font_s;   /* 8x12: all text rows */
 extern const pf_font_t pf_font_l;   /* 12x20 bold: big labels */
+extern const pf_font_t pf_font_xs;  /* 6x10: terminal text (Python REPL, 40 columns) */

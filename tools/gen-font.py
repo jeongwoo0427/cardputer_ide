@@ -14,6 +14,7 @@ TTF_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"
 FONTS = [
     ("pf_font_s", TTF, 8, 12, 12, 9),
     ("pf_font_l", TTF_BOLD, 12, 20, 19, 15),
+    ("pf_font_xs", TTF, 6, 10, 10, 7.6),    # terminal text (Python REPL): 40 x 13 on the screen
 ]
 
 def render(ttf, w, h, size, base):
@@ -57,7 +58,7 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--preview":
         for name, ttf, w, h, size, base in FONTS:
             g = render(ttf, w, h, size, base)
-            text = "Apps WebUI Wi-Fi gjpqy {}[] 0123456789 #@%&"
+            text = "Apps >>> print(x) gjpqy {}[] 0123456789 #@%& def f(a):"
             img = Image.new("RGB", (len(text) * w, h), (16, 16, 20))
             for i, c in enumerate(text):
                 q = g[ord(c) - 0x20]

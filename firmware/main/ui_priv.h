@@ -119,6 +119,8 @@ void tools_wifi_screen(void);             /* Network > Diagnostics */
 void keyboard_mode_screen(void);          /* ui_keyboard.c */
 void remote_screen(void);                 /* ui_remote.c */
 void calc_screen_home(void);              /* ui_calc.c */
+void python_screen(void);                 /* ui_python.c: the Python REPL */
+void python_attach(void);                 /* the REPL the WebIDE started, on this screen */
 /* time zone (ui_time.c): applied at boot, chosen in Settings; clock from the network */
 void ui_time_init(void);
 void ui_tz_name(char *out, size_t n);

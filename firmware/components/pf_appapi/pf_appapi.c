@@ -91,6 +91,22 @@ void pf_appapi_reset(void)
     }
 }
 
+/* The REPL between statements: keys and the screen go back to its terminal (pins, PWM,
+ * I2C and the rest stay set up for the next statement). true if the statement drew. */
+bool pf_appapi_repl_pause(void)
+{
+    if (s_kbd) {
+        pf_kbd_app_mode(PF_KBD_APP_OFF);
+        s_kbd = false;
+    }
+    bool drew = s_display;
+    if (drew) {
+        s_display = false;
+        pf_power_keep_on(false);
+    }
+    return drew;
+}
+
 /* ================= display ================= */
 
 void pf_appapi_display_claim(void)

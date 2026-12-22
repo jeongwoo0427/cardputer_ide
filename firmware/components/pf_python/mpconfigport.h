@@ -41,7 +41,9 @@ uint32_t esp_random(void);
 #define MICROPY_ENABLE_EXTERNAL_IMPORT      (1)
 #define MICROPY_READER_POSIX                (0)
 #define MICROPY_READER_VFS                  (0)
-#define MICROPY_HELPER_REPL                 (0)
+#define MICROPY_HELPER_REPL                 (1)   /* the Python REPL: continuation lines, Tab completion */
+#define MICROPY_REPL_AUTO_INDENT            (0)
+#define MICROPY_CAN_OVERRIDE_BUILTINS       (1)   /* "_" holds the last REPL result */
 
 /* Every ~1000 bytecodes: let the idle task run (task watchdog) */
 void pf_python_vm_hook(void);

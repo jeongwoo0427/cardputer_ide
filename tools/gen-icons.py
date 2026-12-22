@@ -260,6 +260,18 @@ def c_graph():
     d.line(pts, fill=(255, 150, 60))
     return img
 
+def python():
+    """python: a terminal window with a >>> prompt and a cursor"""
+    img, d = new()
+    rr(d, (0, 1, 15, 14), (60, 68, 92))
+    d.rectangle((1, 2, 14, 3), fill=(255, 200, 70))           # title bar
+    d.rectangle((1, 4, 14, 13), fill=(22, 26, 38))
+    for x0 in (2, 5, 8):                                      # >>>
+        d.point((x0, 6), fill=(255, 200, 70)); d.point((x0 + 1, 7), fill=(255, 200, 70)); d.point((x0, 8), fill=(255, 200, 70))
+    d.rectangle((11, 7, 12, 8), fill=(110, 220, 130))         # cursor
+    d.line((2, 11, 9, 11), fill=(120, 200, 255))              # output line
+    return img
+
 def lab():
     """lab: a flask with liquid and a bubble"""
     img, d = new()
@@ -275,7 +287,7 @@ ICONS = [("apps", apps), ("webui", webui), ("wifi", wifi), ("settings", settings
          ("hotspot", hotspot), ("usb", usb), ("files", files), ("tools", tools),
          ("bt", bt), ("ports", ports), ("audio", audio), ("sensors", sensors), ("device", device),
          ("keyboard", keyboard), ("remote", remote), ("calc", calc), ("c_prog", c_prog),
-         ("c_elec", c_elec), ("c_units", c_units), ("c_life", c_life), ("c_graph", c_graph), ("lab", lab)]
+         ("c_elec", c_elec), ("c_units", c_units), ("c_life", c_life), ("c_graph", c_graph), ("lab", lab), ("python", python)]
 
 def rgb565(c):
     r, g, b = c

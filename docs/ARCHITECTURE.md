@@ -29,6 +29,8 @@ Browser (computer or tablet)                     Cardputer ADV
 | Python | `apps/<app>.py` (bundled) | web IDE | `machine`, `framebuf`, `lcd`, `cardputer`, `time`, `random` … (`sdk/python/*.pyi`) |
 | C (native ELF) | `apps/<app>.elf` | ESP-IDF + `tools/cide` | symbols exported by `pf_loader` |
 
+The Python REPL (`pf_python_repl`) runs in the same app runner under the name `python-repl`. Lines come in through a message buffer (Apps → Python on the device, `POST /repl/line` from the WebIDE); the transcript is app output in the log ring, so both show the same session. Between statements `pf_appapi_repl_pause()` gives the keyboard and the screen back to the terminal; pins, PWM and I2C stay as the last statement left them.
+
 App API (C and Python share `components/pf_appapi`):
 
 | Area | C | Python |

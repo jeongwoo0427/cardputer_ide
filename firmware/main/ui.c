@@ -663,6 +663,7 @@ static const sys_app_t SYS_APPS[] = {
     {"files", "Files", icon_files, "SD card files, USB drive", files_screen},
     {"keyboard", "Keyboard Mode", icon_keyboard, "Type on a computer: USB, Bluetooth", keyboard_mode_screen},
     {"lab", "Lab", icon_lab, "Hardware tests and meters", lab_screen},
+    {"python", "Python", icon_python, "Type Python, see the result", python_screen},
     {"remote", "Remote", icon_remote, "IR remotes: learn and send", remote_screen},
 };
 #define N_SYS ((int)(sizeof(SYS_APPS) / sizeof(SYS_APPS[0])))
@@ -2336,6 +2337,11 @@ static void webide_run(int via)
     for (int tick = 0;; tick++) {
         pf_runner_status_t run;
         pf_runner_get_status(&run);
+        if (run.state == PF_RUN_RUNNING && !strcmp(run.app, PF_REPL_APP)) {
+            python_attach();                /* the WebIDE's PYTHON panel: the same terminal here */
+            ide_redraw_all(via);
+            continue;
+        }
         if (run.state == PF_RUN_RUNNING) {
             /* an app started from the IDE owns the screen; Esc / G0 held stops it */
             app_on_screen = true;

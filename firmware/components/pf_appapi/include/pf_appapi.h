@@ -22,6 +22,8 @@ void pf_appapi_reset(void);
 
 /* ---- display ---- */
 /** The app draws from now on: the firmware stops drawing and keeps the screen on. */
+/** Python REPL, after each statement: keyboard and screen back to the terminal; true if it drew. */
+bool pf_appapi_repl_pause(void);
 void pf_appapi_display_claim(void);
 bool pf_appapi_display_owned(void);
 /** Pixels in panel order (RGB565, high byte first), like esp_lcd_panel_draw_bitmap. */

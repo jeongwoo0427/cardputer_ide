@@ -6,12 +6,12 @@ Write C and Python apps in your browser and run them on the **M5Stack Cardputer 
 
 ## Features
 
-- **Web IDE** served by the Cardputer: editor with Vim keys, file explorer for the SD card, live error checking, hover info and go to definition. The **Screen** panel shows the Cardputer's screen live and sends your keyboard to it.
+- **Web IDE** served by the Cardputer: editor with Vim keys, file explorer for the SD card, live error checking, hover info and go to definition. The **Python** panel is a REPL running on the Cardputer; the **Screen** panel shows the Cardputer's screen live and sends your keyboard to it.
 - **C apps** use ESP-IDF APIs (`driver/gpio.h`, `driver/i2c_master.h`, `esp_lcd`, …). They are compiled to WebAssembly in the browser and run sandboxed on the device.
 - **Python apps** run on MicroPython with `machine`, `framebuf` and board modules for the display, keyboard and sensors.
 - **Parts and network for apps**: files on the SD card, HTTP/HTTPS, WS2812 LED strips, servos, IR remote send/receive, Grove ENV sensors.
 - **Tutorials**: seventeen lessons, each in C and Python: GPIO, PWM, display, keyboard, I2C, sound, ADC, motion sensor, a small game, files, the web, LED strips, servos, IR and a weather station.
-- **On the device**: a home screen of WebIDE, Apps and Settings, plus the apps you pin there. Apps holds the system apps (Calculator, Files, Keyboard Mode, Lab, Remote) and yours, in a grid you can rearrange: Keyboard Mode makes the Cardputer a USB or Bluetooth keyboard, Remote learns and sends IR remote buttons, Calculator covers expressions, programmer, electronics, units, everyday sums and graphs, Lab has Bluetooth tools, a GPIO tester, voltmeter, logic analyzer and more; Files has the file manager, text editor and USB drive mode.
+- **On the device**: a home screen of WebIDE, Apps and Settings, plus the apps you pin there. Apps holds the system apps (Calculator, Files, Keyboard Mode, Lab, Python, Remote) and yours, in a grid you can rearrange: Python is an interactive MicroPython prompt, Keyboard Mode makes the Cardputer a USB or Bluetooth keyboard, Remote learns and sends IR remote buttons, Calculator covers expressions, programmer, electronics, units, everyday sums and graphs, Lab has Bluetooth tools, a GPIO tester, voltmeter, logic analyzer and more; Files has the file manager, text editor and USB drive mode.
 - **Updates over the air**, with automatic rollback if a new version fails to start.
 
 ## Getting started

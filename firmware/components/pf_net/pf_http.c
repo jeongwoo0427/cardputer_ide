@@ -596,7 +596,7 @@ esp_err_t pf_http_start(void)
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.uri_match_fn = httpd_uri_match_wildcard;
     cfg.stack_size = 6144;
-    cfg.max_uri_handlers = 40;
+    cfg.max_uri_handlers = 48;
     cfg.recv_wait_timeout = 10;
     cfg.lru_purge_enable = true;
 

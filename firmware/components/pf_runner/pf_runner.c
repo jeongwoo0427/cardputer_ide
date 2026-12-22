@@ -34,6 +34,7 @@ typedef struct {
     char     app[PF_APP_NAME_MAX + 1];
     char     args[ARGS_MAX];
     bool     scratch;          /* the build is in PF_RUN_DIR (IDE Run), not installed */
+    bool     repl;             /* the Python REPL, not an app */
 } run_req_t;
 
 static run_req_t s_req;            /* the run in progress (one at a time) */
@@ -100,7 +101,7 @@ void pf_runner_get_status(pf_runner_status_t *out)
 
 static void *runner_thread(void *arg);
 
-static esp_err_t submit(const char *app, const char *args, bool scratch, uint32_t *run_id)
+static esp_err_t submit(const char *app, const char *args, bool scratch, bool repl, uint32_t *run_id)
 {
     if (!pf_app_name_valid(app)) {
         return ESP_ERR_INVALID_ARG;
@@ -108,6 +109,7 @@ static esp_err_t submit(const char *app, const char *args, bool scratch, uint32_
     run_req_t req = {0};
     strlcpy(req.app, app, sizeof(req.app));
     req.scratch = scratch;
+    req.repl = repl;
     if (args) {
         strlcpy(req.args, args, sizeof(req.args));
     }
@@ -153,12 +155,17 @@ static esp_err_t submit(const char *app, const char *args, bool scratch, uint32_
 
 esp_err_t pf_runner_submit(const char *app, const char *args, uint32_t *run_id)
 {
-    return submit(app, args, false, run_id);
+    return submit(app, args, false, false, run_id);
 }
 
 esp_err_t pf_runner_submit_scratch(const char *app, const char *args, uint32_t *run_id)
 {
-    return submit(app, args, true, run_id);
+    return submit(app, args, true, false, run_id);
+}
+
+esp_err_t pf_runner_submit_repl(uint32_t *run_id)
+{
+    return submit(PF_REPL_APP, NULL, false, true, run_id);
 }
 
 static int split_args(char *app, char *args, char *argv[], int max)
@@ -192,8 +199,9 @@ static void *runner_thread(void *arg)
     {
         pf_power_wake();            /* screen on for the app (also when started from the IDE) */
 
-        char path[64];
-        pf_app_kind_t kind = pf_app_find_in(req.scratch ? PF_RUN_DIR : PF_APP_DIR, req.app, path, sizeof(path));
+        char path[64] = "Python REPL";
+        pf_app_kind_t kind = req.repl ? PF_APP_PY
+                             : pf_app_find_in(req.scratch ? PF_RUN_DIR : PF_APP_DIR, req.app, path, sizeof(path));
         char *argv[ARGV_MAX + 1];
         int argc = split_args(req.app, req.args, argv, ARGV_MAX + 1);
 
@@ -202,7 +210,9 @@ static void *runner_thread(void *arg)
         char crumb[48];
         snprintf(crumb, sizeof(crumb), "run:%s", req.app);
         pf_crumb_set(crumb);
-        if (kind == PF_APP_WASM) {
+        if (req.repl) {
+            pf_python_repl(&res);
+        } else if (kind == PF_APP_WASM) {
             pf_wasm_run(path, argc, argv, &res);
         } else if (kind == PF_APP_PY) {
             pf_python_run(path, argc, argv, &res);

@@ -114,12 +114,16 @@ let activePanel = 'output';
 function showPanel(name) {
   togglePanel(true);
   for (const b of document.querySelectorAll('#ptabs button[data-p]')) b.classList.toggle('active', b.dataset.p === name);
-  for (const p of ['output', 'problems', 'devlog', 'screen']) $('p-' + p).hidden = p !== name;
+  for (const p of ['output', 'problems', 'devlog', 'python', 'screen']) $('p-' + p).hidden = p !== name;
   activePanel = name;
   if (window.screenView) window.screenView.update();
+  if (name === 'python' && window.pyRepl) window.pyRepl.show();
 }
 for (const b of document.querySelectorAll('#ptabs button[data-p]')) b.onclick = () => showPanel(b.dataset.p);
-$('clear').onclick = () => { if (activePanel !== 'problems' && activePanel !== 'screen') $('p-' + activePanel).textContent = ''; };
+$('clear').onclick = () => {
+  if (activePanel === 'python') $('py-out').textContent = '';
+  else if (activePanel !== 'problems' && activePanel !== 'screen') $('p-' + activePanel).textContent = '';
+};
 $('hidepanel').onclick = () => togglePanel(false);
 function togglePanel(show = $('panel').hidden) { $('panel').hidden = !show; $('psash').hidden = !show; if (window.screenView) window.screenView.update(); }
 
@@ -268,6 +272,215 @@ const screenView = (() => {
   return { update, sendKey };
 })();
 window.screenView = screenView;
+
+/* ================= Python REPL on the Cardputer (PYTHON panel) ================= */
+
+const pyRepl = (() => {
+  const outEl = $('py-out'), inEl = $('py-in'), promptEl = $('py-prompt');
+  const HIST_KEY = 'cide.pyHistory';
+  let hist = [];
+  try { hist = JSON.parse(localStorage.getItem(HIST_KEY) || '[]'); } catch {}
+  let histPos = hist.length, draft = '';
+  let active = false, following = false, since = null, partial = '', inTb = false, lastSent = null, liveEl = null;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const state = (t, cls = 'dim') => { $('py-state').textContent = t; $('py-state').className = cls; };
+
+  function add(text, cls) {
+    const atBottom = outEl.scrollHeight - outEl.scrollTop - outEl.clientHeight < 30;
+    const s = el('span', cls, text + '\n');
+    outEl.insertBefore(s, liveEl);
+    while (outEl.childNodes.length > 2000) outEl.removeChild(outEl.firstChild);
+    if (atBottom) outEl.scrollTop = outEl.scrollHeight;
+  }
+  function addLine(t) {
+    if (/^=== run #/.test(t) || /^[IWEDV] \(\d+\) /.test(t)) return;       // the runner's header, system logs
+    const m = /^(>>> |\.\.\. )(.*)$/.exec(t);
+    if (m) {
+      inTb = false;
+      const atBottom = outEl.scrollHeight - outEl.scrollTop - outEl.clientHeight < 30;
+      outEl.insertBefore(el('span', 'pp', m[1]), liveEl);
+      outEl.insertBefore(el('span', null, m[2] + '\n'), liveEl);
+      if (atBottom) outEl.scrollTop = outEl.scrollHeight;
+      return;
+    }
+    if (/^Traceback \(most recent call last\)/.test(t)) inTb = true;
+    let cls = 'pout';
+    if (inTb) { cls = 'perr'; if (!/^\s/.test(t) && !/^Traceback/.test(t)) inTb = false; }
+    else if (/^(MicroPython |Tab completes)/.test(t)) cls = 'pdim';
+    add(t, cls);
+  }
+  function feed(text) {
+    partial += text.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/\r/g, '');
+    const lines = partial.split('\n');
+    partial = lines.pop();
+    for (const l of lines) addLine(l);
+    const prompt = /^(>>> |\.\.\. )$/.test(partial) ? partial : null;
+    if (!liveEl) { liveEl = el('span', 'pout', ''); outEl.appendChild(liveEl); }
+    liveEl.textContent = prompt ? '' : partial;
+    if (prompt) {
+      const was = promptEl.textContent;
+      promptEl.textContent = prompt;
+      state('● ready', 'ok');
+      // a block goes on: indent like the last line, one level more after ':'
+      if (prompt === '... ' && lastSent !== null && !inEl.value) {
+        let ind = (/^ */.exec(lastSent) || [''])[0].length;
+        if (/:\s*$/.test(lastSent)) ind += 4;
+        if (!lastSent.trim()) ind = 0;
+        inEl.value = ' '.repeat(ind);
+      }
+      if (was !== prompt || lastSent !== null) lastSent = null;
+    } else if (active) state('● running… (Ctrl+C stops it)', 'warn');
+  }
+
+  async function status() {
+    try { return await apiJson('/repl'); } catch { return { active: false }; }
+  }
+  async function follow() {
+    if (following) return;
+    following = true;
+    try {
+      if (since === null) {
+        const info = await apiJson('/info');
+        since = Math.max(0, (info.log_end || 0) - 4096);   // what it printed before this page opened
+      }
+      let checked = 0;
+      while (active) {
+        const lr = await api(`/log?since=${since}`);
+        const text = await lr.text();
+        since = +lr.headers.get('X-Next') || since;
+        if (text) feed(text);
+        if (Date.now() - checked > 1500) {
+          checked = Date.now();
+          const st = await status();
+          if (!st.active) { active = false; break; }
+        }
+        if (!text) await sleep(text ? 0 : 150);
+      }
+    } catch (e) {
+      add(e.message, 'perr');
+    } finally {
+      following = false;
+      if (!active) { state('Python on the Cardputer: stopped'); promptEl.textContent = '>>> '; inEl.placeholder = 'Enter starts Python on the Cardputer'; }
+    }
+  }
+  async function start() {
+    state('starting…');
+    const info = await apiJson('/info');
+    if (!following) since = info.log_end || 0;
+    const r = await api('/repl', { method: 'POST', raw: true });
+    if (!r.ok) {
+      const j = await r.json().catch(() => ({}));
+      add(r.status === 409 ? 'Another app is running on the Cardputer: stop it first.' : 'Python did not start: ' + (j.error || r.status), 'perr');
+      state('Python on the Cardputer: not started');
+      return false;
+    }
+    active = true;
+    inEl.placeholder = '';
+    follow();
+    for (let i = 0; i < 40 && !/^(>>> |\.\.\. )$/.test(partial); i++) await sleep(50);
+    return true;
+  }
+  let sendChain = Promise.resolve();
+  function sendLine(line) {
+    sendChain = sendChain.then(async () => {
+      if (!active && !(await start())) return;
+      lastSent = line;
+      const r = await api('/repl/line', { method: 'POST', body: line, raw: true });
+      if (!r.ok) add('not sent: the Cardputer is busy', 'perr');
+    }).catch((e) => add(e.message, 'perr'));
+    return sendChain;
+  }
+  function remember(line) {
+    if (line.trim() && hist[hist.length - 1] !== line) {
+      hist.push(line);
+      if (hist.length > 200) hist = hist.slice(-200);
+      try { localStorage.setItem(HIST_KEY, JSON.stringify(hist)); } catch {}
+    }
+    histPos = hist.length;
+    draft = '';
+  }
+  async function complete() {
+    const pos = inEl.selectionStart, before = inEl.value.slice(0, pos);
+    if (!before.trim()) { insert(' '.repeat(4 - (pos % 4))); return; }
+    if (!active) return;
+    const r = await api('/repl/complete', { method: 'POST', body: before, raw: true });
+    if (!r.ok) return;
+    const j = await r.json();
+    if (j.insert) insert(j.insert);
+    if (j.list && j.list.length) add(j.list.join('  '), 'pdim');
+  }
+  function insert(t) {
+    const a = inEl.selectionStart, b = inEl.selectionEnd;
+    inEl.value = inEl.value.slice(0, a) + t + inEl.value.slice(b);
+    inEl.selectionStart = inEl.selectionEnd = a + t.length;
+  }
+
+  inEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const line = inEl.value.trim() ? inEl.value : '';
+      inEl.value = '';
+      remember(line);
+      sendLine(line);
+    } else if (e.key === 'Tab' && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
+      e.preventDefault();
+      complete();
+    } else if (e.key === 'ArrowUp' && histPos > 0) {
+      e.preventDefault();
+      if (histPos === hist.length) draft = inEl.value;
+      inEl.value = hist[--histPos];
+    } else if (e.key === 'ArrowDown' && histPos < hist.length) {
+      e.preventDefault();
+      inEl.value = ++histPos === hist.length ? draft : hist[histPos];
+    } else if (e.key === 'c' && e.ctrlKey && !e.metaKey && inEl.selectionStart === inEl.selectionEnd) {
+      e.preventDefault();
+      inEl.value = '';
+      if (active) api('/repl/interrupt', { method: 'POST', raw: true });
+    } else if (e.key === 'Backspace' && inEl.selectionStart === inEl.selectionEnd) {
+      const pos = inEl.selectionStart, before = inEl.value.slice(0, pos);
+      if (pos && pos % 4 === 0 && /^ +$/.test(before)) {          // in the indentation: one level back
+        e.preventDefault();
+        inEl.value = inEl.value.slice(0, pos - 4) + inEl.value.slice(pos);
+        inEl.selectionStart = inEl.selectionEnd = pos - 4;
+      }
+    } else return;
+    e.stopPropagation();
+  });
+  // a pasted block: every line goes in order
+  inEl.addEventListener('paste', (e) => {
+    const t = (e.clipboardData || window.clipboardData).getData('text');
+    if (!t.includes('\n')) return;
+    e.preventDefault();
+    const a = inEl.selectionStart;
+    const lines = (inEl.value.slice(0, a) + t + inEl.value.slice(inEl.selectionEnd)).replace(/\r/g, '').replace(/\n$/, '').split('\n');
+    inEl.value = '';
+    for (const l of lines) { remember(l); sendLine(l); }
+  });
+  $('py-stop').onclick = async () => { await api('/repl', { method: 'DELETE', raw: true }).catch(() => {}); };
+  $('py-restart').onclick = async () => {
+    if (active) {
+      await api('/repl', { method: 'DELETE', raw: true }).catch(() => {});
+      for (let i = 0; i < 60 && (await status()).active; i++) await sleep(100);
+      active = false;
+    }
+    outEl.textContent = '';
+    liveEl = null;
+    partial = '';
+    await start();
+    inEl.focus();
+  };
+
+  async function show() {
+    const st = await status();
+    if (st.active) {
+      active = true;
+      inEl.placeholder = '';
+      follow();
+    } else if (!active) state('Python on the Cardputer: not started');
+  }
+  return { show };
+})();
+window.pyRepl = pyRepl;
 
 /* ================= modal dialogs ================= */
 
@@ -2987,7 +3200,7 @@ async function focusExplorer() {
 }
 function focusPanel() {
   togglePanel(true);
-  (activePanel === 'screen' ? $('scr-canvas') : $('p-' + activePanel)).focus();
+  ({ screen: $('scr-canvas'), python: $('py-in') }[activePanel] || $('p-' + activePanel)).focus();
 }
 const focusLeft = () => { if (focusArea() !== 'explorer') focusExplorer(); };
 const focusRight = () => { const a = focusArea(); if (a === 'explorer' || a === 'sidebar' || a === 'panel' || a === 'none') focusEditor(); };
@@ -3049,7 +3262,7 @@ function panelEdge(end) {
   if (activePanel === 'problems') { probSel = end ? 1e9 : -1; panelMove(end ? 0 : 1); } else box.scrollTop = end ? box.scrollHeight : 0;
 }
 function panelOpen() { if (activePanel === 'problems' && probSel >= 0) { const d = problems[probSel]; if (d && d.path) openFile(d.path, { line: d.line }); } }
-function panelCycle(d) { const ps = ['output', 'problems', 'devlog', 'screen']; showPanel(ps[(ps.indexOf(activePanel) + d + ps.length) % ps.length]); focusPanel(); }
+function panelCycle(d) { const ps = ['output', 'problems', 'devlog', 'python', 'screen']; showPanel(ps[(ps.indexOf(activePanel) + d + ps.length) % ps.length]); focusPanel(); }
 function panelClose() { togglePanel(false); focusEditor(); }
 function clearPanel() { if (activePanel !== 'problems') $('p-' + activePanel).textContent = ''; }
 
@@ -3110,6 +3323,7 @@ const COMMANDS = [
   C('view.problems', 'View: Problems', () => showPanel('problems'), ['mod+shift+m']),
   C('view.devlog', 'View: Device Log', () => showPanel('devlog'), ['mod+shift+y']),
   C('view.screen', 'View: Cardputer Screen', () => { showPanel('screen'); focusPanel(); }),
+  C('view.python', 'View: Python REPL', () => { showPanel('python'); focusPanel(); }),
   C('view.clearOutput', 'View: Clear Output', () => clearPanel()),
   C('view.uiBigger', 'View: Zoom In (whole IDE, this browser)', () => stepUiScale(1), ['mod+=']),
   C('view.uiSmaller', 'View: Zoom Out (whole IDE, this browser)', () => stepUiScale(-1), ['mod+-']),

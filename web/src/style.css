@@ -176,6 +176,20 @@ svg { width: calc(16px * var(--s)); height: calc(16px * var(--s)); display: bloc
 .badge { background: var(--badge); color: #fff; border-radius: calc(10px * var(--s)); padding: 0 calc(6px * var(--s)); font-size: calc(10px * var(--s)); margin-left: calc(3px * var(--s)); }
 .pbody { flex: 1; overflow: auto; margin: 0; padding: calc(4px * var(--s)) calc(16px * var(--s)) calc(10px * var(--s)); font: calc(12.5px * var(--s))/1.45 var(--mono); white-space: pre-wrap; }
 .pbody[hidden] { display: none; }
+#p-python { display: flex; flex-direction: column; white-space: normal; padding-bottom: calc(6px * var(--s)); }
+#p-python[hidden] { display: none; }
+#py-bar { display: flex; align-items: center; gap: calc(6px * var(--s)); padding: calc(2px * var(--s)) 0 calc(4px * var(--s)); flex: none; font-family: var(--ui); }
+#py-bar button { font-size: calc(12px * var(--s)); padding: calc(3px * var(--s)) calc(9px * var(--s)); border: 1px solid var(--border); border-radius: calc(3px * var(--s)); color: var(--fg); }
+#py-bar button:hover { border-color: var(--fg-strong); }
+#py-state { font-size: calc(12px * var(--s)); }
+#py-out { flex: 1; min-height: 0; overflow: auto; margin: 0; font: inherit; white-space: pre-wrap; }
+#py-out .pp { color: #e8a33d; }
+#py-out .pout { color: #7fd08c; }
+#py-out .perr { color: #f0786c; }
+#py-out .pdim { color: var(--dim); }
+#py-inrow { display: flex; align-items: center; flex: none; border-top: 1px solid var(--border); padding-top: calc(4px * var(--s)); }
+#py-prompt { color: #e8a33d; white-space: pre; }
+#py-in { flex: 1; font: inherit; background: transparent; border: none; outline: none; color: var(--fg-strong); padding: 0; }
 #p-screen { display: flex; flex-direction: column; white-space: normal; padding-bottom: calc(4px * var(--s)); }
 #p-screen[hidden] { display: none; }
 #scr-bar { display: flex; align-items: center; gap: calc(6px * var(--s)); padding: calc(2px * var(--s)) 0 calc(6px * var(--s)); flex: none; font-family: var(--ui); }

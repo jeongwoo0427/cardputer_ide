@@ -74,6 +74,7 @@
         <button data-p="output" class="active">OUTPUT</button>
         <button data-p="problems">PROBLEMS <span id="pcount" class="badge" hidden>0</span></button>
         <button data-p="devlog">DEVICE LOG</button>
+        <button data-p="python">PYTHON</button>
         <button data-p="screen">SCREEN</button>
         <span class="grow"></span>
         <button class="ib" id="clear" title="Clear">⌫</button>
@@ -82,6 +83,16 @@
       <pre id="p-output" class="pbody" tabindex="0"></pre>
       <div id="p-problems" class="pbody" tabindex="0" hidden></div>
       <pre id="p-devlog" class="pbody" tabindex="0" hidden></pre>
+      <div id="p-python" class="pbody" hidden>
+        <div id="py-bar">
+          <span id="py-state" class="dim">Python on the Cardputer: not started</span>
+          <span class="grow"></span>
+          <button id="py-restart" title="Start a fresh Python (variables are lost)">Restart</button>
+          <button id="py-stop" title="Stop Python on the Cardputer">Stop</button>
+        </div>
+        <pre id="py-out"></pre>
+        <div id="py-inrow"><span id="py-prompt">&gt;&gt;&gt; </span><input id="py-in" spellcheck="false" autocomplete="off" placeholder="Enter starts Python on the Cardputer"></div>
+      </div>
       <div id="p-screen" class="pbody" hidden>
         <div id="scr-bar">
           <button id="scr-pause" title="Pause or resume the live view">Pause</button>

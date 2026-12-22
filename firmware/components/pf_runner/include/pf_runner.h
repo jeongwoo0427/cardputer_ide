@@ -57,6 +57,10 @@ pf_app_kind_t pf_app_find_in(const char *dir, const char *name, char *path, size
 /** pf_runner_submit for a build in PF_RUN_DIR (the IDE's Run) instead of PF_APP_DIR. */
 esp_err_t pf_runner_submit_scratch(const char *app, const char *args, uint32_t *run_id);
 
+/** The Python REPL in the runner (status.app is PF_REPL_APP); lines: pf_python_repl_input(). */
+#define PF_REPL_APP "python-repl"
+esp_err_t pf_runner_submit_repl(uint32_t *run_id);
+
 /** true if @p name is 1..32 chars of [A-Za-z0-9_-] */
 bool pf_app_name_valid(const char *name);
 
