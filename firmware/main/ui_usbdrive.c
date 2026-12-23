@@ -18,7 +18,7 @@
 
 static const char *TAG = "usbdrive";
 
-static void drive_draw(const pf_usb_drive_t *d, bool host, bool first)
+static void drive_draw(const pf_usb_drive_t *d, bool host, bool first, bool tip)
 {
     if (first) {
         title("USB drive");
@@ -47,6 +47,14 @@ static void drive_draw(const pf_usb_drive_t *d, bool host, bool first)
     }
     pf_ui_line(ROW_FIRST + 5, c, C_BG, l);
     pf_ui_line(ROW_FIRST + 6, C_DIM, C_BG, " Apps and WebIDE are paused");
+    if (tip && !host) {
+        /* some tablets only see it when it runs on the cable's power */
+        pf_ui_line(ROW_FIRST + 7, C_INFO, C_BG, " Not seen? On a tablet, set");
+        pf_ui_line(ROW_STATUS, C_INFO, C_BG, " the power switch to OFF");
+    } else {
+        pf_ui_line(ROW_FIRST + 7, C_FG, C_BG, "");
+        pf_ui_line(ROW_STATUS, C_FG, C_BG, "");
+    }
 }
 
 void usb_drive_screen(void)
@@ -87,11 +95,15 @@ void usb_drive_screen(void)
     pf_power_hold(true);
     pf_kbd_flush();
     bool first = true;
+    int64_t t0 = esp_timer_get_time();
     while (1) {
         pf_usb_drive_t d;
         pf_usb_drive_status(&d);
         pf_usb_get_status(&u);
-        drive_draw(&d, u.connected, first);
+        if (u.connected) {
+            t0 = esp_timer_get_time();
+        }
+        drive_draw(&d, u.connected, first, esp_timer_get_time() - t0 > 10000000);
         first = false;
         pf_key_t k;
         if (!pf_kbd_get(&k, pdMS_TO_TICKS(500))) {

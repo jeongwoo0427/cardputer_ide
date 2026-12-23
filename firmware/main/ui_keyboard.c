@@ -14,6 +14,7 @@
 #include "freertos/task.h"
 #include "pf_board.h"
 #include "pf_usb.h"
+#include "esp_timer.h"
 #include "ui_priv.h"
 #include "ui_tools.h"
 
@@ -159,6 +160,8 @@ static void run(int via)
     pf_kbd_flush();
     int shown = -1, typed = 0;
     uint32_t shown_key = 0;
+    int64_t wait_since = esp_timer_get_time();
+    bool tip = false;
     while (1) {
         uint32_t passkey;
         int state = link_state(via, &passkey);
@@ -166,6 +169,14 @@ static void run(int via)
             shown = state;
             shown_key = passkey;
             draw_state(via, state, passkey, was_network);
+            wait_since = esp_timer_get_time();
+            tip = false;
+        }
+        if (via == VIA_USB && state == 0 && !tip && esp_timer_get_time() - wait_since > 10000000) {
+            /* some tablets only see it when it runs on the cable's power */
+            tip = true;
+            pf_ui_line(ROW_FIRST + 6, C_INFO, C_BG, " Not seen? On a tablet, set");
+            pf_ui_line(ROW_FIRST + 7, C_INFO, C_BG, " the power switch to OFF");
         }
         pf_key_t k;
         if (!pf_kbd_get(&k, pdMS_TO_TICKS(200))) {

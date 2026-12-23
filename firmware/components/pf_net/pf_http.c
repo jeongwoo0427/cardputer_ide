@@ -33,6 +33,7 @@
 #include "pf_board.h"
 #include "pf_update.h"
 #include "esp_system.h"
+#include "lwip/sockets.h"
 #include "pf_log.h"
 #include "pf_net.h"
 #include "pf_net_priv.h"
@@ -49,11 +50,32 @@ static const char *TAG = "pf_http";
 /* Web password (pf_auth.c): session cookie, or the password itself in the
  * X-CIDE-Token header (cide tool). Sends 401 itself. */
 static volatile int64_t s_last_req;
+static volatile uint32_t s_last_local;      /* our IPv4 address the last request came in on */
 int64_t pf_http_last_request_us(void) { return s_last_req; }
+uint32_t pf_http_last_local_ip(void) { return s_last_local; }
+
+/* which of our addresses the browser talks to (USB network, Wi-Fi, hotspot) */
+static void note_local_ip(httpd_req_t *req)
+{
+    struct sockaddr_storage ss;
+    socklen_t len = sizeof(ss);
+    if (getsockname(httpd_req_to_sockfd(req), (struct sockaddr *)&ss, &len) != 0) {
+        return;
+    }
+    if (ss.ss_family == AF_INET) {
+        s_last_local = ((struct sockaddr_in *)&ss)->sin_addr.s_addr;
+    } else if (ss.ss_family == AF_INET6) {
+        const struct sockaddr_in6 *a6 = (const struct sockaddr_in6 *)&ss;
+        uint32_t w[4];
+        memcpy(w, &a6->sin6_addr, sizeof(w));
+        s_last_local = w[3];                /* ::ffff:a.b.c.d (IPv4 on a dual-stack socket) */
+    }
+}
 
 bool pf_http_authorized(httpd_req_t *req)
 {
     s_last_req = esp_timer_get_time();
+    note_local_ip(req);
     if (pf_auth_request_ok(req)) {
         /* something done from the IDE (save, build, run, upload, settings) counts like a
          * key press for the idle timers; plain reads (polling, logs) do not */

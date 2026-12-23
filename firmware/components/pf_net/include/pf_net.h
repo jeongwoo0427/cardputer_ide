@@ -105,6 +105,8 @@ void pf_net_set_low_power(bool on);
 pf_net_mode_t pf_net_saved_mode(void);
 /** esp_timer time of the last request from a browser (0 = none yet). */
 int64_t pf_http_last_request_us(void);
+/** Our IPv4 address (network order) the last browser request came in on, 0 = none yet. */
+uint32_t pf_http_last_local_ip(void);
 void pf_http_set_extra(void (*reg)(httpd_handle_t));
 /** Password / session check for a handler; on false it has already sent 401. */
 bool pf_http_authorized(httpd_req_t *req);

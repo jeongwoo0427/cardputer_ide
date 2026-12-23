@@ -46,20 +46,59 @@
 #define WHITE_W    14
 #define N_WHITE    17               /* C to E, two octaves and a bit */
 
-/* ---------- audio ---------- */
+/* ---------- state (allocated while Synth is open) ---------- */
 
-static struct {
+typedef struct {
     pf_synth_t *syn;
     tools_audio_t au;
     volatile bool quit, done;
     int16_t scope[512];             /* the last two blocks */
     int vol;
-} A;
+} audio_t;
+
+typedef struct {
+    char names[MAX_SOUNDS][24];     /* saved sounds (file names without .syn) */
+    int n_saved;
+    int cur;                        /* index: presets first */
+    pf_instr_t in;                  /* what plays (maybe changed with the knobs) */
+    bool edited;
+} sounds_t;
+
+typedef struct {
+    uint8_t row, col;
+    int8_t note;
+} held_t;
+
+typedef struct {
+    int octave;                     /* of the Z key */
+    held_t held[16];
+    int nheld;
+    bool rec;
+    int64_t rec_t0;
+    pf_synth_rec_t *ev;
+    int nev;
+    char status[40];
+    int64_t status_until;
+} play_t;
+
+/* all three only while Synth is open */
+typedef struct {
+    audio_t a;
+    sounds_t s;
+    play_t p;
+} synth_ui_t;
+static synth_ui_t *s_ui;
+#define A (s_ui->a)
+#define S (s_ui->s)
+#define P (s_ui->p)
+
+/* ---------- audio ---------- */
+
 
 static void audio_task(void *arg)
 {
-    static int16_t mono[256], st[512];
-    while (!A.quit) {
+    int16_t *mono = malloc(256 * sizeof(int16_t)), *st = malloc(512 * sizeof(int16_t));
+    while (mono && st && !A.quit) {
         pf_synth_render(A.syn, mono, 256);
         for (int i = 0; i < 256; i++) {
             st[2 * i] = st[2 * i + 1] = mono[i];
@@ -67,8 +106,10 @@ static void audio_task(void *arg)
         memmove(A.scope, A.scope + 256, 256 * sizeof(int16_t));
         memcpy(A.scope + 256, mono, 256 * sizeof(int16_t));
         size_t w;
-        i2s_channel_write(A.au.ch, st, sizeof(st), &w, 200);
+        i2s_channel_write(A.au.ch, st, 512 * sizeof(int16_t), &w, 200);
     }
+    free(mono);
+    free(st);
     A.done = true;
     vTaskDelete(NULL);
 }
@@ -93,26 +134,23 @@ static bool audio_start(void)
     return true;
 }
 
-static void audio_stop(void)
+static bool audio_stop(void)
 {
     A.quit = true;
     for (int i = 0; i < 100 && !A.done; i++) {
         vTaskDelay(pdMS_TO_TICKS(5));
     }
+    if (!A.done) {
+        return false;                   /* still running: keep everything it uses */
+    }
     tools_audio_close(&A.au);
     pf_synth_free(A.syn);
     A.syn = NULL;
+    return true;
 }
 
 /* ---------- sounds: the presets, then the saved ones ---------- */
 
-static struct {
-    char names[MAX_SOUNDS][24];     /* saved sounds (file names without .syn) */
-    int n_saved;
-    int cur;                        /* index: presets first */
-    pf_instr_t in;                  /* what plays (maybe changed with the knobs) */
-    bool edited;
-} S;
 
 static int n_sounds(void)
 {
@@ -201,22 +239,8 @@ static int key_semi(int c)
     return c && p ? 12 + (int)(p - HIGH) : -1;
 }
 
-typedef struct {
-    uint8_t row, col;
-    int8_t note;
-} held_t;
 
-static struct {
-    int octave;                     /* of the Z key */
-    held_t held[16];
-    int nheld;
-    bool rec;
-    int64_t rec_t0;
-    pf_synth_rec_t *ev;
-    int nev;
-    char status[40];
-    int64_t status_until;
-} P;
+
 
 static void rec_add(int note, bool on)
 {
@@ -558,8 +582,13 @@ static void melodies(void)
 {
     pf_kbd_app_mode(PF_KBD_APP_OFF);
     while (1) {
-        static char names[64][32];
-        const char *items[64];
+        char (*names)[32] = malloc(64 * 32);
+        const char **items = malloc(64 * sizeof(char *));
+        if (!names || !items) {
+            free(names);
+            free(items);
+            break;
+        }
         int n = 0;
         DIR *d = opendir(MEL_DIR);
         struct dirent *e;
@@ -573,25 +602,32 @@ static void melodies(void)
         if (d) {
             closedir(d);
         }
-        qsort(names, n, sizeof(names[0]), (int (*)(const void *, const void *))strcmp);
+        qsort(names, n, 32, (int (*)(const void *, const void *))strcmp);
         for (int i = 0; i < n; i++) {
             items[i] = names[i];
         }
         if (!n) {
             const char *l[] = {"No melodies yet", "", "Space on the piano records", "one, or put music text in", "synth/melodies/*.txt"};
             message("Melodies", l, 5, C_DIM);
+            free(names);
+            free(items);
             break;
         }
         s_mel_del = false;
         ui_list_key_hook(mel_key);
         int r = list_menu("Melodies", items, n, &s_mel_sel, " Enter: play  Fn+Bksp: delete", NULL);
+        char path[96], picked[32] = "";
+        if (r >= 0) {
+            snprintf(picked, sizeof(picked), "%s", names[r]);
+        }
+        free(names);
+        free(items);
         if (r < 0) {
             break;
         }
-        char path[96];
-        snprintf(path, sizeof(path), MEL_DIR "/%s.txt", names[r]);
+        snprintf(path, sizeof(path), MEL_DIR "/%s.txt", picked);
         if (s_mel_del) {
-            if (confirm("Melodies", "Delete this melody?", names[r])) {
+            if (confirm("Melodies", "Delete this melody?", picked)) {
                 unlink(path);
             }
             continue;
@@ -615,7 +651,7 @@ static void melodies(void)
         char err[48];
         if (pf_synth_play(A.syn, text, err, sizeof(err))) {
             char msg[40];
-            snprintf(msg, sizeof(msg), "Playing %.20s", names[r]);
+            snprintf(msg, sizeof(msg), "Playing %.20s", picked);
             set_status(msg, 600000);
         } else {
             const char *l[] = {"Can't play it:", err};
@@ -650,13 +686,20 @@ static void page_draw(int pg)
 
 void synth_screen(void)
 {
-    memset(&P, 0, sizeof(P));
+    s_ui = calloc(1, sizeof(synth_ui_t));
+    if (!s_ui) {
+        const char *l[] = {"Not enough memory"};
+        message("Synth", l, 1, C_ERR);
+        return;
+    }
     P.octave = 3;
     A.vol = 75;
     settings(false);
     title("Synth");
     clear_body();
     if (!audio_start()) {
+        free(s_ui);
+        s_ui = NULL;
         return;
     }
     scan_sounds();
@@ -777,7 +820,11 @@ void synth_screen(void)
     all_up();
     pf_kbd_app_mode(PF_KBD_APP_OFF);
     pf_kbd_flush();
-    audio_stop();
+    bool stopped = audio_stop();
     free(P.ev);
     P.ev = NULL;
+    if (stopped) {                      /* the audio task is gone: nothing uses it any more */
+        free(s_ui);
+        s_ui = NULL;
+    }
 }

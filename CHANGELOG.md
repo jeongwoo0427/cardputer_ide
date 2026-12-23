@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.23.1
+
+- About 37 KB more free memory: Messenger and Synth keep their buffers only while they are open (0.22 and 0.23 held them all the time)
+- Messenger: fixed sending voice as a flood of tiny packets (a buffer-size mistake in the 0.23.0 code, found in testing)
+- WebIDE screen: the status line tells how the browser is connected: `(USB)`, `(Wi-Fi)` or `(hotspot)`
+- WebIDE over USB, Keyboard Mode (USB) and USB drive: after 10 s without a connection, a hint for tablets: set the power switch to OFF (some Android tablets only see the Cardputer when it runs on the cable's power)
+
 ## 0.23.0
 
 - **Messenger** in Apps: chat and walkie-talkie voice with Cardputers nearby over ESP-NOW (no router or network needed)

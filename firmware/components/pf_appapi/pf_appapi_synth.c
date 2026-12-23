@@ -20,17 +20,19 @@ static volatile bool s_quit, s_done;
 
 static void synth_task(void *arg)
 {
-    static int16_t mono[256], st[512];
-    while (!s_quit) {
+    int16_t *mono = malloc(256 * sizeof(int16_t)), *st = malloc(512 * sizeof(int16_t));
+    while (mono && st && !s_quit) {
         pf_synth_render(s_syn, mono, 256);
         for (int i = 0; i < 256; i++) {
             st[2 * i] = st[2 * i + 1] = mono[i];
         }
         size_t w;
-        if (pf_appapi_audio_write(st, sizeof(st), &w, 200) != ESP_OK) {
+        if (pf_appapi_audio_write(st, 512 * sizeof(int16_t), &w, 200) != ESP_OK) {
             vTaskDelay(pdMS_TO_TICKS(20));   /* the app took the speaker for itself */
         }
     }
+    free(mono);
+    free(st);
     s_done = true;
     vTaskDelete(NULL);
 }

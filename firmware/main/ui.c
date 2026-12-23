@@ -2255,8 +2255,17 @@ static void ide_redraw_all(int via)
 }
 
 /* Returns false when it can't go on (hotspot turned itself off). */
+/* "a.b.c.d" -> network order, as pf_http_last_local_ip() gives it */
+static uint32_t ip4_of(const char *s)
+{
+    unsigned a = 0, b = 0, c = 0, d = 0;
+    sscanf(s, "%u.%u.%u.%u", &a, &b, &c, &d);
+    return a | b << 8 | c << 16 | (uint32_t)d << 24;
+}
+
 static bool ide_draw_body(int via, int tick)
 {
+    static int64_t usb_wait;            /* since when the cable is not seen */
     pf_net_status_t st;
     pf_net_get_status(&st);
     pf_usb_status_t usb;
@@ -2287,6 +2296,7 @@ static bool ide_draw_body(int via, int tick)
         up = true;
     } else {
         if (usb.link_up) {
+            usb_wait = 0;
             ide_line(n++, C_DIM, "Open in a browser:");
             ide_line(n++, C_INFO, "  http://%.18s.local", st.host);
             ide_line(n++, C_FG, "  http://" PF_USB_IP);
@@ -2297,6 +2307,14 @@ static bool ide_draw_body(int via, int tick)
             ide_line(n++, C_FG, "");
             ide_line(n++, C_DIM, "Mac, Linux, iPad, Android:");
             ide_line(n++, C_DIM, "no driver needed");
+            if (!usb_wait) {
+                usb_wait = esp_timer_get_time();
+            }
+            if (esp_timer_get_time() - usb_wait > 10000000) {
+                /* some tablets only see it when it runs on the cable's power */
+                ide_line(n++, C_INFO, "Not seen? On a tablet, set");
+                ide_line(n++, C_INFO, "the power switch to OFF");
+            }
         }
     }
     while (n < LIST_ROWS - 1) {
@@ -2309,7 +2327,10 @@ static bool ide_draw_body(int via, int tick)
     if (!up) {
         status(C_DIM, via == VIA_USB ? "waiting for the computer..." : "waiting for the network...");
     } else if (last && esp_timer_get_time() - last < IDE_BROWSER_US) {
-        status(C_OK, "* browser connected");
+        uint32_t ip = pf_http_last_local_ip();
+        status(C_OK, ip == ip4_of(PF_USB_IP) ? "* browser connected (USB)"
+                     : ip == ip4_of(PF_NET_AP_IP) ? "* browser connected (hotspot)"
+                     : ip ? "* browser connected (Wi-Fi)" : "* browser connected");
     } else {
         status(C_DIM, "waiting for a browser...");
     }

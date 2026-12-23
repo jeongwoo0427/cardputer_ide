@@ -111,7 +111,7 @@ typedef struct {
     int64_t last_us;
 } peer_t;
 
-static struct {
+typedef struct {
     QueueHandle_t rxq;
     int channel;
     line_t hist[HIST];
@@ -131,10 +131,10 @@ static struct {
     int resends;
     int64_t resend_at;
     bool dirty_chat;
-} M;
+} msgr_t;
 
 /* voice: the task owns the audio; the screen and the radio feed it */
-static struct {
+typedef struct {
     volatile bool talk;             /* Tab held */
     volatile bool quit, done;
     volatile int level;             /* microphone, 0..100, for the screen */
@@ -145,7 +145,13 @@ static struct {
     char talker_name[MSG_NAME_MAX + 1];
     uint16_t next_seq;
     bool talker_on;
-} V;
+} voice_t;
+
+/* both only while Messenger is open (about 28 KB) */
+static msgr_t *s_m;
+static voice_t *s_v;
+#define M (*s_m)
+#define V (*s_v)
 
 static void news(const char *fmt, const char *who)
 {
@@ -178,7 +184,7 @@ static const uint8_t BCAST[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
 static void on_recv(const esp_now_recv_info_t *info, const uint8_t *data, int len)
 {
-    if (!M.rxq || len <= 0 || len > (int)MSG_MAX_PACKET) {
+    if (!s_m || !M.rxq || len <= 0 || len > (int)MSG_MAX_PACKET) {
         return;
     }
     rx_t r;
@@ -342,7 +348,12 @@ static void voice_task(void *arg)
 {
     tools_audio_t au = {0};
     int mode = 0;                       /* 0 nothing open, 1 microphone, 2 speaker */
-    static int16_t st[2 * MSG_VOICE_N];
+    int16_t *st = malloc(2 * MSG_VOICE_N * sizeof(int16_t));
+    if (!st) {
+        V.done = true;
+        vTaskDelete(NULL);
+        return;
+    }
     adpcm_state_t enc = {0};
     uint32_t id = esp_random();
     uint16_t seq = 0;
@@ -372,7 +383,7 @@ static void voice_task(void *arg)
         }
         if (mode == 1) {
             size_t got = 0;
-            i2s_channel_read(au.ch, st, sizeof(st), &got, 200);
+            i2s_channel_read(au.ch, st, 2 * MSG_VOICE_N * sizeof(int16_t), &got, 200);
             int16_t pcm[MSG_VOICE_N];
             int peak = 1;
             for (int i = 0; i < MSG_VOICE_N; i++) {
@@ -421,6 +432,7 @@ static void voice_task(void *arg)
     if (mode) {
         tools_audio_close(&au);
     }
+    free(st);
     V.done = true;
     vTaskDelete(NULL);
 }
@@ -638,19 +650,28 @@ static void people(void)
 void messenger_screen(void)
 {
     cfg_load();
-    memset(&M, 0, sizeof(M));
-    memset(&V, 0, sizeof(V));
+    s_m = calloc(1, sizeof(msgr_t));
+    s_v = calloc(1, sizeof(voice_t));
+    if (!s_m || !s_v) {
+        free(s_m);
+        free(s_v);
+        s_m = NULL;
+        s_v = NULL;
+        const char *l[] = {"Not enough memory"};
+        message("Messenger", l, 1, C_ERR);
+        return;
+    }
     title("Messenger");
     clear_body();
     status(C_WARN, "Starting the radio...");
     if (!radio_start()) {
         const char *l[] = {"The radio did not start", "", "Try again in a moment"};
         message("Messenger", l, 3, C_ERR);
-        return;
+        goto out;
     }
     if (xTaskCreatePinnedToCore(voice_task, "voice", 4096, NULL, 6, NULL, 1) != pdPASS) {
         radio_stop();
-        return;
+        goto out;
     }
     pf_power_hold(true);                /* messages arrive with the screen off too */
     news("Room %s: hold Tab to talk", C.room);
@@ -716,4 +737,11 @@ void messenger_screen(void)
         vTaskDelay(pdMS_TO_TICKS(10));
     }
     radio_stop();
+out:
+    if (V.done || !V.quit) {            /* the voice task (if any) is gone: free */
+        free(s_m);
+        free(s_v);
+        s_m = NULL;
+        s_v = NULL;
+    }
 }
