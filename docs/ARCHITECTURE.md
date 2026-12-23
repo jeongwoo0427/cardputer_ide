@@ -106,7 +106,7 @@ One volume for everything (`pf_board/pf_volume.c`): 0-100 in steps of 10, 0 = mu
 
 Brightness works the same way with Opt+[ / Opt+] (`pf_power_bright_step`, 10 % steps, saved with the other display settings), shown with a sun in the title bar. In Keyboard Mode (`pf_kbd_keyboard_mode`) Opt+[ ] goes to the computer as Cmd/Win+[ ] instead.
 
-Music (`ui_music.c`) plays MP3 and WAV only while it is open. `music_dec.c` turns a file into 16-bit stereo (minimp3 in `components/minimp3`, CC0, MP3 only, built -O2; WAV PCM 8/16-bit), skipping ID3 tags; an MP3's length and seek points come from its average bitrate. Opening a file reads headers only (`mp3_probe`), since the UI task has 8 KB of stack; a task on core 1 with a 24 KB stack (minimp3 keeps ~16.6 KB of scratch on the stack) does all the decoding and writes to I2S with 8 DMA buffers (46 ms at 44.1 kHz) to ride out SD reads; the UI only reads its position and a level history.
+Music (`ui_music.c`) plays MP3 and WAV only while it is open. `music_dec.c` turns a file into 16-bit stereo (minimp3 in `components/minimp3`, CC0, MP3 only, built -O2; WAV PCM 8/16-bit), skipping ID3 tags; an MP3's length and seek points come from its average bitrate. Opening a file reads headers only (`mp3_probe`), since the UI task has 8 KB of stack; a task on core 1 with a 24 KB stack (minimp3 keeps ~16.6 KB of scratch on the stack) does all the decoding and writes to I2S with 12 DMA buffers of 480 frames (130 ms at 44.1 kHz, 23 KB) to ride out SD reads, at priority 8; `i` in the player shows decoding load, the slowest read and I2S underruns (`on_send_q_ovf`). Speaker channels run with `auto_clear`, so running dry is silence, not the last buffers again; the UI only reads its position and a level history.
 
 ## Network
 

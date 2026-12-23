@@ -20,9 +20,9 @@ typedef struct {
 
 /* tx = speaker, else microphone; false with a message already shown (ttl NULL: no message) */
 bool tools_audio_open(tools_audio_t *a, bool tx, uint32_t rate, const char *ttl);
-/* the same with bufs DMA buffers of 256 frames (tools_audio_open: 4, ~23 ms at 44.1 kHz;
- * more rides out slow SD reads, at the cost of latency and 1 KB of RAM each) */
-bool tools_audio_open_ex(tools_audio_t *a, bool tx, uint32_t rate, const char *ttl, int bufs);
+/* the same with bufs DMA buffers of frames each (tools_audio_open: 4 x 256, ~23 ms at
+ * 44.1 kHz; more rides out slow SD reads, at the cost of latency and RAM: 4 bytes a frame) */
+bool tools_audio_open_ex(tools_audio_t *a, bool tx, uint32_t rate, const char *ttl, int bufs, int frames);
 void tools_audio_close(tools_audio_t *a);
 /* The speaker plays at the user's volume (Fn+[ / Fn+], Settings) and follows it while open.
  * An alarm (Clock timer) still sounds when muted, at the level from before. */

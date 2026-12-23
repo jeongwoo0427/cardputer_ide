@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.26.2
+
+- Music: much more audio buffered (130 ms at 44.1 kHz instead of 46 ms) and the player's task runs at a higher priority, against dropouts from slow SD reads.
+- Music: `i` shows how decoding keeps up: its load, the slowest read of the last second, and how often the speaker ran dry.
+- Every speaker channel now plays silence when it runs dry, instead of repeating its last buffers (a harsher noise).
+
 ## 0.26.1
 
 - Music: fixed a crash (PANIC) when an MP3 started. Opening a file decoded its first frame in the UI task, and the MP3 decoder needs about 16.6 KB of stack there, more than the UI task has (8 KB). Opening now reads the frame header only; all decoding is in the player's own task, whose stack is now 24 KB.

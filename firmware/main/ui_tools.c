@@ -194,11 +194,12 @@ static bool codec_write(i2c_master_dev_handle_t d, const uint8_t (*seq)[2], int 
     return ok;
 }
 
-static i2s_chan_handle_t i2s_open(bool tx, uint32_t rate, int bufs)
+static i2s_chan_handle_t i2s_open(bool tx, uint32_t rate, int bufs, int frames)
 {
     i2s_chan_config_t cc = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_1, I2S_ROLE_MASTER);
     cc.dma_desc_num = bufs;
-    cc.dma_frame_num = 256;
+    cc.dma_frame_num = frames;
+    cc.auto_clear = tx;                  /* run dry: silence, not the last buffers again */
     i2s_chan_handle_t ch = NULL;
     if (i2s_new_channel(&cc, tx ? &ch : NULL, tx ? NULL : &ch) != ESP_OK) {
         return NULL;
@@ -276,10 +277,10 @@ void tools_audio_alarm(tools_audio_t *a)
 
 bool tools_audio_open(tools_audio_t *a, bool tx, uint32_t rate, const char *ttl)
 {
-    return tools_audio_open_ex(a, tx, rate, ttl, 4);
+    return tools_audio_open_ex(a, tx, rate, ttl, 4, 256);
 }
 
-bool tools_audio_open_ex(tools_audio_t *a, bool tx, uint32_t rate, const char *ttl, int bufs)
+bool tools_audio_open_ex(tools_audio_t *a, bool tx, uint32_t rate, const char *ttl, int bufs, int frames)
 {
     memset(a, 0, sizeof(*a));
     a->tx = tx;
@@ -288,7 +289,7 @@ bool tools_audio_open_ex(tools_audio_t *a, bool tx, uint32_t rate, const char *t
     bool ok = a->codec && (tx ? codec_write(a->codec, SPK_ON, sizeof(SPK_ON) / 2)
                               : codec_write(a->codec, MIC_ON, sizeof(MIC_ON) / 2));
     if (ok) {
-        a->ch = i2s_open(tx, rate, bufs);
+        a->ch = i2s_open(tx, rate, bufs, frames);
         ok = a->ch != NULL;
     }
     if (ok && tx) {

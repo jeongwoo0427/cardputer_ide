@@ -4,7 +4,7 @@
  *
  *   list     Enter: play from here     Esc: back
  *   player   Enter / Space: pause      < >: back / forward 10 s      ; .: previous / next
- *            r: repeat (off, all, one)  Esc: back to the list
+ *            r: repeat (off, all, one)  i: decoding stats  Esc: back to the list
  *   The one volume: Fn+[ / Fn+] (pf_volume), anywhere.
  *
  * A task on core 1 decodes (music_dec.c: minimp3, ~16.6 KB of stack) and writes to I2S; the
@@ -57,6 +57,9 @@ typedef struct {
     volatile bool quit, done, paused;
     volatile int seek_ms;            /* -1: none */
     volatile uint32_t pos_ms;
+    /* how it keeps up ('i' shows it): decoding time per audio time, the slowest read, dry runs */
+    volatile int load_pct, worst_ms;
+    volatile uint32_t underruns;
     uint8_t hist[HIST];              /* level history, 0..GRAPH_H/2, a ring */
     volatile int hist_head;
     int16_t buf[2 * CHUNK];
@@ -127,6 +130,15 @@ static void shown_name(char *out, size_t n, const char *s)
 
 /* ---------- the audio task ---------- */
 
+/* I2S ran out of samples (the DMA sent a buffer that wasn't refilled) */
+static bool on_underrun(i2s_chan_handle_t h, i2s_event_data_t *e, void *ctx)
+{
+    if (s_mu) {
+        s_mu->underruns++;
+    }
+    return false;
+}
+
 /* a peak (0..32767) as a height: -42..0 dBFS over 0..GRAPH_H/2, so quiet music shows too */
 static uint8_t level_px(int peak)
 {
@@ -145,6 +157,8 @@ static void audio_task(void *arg)
 {
     int col_peak = 0, col_frames = 0;
     const int per_col = M.rate / 22;                  /* about 22 columns a second */
+    int64_t busy = 0, worst = 0;
+    int win = 0;                                      /* frames in this second */
     while (!M.quit) {
         int seek = M.seek_ms;
         if (seek >= 0) {
@@ -158,9 +172,20 @@ static void audio_task(void *arg)
             i2s_channel_write(M.au.ch, M.buf, sizeof(M.buf), &w, 200);
             continue;
         }
+        int64_t t0 = esp_timer_get_time();
         int n = mdec_read(M.dec, M.buf, CHUNK);
+        int64_t dt = esp_timer_get_time() - t0;
         if (n <= 0) {
             break;
+        }
+        busy += dt;
+        worst = dt > worst ? dt : worst;
+        win += n;
+        if (win >= M.rate) {                          /* each second of audio */
+            M.load_pct = (int)(busy * M.rate / 10000 / win);
+            M.worst_ms = (int)(worst / 1000);
+            busy = worst = 0;
+            win = 0;
         }
         for (int i = 0; i < 2 * n; i++) {
             int v = M.buf[i] < 0 ? -M.buf[i] : M.buf[i];
@@ -217,20 +242,28 @@ static bool start_track(int i, char *err, size_t n)
     }
     if (M.rate != mdec_rate(M.dec)) {
         close_audio();
-        if (!tools_audio_open_ex(&M.au, true, (uint32_t)mdec_rate(M.dec), NULL, 8)) {
+        /* 12 x 480 frames: 130 ms at 44.1 kHz in DMA (23 KB), so a slow SD read or a long
+         * frame doesn't run the speaker dry */
+        if (!tools_audio_open_ex(&M.au, true, (uint32_t)mdec_rate(M.dec), NULL, 12, 480)) {
             snprintf(err, n, "The speaker did not start");
             mdec_close(M.dec);
             M.dec = NULL;
             return false;
         }
         M.rate = mdec_rate(M.dec);
+        i2s_event_callbacks_t cb = {.on_send_q_ovf = on_underrun};
+        i2s_channel_disable(M.au.ch);
+        i2s_channel_register_event_callback(M.au.ch, &cb, NULL);
+        i2s_channel_enable(M.au.ch);
     }
     memset(M.hist, 0, sizeof(M.hist));
     M.hist_head = 0;
     M.quit = M.done = false;
     M.seek_ms = -1;
     M.pos_ms = 0;
-    if (xTaskCreatePinnedToCore(audio_task, "music", TASK_STACK, NULL, 6, &M.task, 1) != pdPASS) {
+    M.load_pct = M.worst_ms = 0;
+    M.underruns = 0;
+    if (xTaskCreatePinnedToCore(audio_task, "music", TASK_STACK, NULL, 8, &M.task, 1) != pdPASS) {
         M.task = NULL;
         snprintf(err, n, "Not enough memory");
         mdec_close(M.dec);
@@ -282,9 +315,23 @@ static void draw_track(int i)
     }
 }
 
+static bool s_stats;                 /* 'i': how decoding keeps up, in place of the info line */
+
+static void draw_stats(void)
+{
+    char s[48];
+    snprintf(s, sizeof(s), "decode %d%%  slowest %d ms  dry %lu", M.load_pct, M.worst_ms,
+             (unsigned long)M.underruns);
+    pf_ui_text_center(INFO_Y, &pf_font_xs, M.underruns ? C_WARN : C_OK, C_BG, s);
+}
+
 static void draw_info(int i)
 {
     char info[48];
+    if (s_stats) {
+        draw_stats();
+        return;
+    }
     if (M.dec) {
         int r = mdec_rate(M.dec);
         snprintf(info, sizeof(info), "%d/%d  %s  %d kbps  %d.%d kHz  %s", i + 1, M.n,
@@ -330,6 +377,9 @@ static void draw_live(bool paused, int rep)
         h[i] = M.hist[(head + i) % HIST];
     }
     pf_ui_render(GRAPH_Y, GRAPH_H + 1, graph_cb, h);
+    if (s_stats) {
+        draw_stats();
+    }
     /* progress */
     uint32_t pos = M.pos_ms, len = M.dec ? mdec_len_ms(M.dec) : 0;
     if (pos > len) {
@@ -437,6 +487,9 @@ static void player(int i)
             next = (i + 1) % M.n;
         } else if (k.key == 'r' || k.key == 'R') {
             rep = (rep + 1) % 3;
+        } else if (k.key == 'i' || k.key == 'I') {
+            s_stats = !s_stats;
+            draw_info(i);
         }
         if (next >= 0) {
             stop_track();
