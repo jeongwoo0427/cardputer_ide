@@ -21,6 +21,7 @@
 #include "pf_font.h"
 #include "pf_runner.h"
 #include "clock_zones.h"
+#include "app_cfg.h"
 #include "ui_priv.h"
 #include "ui_tools.h"
 
@@ -144,31 +145,19 @@ static void body_clear(void)
 static bool s_12h;
 static char s_world[96];
 
+/* CardputerIDE/config/clock.txt: hour12, cities */
 static void settings_load(void)
 {
-    nvs_handle_t h;
-    uint8_t v = 0;
-    size_t n = sizeof(s_world);
-    strlcpy(s_world, "London,New York,Tokyo,Sydney", sizeof(s_world));
-    if (nvs_open("cide", NVS_READONLY, &h) == ESP_OK) {
-        nvs_get_u8(h, "clock12", &v);
-        if (nvs_get_str(h, "world", s_world, &n) != ESP_OK) {
-            strlcpy(s_world, "London,New York,Tokyo,Sydney", sizeof(s_world));
-        }
-        nvs_close(h);
+    if (!appcfg_get("clock", "cities", s_world, sizeof(s_world))) {
+        strlcpy(s_world, "London,New York,Tokyo,Sydney", sizeof(s_world));
     }
-    s_12h = v;
+    s_12h = appcfg_get_int("clock", "hour12", 0) != 0;
 }
 
 static void settings_save(void)
 {
-    nvs_handle_t h;
-    if (nvs_open("cide", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_u8(h, "clock12", s_12h);
-        nvs_set_str(h, "world", s_world);
-        nvs_commit(h);
-        nvs_close(h);
-    }
+    appcfg_set_int("clock", "hour12", s_12h);
+    appcfg_set("clock", "cities", s_world);
 }
 
 /* ---------- Clock ---------- */

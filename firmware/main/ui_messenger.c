@@ -29,6 +29,7 @@
 #include "pf_font.h"
 #include "pf_net.h"
 #include "msg_proto.h"
+#include "app_cfg.h"
 #include "ui_priv.h"
 #include "ui_tools.h"
 
@@ -58,35 +59,25 @@ static void cfg_load(void)
     snprintf(C.name, sizeof(C.name), "Cardputer%02X", mac[5]);
     snprintf(C.room, sizeof(C.room), "lobby");
     C.channel = 1;
-    nvs_handle_t h;
-    if (nvs_open("cide", NVS_READONLY, &h) == ESP_OK) {
-        size_t n = sizeof(C.name);
-        char tmp[20];
-        if (nvs_get_str(h, "msg_name", tmp, &n) == ESP_OK && tmp[0]) {
-            snprintf(C.name, sizeof(C.name), "%s", tmp);
-        }
-        n = sizeof(tmp);
-        if (nvs_get_str(h, "msg_room", tmp, &n) == ESP_OK && tmp[0]) {
-            snprintf(C.room, sizeof(C.room), "%s", tmp);
-        }
-        uint8_t ch;
-        if (nvs_get_u8(h, "msg_ch", &ch) == ESP_OK && ch >= 1 && ch <= 13) {
-            C.channel = ch;
-        }
-        nvs_close(h);
+    /* CardputerIDE/config/messenger.txt: name, room, channel */
+    char tmp[20];
+    if (appcfg_get("messenger", "name", tmp, sizeof(tmp)) && tmp[0]) {
+        snprintf(C.name, sizeof(C.name), "%.12s", tmp);
+    }
+    if (appcfg_get("messenger", "room", tmp, sizeof(tmp)) && tmp[0]) {
+        snprintf(C.room, sizeof(C.room), "%.16s", tmp);
+    }
+    int ch = appcfg_get_int("messenger", "channel", 1);
+    if (ch >= 1 && ch <= 13) {
+        C.channel = (uint8_t)ch;
     }
 }
 
 static void cfg_save(void)
 {
-    nvs_handle_t h;
-    if (nvs_open("cide", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_str(h, "msg_name", C.name);
-        nvs_set_str(h, "msg_room", C.room);
-        nvs_set_u8(h, "msg_ch", C.channel);
-        nvs_commit(h);
-        nvs_close(h);
-    }
+    appcfg_set("messenger", "name", C.name);
+    appcfg_set("messenger", "room", C.room);
+    appcfg_set_int("messenger", "channel", C.channel);
 }
 
 /* ---------- state ---------- */

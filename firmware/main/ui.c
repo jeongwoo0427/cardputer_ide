@@ -39,6 +39,7 @@
 #include <stdarg.h>
 #include "esp_log.h"
 #include "icons.h"
+#include "app_cfg.h"
 #include "ui_priv.h"
 
 static const char *TAG = "ui";
@@ -642,9 +643,8 @@ again:
  * My apps  installed in CardputerIDE/apps, newest first (the WebIDE writes "installed"
  *          into <id>.json; else the file's time)
  * Either section can be rearranged (Tab > Move), and any app pinned to the home screen
- * (Tab > Pin). The layout is kept in NVS (cide / apps_layout):
- *     S:<id>,<id>,...   system order        U:<id>,...   my apps order
- *     P:<S|U><id>,...   pinned, in home order
+ * (Tab > Pin). The layout is kept on the SD card, in CardputerIDE/config/apps.txt:
+ *     system = <id>,<id>,...   mine = <id>,...   pins = <S|U><id>,... (home order)
  */
 
 typedef void (*sys_fn_t)(void);
@@ -701,20 +701,26 @@ typedef struct {
     uint8_t slot_age[G_CACHE];
 } grid_t;
 
-/* ---- layout (NVS) ---- */
+/* ---- layout: CardputerIDE/config/apps.txt (system / mine / pins), with the apps on the card ---- */
 
 #define LAYOUT_MAX 1600
+static const char *layout_key(char tag)
+{
+    return tag == 'S' ? "system" : tag == 'U' ? "mine" : "pins";
+}
+
+/* "S:a,b\nU:c\nP:Sx\n", as the code below reads it */
 static char *layout_load(void)
 {
     char *s = calloc(1, LAYOUT_MAX);
-    nvs_handle_t h;
-    size_t n = LAYOUT_MAX;
-    if (s && nvs_open("cide", NVS_READONLY, &h) == ESP_OK) {
-        if (nvs_get_str(h, "apps_layout", s, &n) != ESP_OK) {
-            s[0] = 0;
+    char *v = malloc(LAYOUT_MAX);
+    size_t o = 0;
+    for (const char *t = "SUP"; s && v && *t; t++) {
+        if (appcfg_get("apps", layout_key(*t), v, LAYOUT_MAX) && v[0]) {
+            o += snprintf(s + o, LAYOUT_MAX - o, "%c:%s\n", *t, v);
         }
-        nvs_close(h);
     }
+    free(v);
     return s;
 }
 
@@ -733,34 +739,7 @@ static void layout_line(const char *lay, char tag, char *out, size_t n)
 
 static void layout_set_line(char tag, const char *val)
 {
-    char *lay = layout_load();
-    if (!lay) {
-        return;
-    }
-    char *out = calloc(1, LAYOUT_MAX);
-    if (!out) {
-        free(lay);
-        return;
-    }
-    size_t o = 0;
-    for (const char *p = lay; *p;) {
-        size_t l = strcspn(p, "\n");
-        if (!(p[0] == tag && p[1] == ':') && l) {
-            o += snprintf(out + o, LAYOUT_MAX - o, "%.*s\n", (int)l, p);
-        }
-        p += l + (p[l] == '\n');
-    }
-    if (val && *val) {
-        snprintf(out + o, LAYOUT_MAX - o, "%c:%s\n", tag, val);
-    }
-    nvs_handle_t h;
-    if (nvs_open("cide", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_str(h, "apps_layout", out);
-        nvs_commit(h);
-        nvs_close(h);
-    }
-    free(out);
-    free(lay);
+    appcfg_set("apps", layout_key(tag), val ? val : "");
 }
 
 /* position of id in a comma list, -1 if not there */

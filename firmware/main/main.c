@@ -27,6 +27,7 @@
 #include "esp_wifi.h"
 #include "device_api.h"
 #include "settings_backup.h"
+#include "app_cfg.h"
 #include "pf_runner.h"
 #include "pf_ui.h"
 #include "pf_wasm.h"
@@ -182,6 +183,9 @@ void app_main(void)
         settings_backup_restore();   /* settings wiped by another firmware: back from the SD card */
     }
     pf_net_start();   /* settings in NVS "cide"; imports an old SD wifi.txt once */
+    if (ctx.sd_ok) {
+        appcfg_migrate();            /* apps' settings: NVS -> CardputerIDE/config/ (once, before 0.24) */
+    }
     mem("net");
     pf_power_set_pre_sleep(before_sleep);
     pf_power_set_state_cb(on_screen);

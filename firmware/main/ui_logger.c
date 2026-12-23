@@ -28,6 +28,7 @@
 #include "nvs.h"
 #include "board_pins.h"
 #include "pf_board.h"
+#include "app_cfg.h"
 #include "ui_priv.h"
 #include "ui_tools.h"
 
@@ -53,27 +54,40 @@ typedef struct {
 
 static log_cfg_t s_cfg = {.on = {1, 1, 0, 0, 0}, .grove = GROVE_OFF, .every = 3};
 
+/* CardputerIDE/config/logger.txt: battery chip motion sound wifi = on/off, grove, every_ms */
+static const char *const CFG_ON[G_N] = {"battery", "chip", "motion", "sound", "wifi"};
+static const char *const CFG_GROVE[GROVE_N] = {"off", "env", "volts"};
+
 static void cfg_load(void)
 {
-    nvs_handle_t h;
-    if (nvs_open("cide", NVS_READONLY, &h) == ESP_OK) {
-        log_cfg_t c;
-        size_t n = sizeof(c);
-        if (nvs_get_blob(h, "log_cfg", &c, &n) == ESP_OK && n == sizeof(c) && c.every < N_EVERY && c.grove < GROVE_N) {
-            s_cfg = c;
+    char v[16];
+    for (int i = 0; i < G_N; i++) {
+        if (appcfg_get("logger", CFG_ON[i], v, sizeof(v))) {
+            s_cfg.on[i] = !strcmp(v, "on");
         }
-        nvs_close(h);
+    }
+    if (appcfg_get("logger", "grove", v, sizeof(v))) {
+        for (int i = 0; i < GROVE_N; i++) {
+            if (!strcmp(v, CFG_GROVE[i])) {
+                s_cfg.grove = i;
+            }
+        }
+    }
+    int ms = appcfg_get_int("logger", "every_ms", EVERY_MS[s_cfg.every]);
+    for (int i = 0; i < N_EVERY; i++) {
+        if (EVERY_MS[i] == ms) {
+            s_cfg.every = i;
+        }
     }
 }
 
 static void cfg_save(void)
 {
-    nvs_handle_t h;
-    if (nvs_open("cide", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_blob(h, "log_cfg", &s_cfg, sizeof(s_cfg));
-        nvs_commit(h);
-        nvs_close(h);
+    for (int i = 0; i < G_N; i++) {
+        appcfg_set("logger", CFG_ON[i], s_cfg.on[i] ? "on" : "off");
     }
+    appcfg_set("logger", "grove", CFG_GROVE[s_cfg.grove]);
+    appcfg_set_int("logger", "every_ms", EVERY_MS[s_cfg.every]);
 }
 
 /* ---------- sensors ---------- */

@@ -78,6 +78,12 @@ Signals are 3.3 V. The header's SPI pins are shared with the SD card and its I2C
 
 Flash (`firmware/partitions.csv`): NVS, two 3.5 MB app slots for over-the-air updates (a new image that fails within 20 seconds rolls back), and a core dump partition.
 
+Where settings go:
+
+- **The Cardputer's own settings** (Wi-Fi networks, web password, display, power, time zone, host name, USB, auto start): NVS, namespace `cide`, so they work without a card. `settings_backup.c` copies them (not the web password) to `CardputerIDE/device-settings.txt` and puts them back when NVS is empty.
+- **Apps' settings** (apps order and pins, Clock, Logger, Messenger, Remote, Synth): the SD card, `CardputerIDE/config/<app>.txt`, `key = value` lines (`app_cfg.c`). Versions before 0.24 kept them in NVS; they are moved to the card once.
+- **What you make** (apps, projects, recordings, logs, sounds): the SD card.
+
 SD card, `CardputerIDE/`:
 
 | Path | Contents |
@@ -90,6 +96,8 @@ SD card, `CardputerIDE/`:
 | `logs/`, `recordings/` | files written by the Tools |
 | `calc/` | Calculator history, variables and last values |
 | `remotes/` | Remote: one file a remote, its learned buttons |
+| `config/` | apps' settings, one `<app>.txt` each |
+| `device-settings.txt` | a copy of the Cardputer's own settings (NVS) |
 
 ## Network
 

@@ -29,6 +29,7 @@
 #include "nvs.h"
 #include "pf_font.h"
 #include "pf_synth.h"
+#include "app_cfg.h"
 #include "ui_priv.h"
 #include "ui_tools.h"
 
@@ -207,20 +208,15 @@ static bool load_sound_named(const char *name)
     return false;
 }
 
+/* CardputerIDE/config/synth.txt: volume */
 static void settings(bool save)
 {
-    nvs_handle_t h;
-    if (nvs_open("cide", save ? NVS_READWRITE : NVS_READONLY, &h) != ESP_OK) {
-        return;
-    }
-    uint8_t v = (uint8_t)A.vol;
     if (save) {
-        nvs_set_u8(h, "synth_vol", v);
-        nvs_commit(h);
-    } else if (nvs_get_u8(h, "synth_vol", &v) == ESP_OK && v <= 100) {
-        A.vol = v;
+        appcfg_set_int("synth", "volume", A.vol);
+    } else {
+        int v = appcfg_get_int("synth", "volume", A.vol);
+        A.vol = v < 0 ? 0 : v > 100 ? 100 : v;
     }
-    nvs_close(h);
 }
 
 /* ---------- the keyboard as a piano ---------- */

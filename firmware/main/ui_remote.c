@@ -21,6 +21,7 @@
 #include "freertos/task.h"
 #include "nvs.h"
 #include "pf_appapi.h"
+#include "app_cfg.h"
 #include "ui_priv.h"
 
 #define REMOTE_DIR  "/sdcard/CardputerIDE/remotes"
@@ -45,27 +46,16 @@ static int s_nbtn;
 static const int PINS[] = {1, 2, 3, 4, 5, 6, 13, 15};
 #define NPINS ((int)(sizeof(PINS) / sizeof(PINS[0])))
 
-/* ---- receiver pin, kept in NVS ---- */
+/* ---- receiver pin: CardputerIDE/config/remote.txt, rx_pin ---- */
 
 static int rx_pin(void)
 {
-    nvs_handle_t h;
-    int8_t v = 1;
-    if (nvs_open("cide", NVS_READONLY, &h) == ESP_OK) {
-        nvs_get_i8(h, "ir_rx_pin", &v);
-        nvs_close(h);
-    }
-    return v;
+    return appcfg_get_int("remote", "rx_pin", 1);
 }
 
 static void set_rx_pin(int pin)
 {
-    nvs_handle_t h;
-    if (nvs_open("cide", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_i8(h, "ir_rx_pin", (int8_t)pin);
-        nvs_commit(h);
-        nvs_close(h);
-    }
+    appcfg_set_int("remote", "rx_pin", pin);
 }
 
 /* ---- files ---- */

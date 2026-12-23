@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.24.0
+
+- Apps' settings now live on the SD card, in `CardputerIDE/config/<app>.txt` (`key = value` lines you can read and edit): apps order and home pins, Clock, Logger, Messenger, Remote and Synth. They are moved from the Cardputer's flash once, on the first start of this version.
+- The Cardputer's own settings (Wi-Fi, web password, display, power, time zone, USB, auto start) stay in its flash, with the copy on the SD card as before.
+
 ## 0.23.2
 
 - Settings survive a reinstall: the Cardputer copies its settings (Wi-Fi networks, time zone, display, Apps order and pins, Clock, Logger, Messenger, Synth...) to `CardputerIDE/device-settings.txt` on the SD card when they change, and restores them at start when it has none (for example after another firmware wiped them). The file holds the Wi-Fi passwords in plain text; the web password is not copied

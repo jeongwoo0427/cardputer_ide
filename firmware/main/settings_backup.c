@@ -30,7 +30,11 @@ static const char *TAG = "settings";
 /* not copied: the web password, and flags meant for a single boot */
 static bool skipped(const char *key)
 {
-    static const char *const SKIP[] = {"webpass", "drive_boot", "usb_once"};
+    /* apps' settings live in CardputerIDE/config/ since 0.24 (app_cfg.c);
+       a backup written by 0.23 must not bring them back into NVS */
+    static const char *const SKIP[] = {"webpass", "drive_boot", "usb_once",
+                                       "apps_layout", "clock12", "world", "log_cfg", "msg_name",
+                                       "msg_room", "msg_ch", "synth_vol", "ir_rx_pin"};
     for (size_t i = 0; i < sizeof(SKIP) / sizeof(SKIP[0]); i++) {
         if (!strcmp(key, SKIP[i])) {
             return true;
