@@ -4,6 +4,7 @@
 #include <string.h>
 #include <strings.h>
 #include "minimp3.h"
+#include "minimp3_probe.h"
 #include "music_dec.h"
 
 #define IN_SIZE 6144                 /* MP3 input: a few frames (the largest is 1441 bytes) */
@@ -177,11 +178,22 @@ static bool open_mp3(music_dec_t *d, char *err, size_t n)
     d->pos = d->data_start;
     fseek(d->f, d->pos, SEEK_SET);
     mp3dec_init(&d->dec);
-    if (!mp3_next(d)) {
-        snprintf(err, n, "MP3: no sound found");
-        return false;
+    /* the first frame's header only: decoding needs ~16 KB of stack, and this may run in
+     * the UI task (8 KB); the first decode is in the reading task */
+    for (int tries = 0; tries < 16; tries++) {
+        mp3_fill(d);
+        int at = mp3_probe(d->in, d->in_len, &d->rate, &d->ch, &d->first_kbps);
+        if (at >= 0) {
+            d->in_off = at;
+            return true;
+        }
+        if (d->pos >= d->data_end) {
+            break;
+        }
+        d->in_off = d->in_len > 3 ? d->in_len - 3 : 0;   /* keep a split header's start */
     }
-    return true;
+    snprintf(err, n, "MP3: no sound found");
+    return false;
 }
 
 /* ---------- API ---------- */

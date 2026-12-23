@@ -9,7 +9,8 @@
 
 typedef struct music_dec music_dec_t;
 
-/** Open a file; NULL with a reason in err (short, for the screen). */
+/** Open a file; NULL with a reason in err (short, for the screen). Light on stack: it reads
+ *  headers only. mdec_read / mdec_seek_ms decode, and need ~17 KB of stack for an MP3. */
 music_dec_t *mdec_open(const char *path, char *err, size_t n);
 void mdec_close(music_dec_t *d);
 /** Up to max frames of interleaved stereo (L, R); 0 at the end, < 0 on a read error. */

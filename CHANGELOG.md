@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.26.1
+
+- Music: fixed a crash (PANIC) when an MP3 started. Opening a file decoded its first frame in the UI task, and the MP3 decoder needs about 16.6 KB of stack there, more than the UI task has (8 KB). Opening now reads the frame header only; all decoding is in the player's own task, whose stack is now 24 KB.
+
 ## 0.26.0
 
 - Music app: plays MP3 and WAV files from `CardputerIDE/music` (made at start), in name order. Enter or Space pauses, < > jump 10 s, ; . previous / next, r repeats (off, all, one); a scrolling level graph and progress. MP3 at 8-48 kHz, mono or stereo, any bitrate (ID3 tags skipped); WAV PCM 8 or 16 bit. Plays only while it is open. Files opens .mp3 / .wav files in it too (the folder becomes the list).

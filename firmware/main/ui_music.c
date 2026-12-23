@@ -7,8 +7,9 @@
  *            r: repeat (off, all, one)  Esc: back to the list
  *   The one volume: Fn+[ / Fn+] (pf_volume), anywhere.
  *
- * A task on core 1 decodes (music_dec.c: minimp3, ~16 KB of stack) and writes to I2S; the
- * UI task only reads its position and level. Track changes stop the task first.
+ * A task on core 1 decodes (music_dec.c: minimp3, ~16.6 KB of stack) and writes to I2S; the
+ * UI task (8 KB of stack: it must never decode) opens files, reading headers only, and reads
+ * the task's position and level. Track changes stop the task first.
  */
 #include <dirent.h>
 #include <stdio.h>
@@ -31,7 +32,7 @@
 #define MAX_TRACKS 256
 #define CHUNK      256               /* frames a write */
 #define HIST       220               /* level history columns */
-#define TASK_STACK (20 * 1024)
+#define TASK_STACK (24 * 1024)       /* minimp3 alone takes ~16.6 KB (mp3dec_decode_frame) */
 
 /* screen */
 #define NAME_Y   16
