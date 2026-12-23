@@ -30,6 +30,7 @@ Updates: **Settings → Check for updates** on the Cardputer.
 ## Troubleshooting
 
 - **A tablet or phone does not see the Cardputer on USB** (WebIDE over USB, Keyboard Mode, USB drive): set the Cardputer's power switch to **OFF** so it runs on the cable's power, then plug it in. Some Android tablets only take the host role then; computers work either way. A USB-C OTG adapter (to USB-A) on the tablet may help too.
+- **Installed another firmware and came back?** Everything on the SD card is still there (apps, projects, sounds, logs). The Cardputer's own settings (Wi-Fi networks, time zone, display, pins, ...) are copied to `CardputerIDE/device-settings.txt` on the SD card whenever they change, and put back by themselves when the Cardputer starts with none. That file holds the Wi-Fi passwords in plain text; the web password is not in it.
 - **The WebIDE opens although the Cardputer says it waits for the cable**: the browser reached it over Wi-Fi (the WebIDE answers on Wi-Fi and USB alike). The status line shows the way: `browser connected (USB / Wi-Fi / hotspot)`.
 
 ## Documentation

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.23.2
+
+- Settings survive a reinstall: the Cardputer copies its settings (Wi-Fi networks, time zone, display, Apps order and pins, Clock, Logger, Messenger, Synth...) to `CardputerIDE/device-settings.txt` on the SD card when they change, and restores them at start when it has none (for example after another firmware wiped them). The file holds the Wi-Fi passwords in plain text; the web password is not copied
+- The SD card was never erased by an install or reinstall; the install page now says so correctly (Erase device clears only the settings inside the Cardputer)
+
 ## 0.23.1
 
 - About 37 KB more free memory: Messenger and Synth keep their buffers only while they are open (0.22 and 0.23 held them all the time)

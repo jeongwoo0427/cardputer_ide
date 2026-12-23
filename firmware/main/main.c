@@ -26,6 +26,7 @@
 #include "pf_update.h"
 #include "esp_wifi.h"
 #include "device_api.h"
+#include "settings_backup.h"
 #include "pf_runner.h"
 #include "pf_ui.h"
 #include "pf_wasm.h"
@@ -177,6 +178,9 @@ void app_main(void)
         ESP_LOGE(TAG, "no SD card: apps live on the SD card (Wi-Fi still works)");
     }
     pf_http_set_extra(device_api_register);   /* /device: settings for the web IDE */
+    if (ctx.sd_ok) {
+        settings_backup_restore();   /* settings wiped by another firmware: back from the SD card */
+    }
     pf_net_start();   /* settings in NVS "cide"; imports an old SD wifi.txt once */
     mem("net");
     pf_power_set_pre_sleep(before_sleep);
@@ -204,5 +208,8 @@ void app_main(void)
     }
     mem("boot done");
     ESP_LOGI(TAG, "boot done, entering menu");
+    if (ctx.sd_ok) {
+        settings_backup_start();     /* keeps CardputerIDE/device-settings.txt up to date */
+    }
     ui_run(&ctx);
 }
