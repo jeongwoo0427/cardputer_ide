@@ -1,0 +1,35 @@
+{
+ "version": "0.26.2",
+ "firmware": {
+  "file": "cardputer_ide.bin",
+  "size": 2231344,
+  "sha256": "5ef0c54f320020059d253519889095590720316b8df1941bed8e3d0477c9c35a"
+ },
+ "www": [
+  {
+   "file": "app.js.gz",
+   "size": 306531,
+   "sha256": "fd03b4260a8054ea1669481e15bc5d229b5f0b8489c5fabc8276ece28d291a87"
+  },
+  {
+   "file": "index.html.gz",
+   "size": 3325,
+   "sha256": "8048c8b8290fd8e6742d064048bce9ab900dfac6fac08f089af019a6d946e383"
+  },
+  {
+   "file": "style.css.gz",
+   "size": 6992,
+   "sha256": "71fd9d761c6dc329e3fb8b8fc9c9dd8ba708d836685b0904e382a64fdb561f98"
+  },
+  {
+   "file": "toolchain.bin.gz",
+   "size": 294012,
+   "sha256": "51c8a8da2808a2a842b54f975f0403c50db8344f67cf0b1622ffd447ed386e00"
+  },
+  {
+   "file": "worker.js.gz",
+   "size": 4954,
+   "sha256": "334e562cf73df10534e0fd0b1fe53f5fbaccd3ad74b449fb12989bc15b382831"
+  }
+ ]
+}

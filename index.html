@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20viewBox%3D%220%200%2032%2032%22%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%3E%3Crect%20x%3D%222%22%20y%3D%225%22%20width%3D%2228%22%20height%3D%2222%22%20rx%3D%224%22%20fill%3D%22%23e87518%22/%3E%3Crect%20x%3D%225%22%20y%3D%228%22%20width%3D%2222%22%20height%3D%2210%22%20rx%3D%221.5%22%20fill%3D%22%2314161d%22/%3E%3Cpath%20d%3D%22M11%2011l-2.5%202%202.5%202M21%2011l2.5%202-2.5%202M17.5%2010.5l-3%205%22%20fill%3D%22none%22%20stroke%3D%22%23ffb46b%22%20stroke-width%3D%221.4%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22/%3E%3Cg%20fill%3D%22%2314161d%22%20opacity%3D%22.55%22%3E%3Crect%20x%3D%226%22%20y%3D%2220%22%20width%3D%223%22%20height%3D%222%22%20rx%3D%22.5%22/%3E%3Crect%20x%3D%2210.5%22%20y%3D%2220%22%20width%3D%223%22%20height%3D%222%22%20rx%3D%22.5%22/%3E%3Crect%20x%3D%2215%22%20y%3D%2220%22%20width%3D%223%22%20height%3D%222%22%20rx%3D%22.5%22/%3E%3Crect%20x%3D%2219.5%22%20y%3D%2220%22%20width%3D%223%22%20height%3D%222%22%20rx%3D%22.5%22/%3E%3Crect%20x%3D%2224%22%20y%3D%2220%22%20width%3D%222%22%20height%3D%222%22%20rx%3D%22.5%22/%3E%3Crect%20x%3D%228%22%20y%3D%2223%22%20width%3D%2216%22%20height%3D%221.6%22%20rx%3D%22.5%22/%3E%3C/g%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install CardputerIDE — Cardputer ADV</title>
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+<style>
+  :root { --bg:#14161d; --card:#1d2029; --fg:#e7e9ee; --dim:#9aa0ad; --acc:#e87518; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.6 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Segoe UI", sans-serif; }
+  main { max-width: 680px; margin: 0 auto; padding: 48px 22px 80px; }
+  h1 { font-size: 36px; margin: 0; display: flex; align-items: center; gap: 14px; } h1 svg { width: 60px; height: 60px; }
+  .sub { color: var(--dim); margin: 4px 0 32px; }
+  .card { background: var(--card); border-radius: 14px; padding: 22px 24px; margin: 16px 0; }
+  .card h2 { font-size: 17px; margin: 0 0 10px; }
+  ol { padding-left: 20px; margin: 0; } li { margin: 6px 0; }
+  code { background:#2a2e3a; padding: 1px 6px; border-radius: 4px; font-size: 14px; }
+  .ver { color: var(--dim); font-size: 14px; }
+  esp-web-install-button button[slot=activate] { background: var(--acc); color: #fff; border: 0; border-radius: 10px;
+    font-size: 18px; font-weight: 600; padding: 14px 28px; cursor: pointer; }
+  .warn { color: #f5c26b; font-size: 14px; }
+  a { color: #6cb6ff; }
+</style>
+</head>
+<body>
+<main>
+  <h1><svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg"><rect x="2" y="5" width="28" height="22" rx="4" fill="#e87518"/><rect x="5" y="8" width="22" height="10" rx="1.5" fill="#14161d"/><path d="M11 11l-2.5 2 2.5 2M21 11l2.5 2-2.5 2M17.5 10.5l-3 5" fill="none" stroke="#ffb46b" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><g fill="#14161d" opacity=".55"><rect x="6" y="20" width="3" height="2" rx=".5"/><rect x="10.5" y="20" width="3" height="2" rx=".5"/><rect x="15" y="20" width="3" height="2" rx=".5"/><rect x="19.5" y="20" width="3" height="2" rx=".5"/><rect x="24" y="20" width="2" height="2" rx=".5"/><rect x="8" y="23" width="16" height="1.6" rx=".5"/></g></svg><span>CardputerIDE</span></h1>
+  <div class="sub">Build and run C and Python apps on the M5Stack Cardputer ADV · <span class="ver" id="ver"></span></div>
+
+  <div class="card">
+    <h2>1. Install (once)</h2>
+    <p>You need a computer (Mac, Windows or Linux) with Chrome or Edge.</p>
+    <ol>
+      <li>Switch the Cardputer off with the power switch on its side. Unplug the USB cable if it is connected.</li>
+      <li><b>Hold the G0 (Go) button</b> while you plug the USB-C cable into the computer, then let go after a second.
+        The screen stays dark — that's expected (it is waiting to be flashed).</li>
+      <li>Click the button below → pick the Cardputer's port (<i>USB JTAG/serial debug unit</i>) → <b>Install</b>.</li>
+      <li>When it finishes, unplug the cable and switch the power off and on. The menu after the logo means it's installed.</li>
+    </ol>
+    <p style="margin:18px 0 6px">
+      <esp-web-install-button manifest="latest/install.json">
+        <button slot="activate">Install on Cardputer</button>
+        <span slot="unsupported">This browser can't install over USB. Open this page in Chrome or Edge on a computer.</span>
+        <span slot="not-allowed">Installing works only from an https address.</span>
+      </esp-web-install-button>
+    </p>
+    <div class="warn">Already running CardputerIDE? You don't need this page — update with <b>Settings → Check for updates</b> on the Cardputer.
+      To reinstall anyway, connect while holding G0 as in steps 1–2, or pick <b>Settings → Reboot to USB serial</b> on the Cardputer, then click the button.
+      The SD card is never touched, so your apps, projects and files stay. <i>Erase device</i> clears only the settings
+      inside the Cardputer (Wi-Fi networks and the rest); they come back by themselves from <code>CardputerIDE/device-settings.txt</code>
+      on the SD card at the next start.</div>
+  </div>
+
+  <div class="card">
+    <h2>2. Wi-Fi</h2>
+    Put a microSD card in the Cardputer. On the home screen: <b>Settings</b> → <b>Network</b> → <b>Scan &amp; join</b> → pick a network → enter the password. Once connected, the web IDE downloads to the SD card by itself (first time only, about a minute).
+  </div>
+
+  <div class="card">
+    <h2>3. Code</h2>
+    On the Cardputer open <b>WebIDE</b> and pick how to connect: <b>Wi‑Fi</b>, <b>Hotspot</b> (no network needed) or <b>USB</b> (the cable).
+    The screen shows the address to open in a browser, usually <a href="http://cardputer-ide.local/">http://cardputer-ide.local/</a>
+    (<code>http://192.168.7.1/</code> over the USB cable). WebIDE runs until you press Esc on the Cardputer.
+  </div>
+
+  <div class="card">
+    <h2>Updates</h2>
+    <b>Settings → Check for updates</b> on the Cardputer, or <b>Device: Check for Updates</b> in the web IDE command palette.
+    If a new firmware fails to start, the Cardputer goes back to the previous version by itself.
+  </div>
+  <p class="ver">Source: <a href="https://github.com/jeongwoo0427/cardputer_ide">github.com/jeongwoo0427/cardputer_ide</a></p>
+</main>
+<script>
+fetch('latest/manifest.json').then(r => r.json()).then(m => { document.getElementById('ver').textContent = 'v' + m.version; }).catch(() => {});
+</script>
+</body>
+</html>
