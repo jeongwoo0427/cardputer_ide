@@ -249,6 +249,15 @@ void pf_power_set(const pf_power_cfg_t *c)
     apply_state(0);                 /* show the new brightness right away */
 }
 
+int pf_power_bright_step(int dir)
+{
+    pf_power_cfg_t c = s_cfg;
+    int v = (c.bright + 5) / 10 * 10 + (dir > 0 ? 10 : -10);
+    c.bright = (uint8_t)(v < 10 ? 10 : v > 100 ? 100 : v);
+    pf_power_set(&c);
+    return s_cfg.bright;
+}
+
 void pf_power_preview(int pct)
 {
     s_last_us = esp_timer_get_time();

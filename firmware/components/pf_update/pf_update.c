@@ -435,7 +435,7 @@ static void on_ip(void *arg, esp_event_base_t base, int32_t id, void *data)
 esp_err_t pf_update_start(void)
 {
     static const char *const dirs[] = {"/sdcard/CardputerIDE", "/sdcard/CardputerIDE/src", "/sdcard/CardputerIDE/apps",
-                                       "/sdcard/CardputerIDE/ide", PF_WWW_DIR};
+                                       "/sdcard/CardputerIDE/ide", "/sdcard/CardputerIDE/music", PF_WWW_DIR};
     for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
         mkdir(dirs[i], 0775);
     }

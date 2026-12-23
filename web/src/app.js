@@ -2959,12 +2959,12 @@ function tabDisplay(body) {
   if (!needDevice(body)) return;
   body.append(el('p', 'note', 'Activity = a key on the Cardputer or something done in the IDE (save, build, run, upload, settings). The same on battery and on USB. While WebIDE runs on the Cardputer it does not go to deep sleep (the screen still dims and turns off); WebIDE keeps running until Esc on the Cardputer. It charges only with its power switch on.'));
   body.append(el('h3', null, 'Brightness'),
-    field('Screen brightness', 'Normal backlight level.',
+    field('Screen brightness', 'Normal backlight level. Also Opt+[ / Opt+] on the Cardputer, anywhere.',
       slider(5, 100, dev.brightness, preview, (x) => putDevice({ brightness: x }))),
     field('Dimmed brightness', 'Backlight level after "Dim after".',
       slider(0, 100, dev.dim_brightness, preview, async (x) => { await putDevice({ dim_brightness: x }); })),
     el('h3', null, 'Sound'),
-    field('Volume', 'One volume for every sound: apps, Synth, Messenger, Clock. Also Fn+[ / Fn+] on the Cardputer, anywhere. The Clock timer still rings when muted.',
+    field('Volume', 'One volume for every sound: apps, Music, Synth, Messenger, Clock. Also Fn+[ / Fn+] on the Cardputer, anywhere. The Clock timer still rings when muted.',
       select([[0, 'Mute'], ...[10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map((v) => [v, `${v}%`])], dev.volume ?? 60, (v) => putDevice({ volume: +v }))),
     el('h3', null, 'When idle'),
     field('Dim after', 'No key pressed for this long: dim the screen.',

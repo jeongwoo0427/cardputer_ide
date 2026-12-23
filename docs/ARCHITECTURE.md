@@ -97,11 +97,16 @@ SD card, `CardputerIDE/`:
 | `calc/` | Calculator history, variables and last values |
 | `remotes/` | Remote: one file a remote, its learned buttons |
 | `config/` | apps' settings, one `<app>.txt` each |
+| `music/` | MP3 and WAV files for the Music app |
 | `device-settings.txt` | a copy of the Cardputer's own settings (NVS) |
 
 ## Sound
 
 One volume for everything (`pf_board/pf_volume.c`): 0-100 in steps of 10, 0 = muted, NVS `vol` (and `vol_last`, the level to return to). It maps onto the top 45 dB of the ES8311 DAC volume register (0x32, 0.5 dB a step), so the steps sound even. `pf_kbd` takes Fn+[ / Fn+] before anything else (apps in key mode too), changes the level and queues `PF_KEY_NOTICE`; whichever UI loop reads keys next draws the level in the title bar for 1.5 s (never over an app that owns the display). Whoever has the speaker open (`ui_tools.c`, `pf_appapi.c`) registers with `pf_volume_listen` and writes the register again. An app's `speaker_volume()` / `esp_codec_dev_set_out_vol()` is a share of the level; `bsp_audio_volume()` / `cardputer.volume()` read it. The Clock timer opens the speaker as an alarm: muted, it rings at the level from before.
+
+Brightness works the same way with Opt+[ / Opt+] (`pf_power_bright_step`, 10 % steps, saved with the other display settings), shown with a sun in the title bar. In Keyboard Mode (`pf_kbd_keyboard_mode`) Opt+[ ] goes to the computer as Cmd/Win+[ ] instead.
+
+Music (`ui_music.c`) plays MP3 and WAV only while it is open. `music_dec.c` turns a file into 16-bit stereo (minimp3 in `components/minimp3`, CC0, MP3 only, built -O2; WAV PCM 8/16-bit), skipping ID3 tags; an MP3's length and seek points come from its average bitrate. A task on core 1 with a 20 KB stack (minimp3 keeps ~16 KB of scratch on the stack) decodes and writes to I2S with 8 DMA buffers (46 ms at 44.1 kHz) to ride out SD reads; the UI only reads its position and a level history.
 
 ## Network
 

@@ -68,6 +68,7 @@ static QueueHandle_t s_app_queue;
 static volatile int s_app_mode;
 static TaskHandle_t s_task;
 static uint8_t s_mods;
+static volatile bool s_kbd_mode;          /* Keyboard Mode: Opt+[ ] goes to the computer */
 static volatile bool s_g0;
 
 static esp_err_t wr(uint8_t reg, uint8_t val)
@@ -124,11 +125,20 @@ static void handle_event(uint8_t ev)
     if (mod) {
         s_mods = pressed ? (s_mods | mod) : (s_mods & ~mod);
     }
-    /* Fn+[ / Fn+]: the speaker volume, on every screen and in apps too */
-    if ((s_mods & PF_MOD_FN) && !mod && (kv->normal == '[' || kv->normal == ']')) {
+    /* Fn+[ / Fn+]: speaker volume; Opt+[ / Opt+]: screen brightness. On every screen and
+     * in apps too; Opt+[ ] not in Keyboard Mode, where it is the computer's Cmd/Win+[ ] */
+    bool vol_key = (s_mods & PF_MOD_FN) != 0;
+    bool bright_key = !vol_key && (s_mods & PF_MOD_OPT) && !s_kbd_mode;
+    if ((vol_key || bright_key) && !mod && (kv->normal == '[' || kv->normal == ']')) {
         if (pressed && !waking) {
-            pf_volume_step(kv->normal == ']' ? 1 : -1);
-            pf_key_t k = {.key = PF_KEY_NOTICE, .mods = 0, .row = 0xFF, .col = 0xFF, .pressed = 1};
+            int dir = kv->normal == ']' ? 1 : -1;
+            if (vol_key) {
+                pf_volume_step(dir);
+            } else {
+                pf_power_bright_step(dir);
+            }
+            pf_key_t k = {.key = PF_KEY_NOTICE, .mods = vol_key ? PF_NOTICE_VOLUME : PF_NOTICE_BRIGHTNESS,
+                          .row = 0xFF, .col = 0xFF, .pressed = 1};
             xQueueSend(s_queue, &k, 0);          /* the UI shows the new level */
         }
         return;
@@ -298,11 +308,16 @@ void pf_kbd_prepare_sleep(void)
     wr(REG_INT_STAT, 0x03);     /* INT back high, so only a new key pulls it low */
 }
 
-static void (*s_notice)(void);
+static void (*s_notice)(int what);
 
-void pf_kbd_set_notice(void (*fn)(void))
+void pf_kbd_set_notice(void (*fn)(int what))
 {
     s_notice = fn;
+}
+
+void pf_kbd_keyboard_mode(bool on)
+{
+    s_kbd_mode = on;
 }
 
 bool pf_kbd_get_any(pf_key_t *out, TickType_t wait)
@@ -312,7 +327,7 @@ bool pf_kbd_get_any(pf_key_t *out, TickType_t wait)
     }
     if (out->key == PF_KEY_NOTICE) {
         if (s_notice) {
-            s_notice();                        /* in the reading (UI) task: may draw */
+            s_notice(out->mods);               /* in the reading (UI) task: may draw */
         }
         return false;                          /* not a key: the caller sees a timeout */
     }

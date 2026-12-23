@@ -11,7 +11,7 @@ Write C and Python apps in your browser and run them on the **M5Stack Cardputer 
 - **Python apps** run on MicroPython with `machine`, `framebuf` and board modules for the display, keyboard and sensors.
 - **Parts and network for apps**: files on the SD card, HTTP/HTTPS, WS2812 LED strips, servos, IR remote send/receive, Grove ENV sensors, the synthesizer (`synth_play("C4 E4 G4")`).
 - **Tutorials**: eighteen lessons, each in C and Python: GPIO, PWM, display, keyboard, I2C, sound, ADC, motion sensor, a small game, files, the web, LED strips, servos, IR, a weather station and the synthesizer.
-- **On the device**: a home screen of WebIDE, Apps and Settings, plus the apps you pin there. Apps holds the system apps (Calculator, Clock, Files, Keyboard Mode, Lab, Logger, Messenger, Python, Remote, Synth) and yours, in a grid you can rearrange: Messenger chats and talks walkie-talkie style with Cardputers nearby (ESP-NOW, no router; not encrypted), Synth is a small instrument designer you play on the keyboard (and apps can `play("C4 E4 G4")` with its sounds), Clock has a stopwatch, a timer and world time, Logger records sensors to CSV files that the WebIDE draws as charts, Python is an interactive MicroPython prompt, Keyboard Mode makes the Cardputer a USB or Bluetooth keyboard, Remote learns and sends IR remote buttons, Calculator covers expressions, programmer, electronics, units, everyday sums and graphs, Lab has Bluetooth tools, a GPIO tester, voltmeter, logic analyzer and more; Files has the file manager, text editor and USB drive mode.
+- **On the device**: a home screen of WebIDE, Apps and Settings, plus the apps you pin there. Apps holds the system apps (Calculator, Clock, Files, Keyboard Mode, Lab, Logger, Messenger, Music, Python, Remote, Synth) and yours, in a grid you can rearrange: Messenger chats and talks walkie-talkie style with Cardputers nearby (ESP-NOW, no router; not encrypted), Music plays MP3 and WAV files from `CardputerIDE/music`, Synth is a small instrument designer you play on the keyboard (and apps can `play("C4 E4 G4")` with its sounds), Clock has a stopwatch, a timer and world time, Logger records sensors to CSV files that the WebIDE draws as charts, Python is an interactive MicroPython prompt, Keyboard Mode makes the Cardputer a USB or Bluetooth keyboard, Remote learns and sends IR remote buttons, Calculator covers expressions, programmer, electronics, units, everyday sums and graphs, Lab has Bluetooth tools, a GPIO tester, voltmeter, logic analyzer and more; Files has the file manager, text editor and USB drive mode.
 - **Updates over the air**, with automatic rollback if a new version fails to start.
 
 ## Getting started
@@ -27,7 +27,7 @@ You need a Cardputer ADV, a microSD card, and Chrome or Edge on a computer for t
 
 Updates: **Settings → Check for updates** on the Cardputer.
 
-Volume: **Fn+[** / **Fn+]** anywhere, apps included (10 steps, down to mute), or **Settings → Volume**. One volume for every sound; the Clock timer still rings when muted.
+Volume: **Fn+[** / **Fn+]** anywhere, apps included (10 steps, down to mute), or **Settings → Volume**. One volume for every sound; the Clock timer still rings when muted. Brightness: **Opt+[** / **Opt+]** anywhere (not in Keyboard Mode, where Opt is the computer's Cmd/Win key).
 
 ## Troubleshooting
 
@@ -49,4 +49,4 @@ Volume: **Fn+[** / **Fn+]** anywhere, apps included (10 steps, down to mute), or
 
 ## Built with
 
-[ESP-IDF](https://github.com/espressif/esp-idf) · [WAMR](https://github.com/bytecodealliance/wasm-micro-runtime) · [MicroPython](https://github.com/micropython/micropython) · [xcc](https://github.com/tyfkda/xcc) · [CodeMirror](https://codemirror.net/)
+[ESP-IDF](https://github.com/espressif/esp-idf) · [WAMR](https://github.com/bytecodealliance/wasm-micro-runtime) · [MicroPython](https://github.com/micropython/micropython) · [xcc](https://github.com/tyfkda/xcc) · [CodeMirror](https://codemirror.net/) · [minimp3](https://github.com/lieff/minimp3)

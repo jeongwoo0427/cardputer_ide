@@ -539,6 +539,8 @@ static void open_entry(const char *dir, const ent_t *t)
         char app[NAME_MAX_];
         snprintf(app, sizeof(app), "%.*s", (int)(strrchr(t->name, '.') - t->name), t->name);
         run_app(app);
+    } else if (!strcasecmp(ext_of(t->name), "mp3") || !strcasecmp(ext_of(t->name), "wav")) {
+        music_play_file(path);
     } else if (is_text_ext(t->name) || t->size < 64 * 1024) {
         ui_edit_file(path);
     } else {

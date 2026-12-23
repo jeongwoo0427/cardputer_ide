@@ -58,11 +58,13 @@ static size_t heap_kb(void)
 /* ---- status icons on the right of the title bar: USB, Wi-Fi bars, battery ---- */
 
 #define ICONS_X 150          /* title text stops before this (18 cols) */
-#define VOL_SHOW_US 1500000  /* the volume after Fn+[ ]: shown this long in place of the icons */
+#define VOL_SHOW_US 1500000  /* volume / brightness after Fn / Opt+[ ]: shown this long in place of the icons */
 static uint16_t s_icons_bg = C_BAR;
 static int64_t s_icons_next;
 static int64_t s_icons_called;   /* the screen keeps the icons up to date (it calls us) */
 static char s_icons_key[48];
+static int s_pop_kind;           /* PF_NOTICE_VOLUME / _BRIGHTNESS shown in the title bar, from s_pop_us */
+static int64_t s_pop_us;
 
 /* little speaker, 6x8 at (x, 2); muted: a red x after it */
 static void speaker_icon(int x, uint16_t c, bool muted)
@@ -79,26 +81,44 @@ static void speaker_icon(int x, uint16_t c, bool muted)
     }
 }
 
-/* Fn+[ ] changed the volume: speaker, ten steps and the level, for a moment */
-static bool draw_volume(int64_t now)
+/* little sun, 9x9 at (x, 1) */
+static void sun_icon(int x, uint16_t c)
 {
-    int64_t t = pf_volume_changed_us();
-    if (!t || now - t >= VOL_SHOW_US) {
-        return false;
-    }
-    int v = pf_volume_get();
+    pf_ui_fill(x + 3, 3, 3, 5, c);
+    pf_ui_fill(x + 2, 4, 5, 3, c);
+    pf_ui_fill(x + 4, 1, 1, 1, c);
+    pf_ui_fill(x + 4, 9, 1, 1, c);
+    pf_ui_fill(x, 5, 1, 1, c);
+    pf_ui_fill(x + 8, 5, 1, 1, c);
+    pf_ui_fill(x + 1, 2, 1, 1, c);
+    pf_ui_fill(x + 7, 2, 1, 1, c);
+    pf_ui_fill(x + 1, 8, 1, 1, c);
+    pf_ui_fill(x + 7, 8, 1, 1, c);
+}
+
+/* Fn / Opt+[ ] changed the volume or brightness: icon, ten steps and the level, for a moment */
+static void draw_level(void)
+{
+    bool bright = s_pop_kind == PF_NOTICE_BRIGHTNESS;
+    pf_power_cfg_t pc;
+    pf_power_get(&pc);
+    int v = bright ? pc.bright : pf_volume_get();
     const uint16_t bg = s_icons_bg;
     pf_ui_fill(ICONS_X, 0, PF_UI_W - ICONS_X, PF_UI_ROW_H, bg);
     int x = ICONS_X;
-    speaker_icon(x, PF_WHITE, v == 0);
-    x += v == 0 ? 12 : 8;
+    if (bright) {
+        sun_icon(x, PF_WHITE);
+        x += 12;
+    } else {
+        speaker_icon(x, PF_WHITE, v == 0);
+        x += v == 0 ? 12 : 8;
+    }
     for (int i = 0; i < 10; i++) {
         pf_ui_fill(x + i * 4, 3, 3, 6, i < v / 10 ? PF_ORANGE : PF_RGB(60, 64, 78));
     }
     char s[8];
-    snprintf(s, sizeof(s), v ? "%d%%" : "Mute", v);
+    snprintf(s, sizeof(s), v || bright ? "%d%%" : "Mute", v);
     pf_ui_text_aa(PF_UI_W - 5 - (int)strlen(s) * pf_font_s.w, 0, &pf_font_s, PF_WHITE, bg, s);
-    return true;
 }
 
 void draw_sys_icons(bool force)
@@ -109,15 +129,15 @@ void draw_sys_icons(bool force)
         return;
     }
     s_icons_next = now + 2000000;
-    int64_t vt = pf_volume_changed_us();
-    bool vol_shown = vt && now - vt < VOL_SHOW_US;
-    if (vol_shown) {
-        s_icons_next = vt + VOL_SHOW_US;       /* back to the icons right after */
-        char vk[16];
-        snprintf(vk, sizeof(vk), "v%d%x", pf_volume_get(), s_icons_bg);
+    if (s_pop_kind && now - s_pop_us < VOL_SHOW_US) {
+        s_icons_next = s_pop_us + VOL_SHOW_US;   /* back to the icons right after */
+        pf_power_cfg_t pc;
+        pf_power_get(&pc);
+        char vk[24];
+        snprintf(vk, sizeof(vk), "p%d%d%d%x", s_pop_kind, pf_volume_get(), pc.bright, s_icons_bg);
         if (force || strcmp(vk, s_icons_key) != 0) {
             strcpy(s_icons_key, vk);
-            draw_volume(now);
+            draw_level();
         }
         return;
     }
@@ -214,10 +234,12 @@ void draw_sys_icons(bool force)
     }
 }
 
-/* pf_kbd: Fn+[ / Fn+] changed the volume (in this, the UI task) */
-static void volume_notice(void)
+/* pf_kbd: Fn / Opt+[ ] changed the volume or brightness (in this, the UI task) */
+static void level_notice(int what)
 {
-    if (!pf_appapi_display_owned() && esp_timer_get_time() - s_icons_called < 2500000) {
+    s_pop_kind = what;
+    s_pop_us = esp_timer_get_time();
+    if (!pf_appapi_display_owned() && s_pop_us - s_icons_called < 2500000) {
         draw_sys_icons(true);                  /* only where a screen shows the icons */
     }
 }
@@ -733,6 +755,7 @@ static const sys_app_t SYS_APPS[] = {
     {"lab", "Lab", icon_lab, "Hardware tests and meters", lab_screen},
     {"logger", "Logger", icon_logger, "Sensor readings to a CSV file", logger_screen},
     {"messenger", "Messenger", icon_messenger, "Chat and talk with Cardputers near", messenger_screen},
+    {"music", "Music", icon_music, "Play MP3 and WAV files", music_screen},
     {"python", "Python", icon_python, "Type Python, see the result", python_screen},
     {"remote", "Remote", icon_remote, "IR remotes: learn and send", remote_screen},
     {"synth", "Synth", icon_synth, "Make sounds, play, record", synth_screen},
@@ -3192,7 +3215,7 @@ static void home_hint(void)
 {
     pf_ui_fill(0, HINT_Y, PF_UI_W, PF_UI_H - HINT_Y, C_HOME_BG);
     pf_ui_text_center(HINT_Y + 1, &pf_font_xs, PF_RGB(110, 116, 132), C_HOME_BG,
-                      "< > move    Enter open    Fn+[ ] volume");
+                      "Fn+[ ] volume    Opt+[ ] brightness");
 }
 
 /*
@@ -3329,7 +3352,7 @@ void ui_run(const ui_ctx_t *ctx)
                            "Set the web password again."};
         message("Settings", l, 5, C_WARN);
     }
-    pf_kbd_set_notice(volume_notice);
+    pf_kbd_set_notice(level_notice);
     ui_sysmon_start();
     home_build();
     int sel = 0;

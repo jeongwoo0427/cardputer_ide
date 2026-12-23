@@ -73,6 +73,8 @@ void pf_power_get(pf_power_cfg_t *out);
 void pf_power_set(const pf_power_cfg_t *cfg);
 /** Show a brightness for a moment without saving (slider preview). */
 void pf_power_preview(int pct);
+/** Screen brightness one step (10 %) up (dir > 0) or down, 10..100, saved; returns it. */
+int pf_power_bright_step(int dir);
 /** No deep sleep while held (the screen still dims): WebIDE mode, a Clock timer... Counted:
  *  every pf_power_hold(true) needs its pf_power_hold(false). */
 /** Millivolts on another ADC1 pin (Grove G1 / G2), shared with the battery reader. */

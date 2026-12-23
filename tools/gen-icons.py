@@ -316,6 +316,18 @@ def messenger():
         d.point((x, 9), fill=(255, 255, 255))
     return img
 
+def music():
+    """music: two beamed eighth notes"""
+    img, d = new()
+    c = (255, 120, 180)
+    d.polygon([(5, 2), (14, 0), (14, 3), (5, 5)], fill=c)        # beam
+    d.rectangle((5, 3, 6, 12), fill=c)                            # stems
+    d.rectangle((13, 1, 14, 10), fill=c)
+    d.ellipse((1, 10, 6, 14), fill=c)                             # heads
+    d.ellipse((9, 8, 14, 12), fill=c)
+    d.point((3, 11), fill=(255, 220, 235)); d.point((11, 9), fill=(255, 220, 235))
+    return img
+
 def lab():
     """lab: a flask with liquid and a bubble"""
     img, d = new()
@@ -331,7 +343,7 @@ ICONS = [("apps", apps), ("webui", webui), ("wifi", wifi), ("settings", settings
          ("hotspot", hotspot), ("usb", usb), ("files", files), ("tools", tools),
          ("bt", bt), ("ports", ports), ("audio", audio), ("sensors", sensors), ("device", device),
          ("keyboard", keyboard), ("remote", remote), ("calc", calc), ("c_prog", c_prog),
-         ("c_elec", c_elec), ("c_units", c_units), ("c_life", c_life), ("c_graph", c_graph), ("lab", lab), ("python", python), ("clock", clock), ("logger", logger), ("synth", synth), ("messenger", messenger)]
+         ("c_elec", c_elec), ("c_units", c_units), ("c_life", c_life), ("c_graph", c_graph), ("lab", lab), ("python", python), ("clock", clock), ("logger", logger), ("synth", synth), ("messenger", messenger), ("music", music)]
 
 def rgb565(c):
     r, g, b = c

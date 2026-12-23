@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.26.0
+
+- Music app: plays MP3 and WAV files from `CardputerIDE/music` (made at start), in name order. Enter or Space pauses, < > jump 10 s, ; . previous / next, r repeats (off, all, one); a scrolling level graph and progress. MP3 at 8-48 kHz, mono or stereo, any bitrate (ID3 tags skipped); WAV PCM 8 or 16 bit. Plays only while it is open. Files opens .mp3 / .wav files in it too (the folder becomes the list).
+- Brightness: **Opt+[** / **Opt+]** anywhere, 10 % steps (a sun and the level show in the title bar). In Keyboard Mode Opt+[ ] still goes to the computer.
+- The home screen shows both keys: Fn+[ ] volume, Opt+[ ] brightness.
+
 ## 0.25.0
 
 - Volume: one level for every sound, 10 steps down to mute. **Fn+[** / **Fn+]** change it anywhere, apps included (the title bar shows the level for a moment, and a muted speaker while muted); also **Settings → Volume** and the WebIDE's **Display, Sound & Power**. The home screen shows the keys.

@@ -132,6 +132,8 @@ float ui_chip_temp(void);                  /* the ESP32-S3 inside, degrees C (-1
 void logger_screen(void);                 /* ui_logger.c */
 void synth_screen(void);                  /* ui_synth.c */
 void messenger_screen(void);              /* ui_messenger.c */
+void music_screen(void);                  /* ui_music.c: CardputerIDE/music */
+void music_play_file(const char *path);   /* an .mp3 / .wav opened in Files: its folder, from it */
 void autostart_screen(void);
 void ui_autostart_name(char *out, size_t n);   /* "" = off */
 void ui_autostart_boot(void);              /* called once at boot */

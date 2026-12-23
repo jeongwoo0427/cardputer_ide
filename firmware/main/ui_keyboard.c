@@ -155,6 +155,7 @@ static void run(int via)
         return;
     }
     pf_power_hold(true);
+    pf_kbd_keyboard_mode(true);                        /* Opt+[ ] is the computer's, not brightness */
     title(via == VIA_USB ? "Keyboard Mode: USB" : "Keyboard Mode: Bluetooth");
     hint(" Keys go to the computer  G0: quit");
     pf_kbd_flush();
@@ -202,6 +203,7 @@ static void run(int via)
     } else {
         ui_ble_kbd_close();
     }
+    pf_kbd_keyboard_mode(false);
     pf_power_hold(false);
 }
 
