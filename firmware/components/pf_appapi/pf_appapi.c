@@ -45,6 +45,9 @@ static i2c_master_bus_handle_t s_grove;
 
 static i2c_master_dev_handle_t s_codec;
 static i2s_chan_handle_t s_tx, s_rx;
+static int s_vol_scale = 100;          /* the app's speaker_volume: a share of the user's volume */
+static portMUX_TYPE s_codec_mux = portMUX_INITIALIZER_UNLOCKED;
+static volatile int s_codec_busy;      /* the volume listener is writing to s_codec */
 
 static void audio_close_all(void);
 
@@ -54,6 +57,7 @@ void pf_appapi_reset(void)
     pf_app_http_reset();
     pf_app_parts_reset();
     audio_close_all();
+    s_vol_scale = 100;
     for (int i = 0; i < MAX_DEV; i++) {
         if (s_dev[i]) {
             i2c_master_bus_rm_device(s_dev[i]);
@@ -444,6 +448,22 @@ static bool codec_seq(const uint8_t (*seq)[2], int n)
     return ok;
 }
 
+/* the user changed the volume (another task): the open speaker follows */
+static void volume_changed(void)
+{
+    taskENTER_CRITICAL(&s_codec_mux);
+    i2c_master_dev_handle_t d = s_tx ? s_codec : NULL;
+    if (d) {
+        s_codec_busy = 1;
+    }
+    taskEXIT_CRITICAL(&s_codec_mux);
+    if (d) {
+        uint8_t b[2] = {0x32, pf_volume_reg(s_vol_scale, false)};
+        i2c_master_transmit(d, b, 2, 100);
+        s_codec_busy = 0;
+    }
+}
+
 static void audio_close_all(void)
 {
     pf_appapi_audio_close(true);
@@ -469,6 +489,14 @@ esp_err_t pf_appapi_audio_open(bool tx, uint32_t rate, int channels)
     }
     if (!(tx ? codec_seq(SPK_ON, sizeof(SPK_ON) / 2) : codec_seq(MIC_ON, sizeof(MIC_ON) / 2))) {
         return ESP_ERR_NOT_FOUND;
+    }
+    if (tx) {
+        static bool listening;
+        if (!listening) {
+            listening = true;
+            pf_volume_listen(volume_changed);
+        }
+        codec_wr(0x32, pf_volume_reg(s_vol_scale, false));
     }
     i2s_chan_config_t cc = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_1, I2S_ROLE_MASTER);
     cc.dma_desc_num = 4;
@@ -518,10 +546,16 @@ esp_err_t pf_appapi_audio_read(void *buf, size_t len, size_t *done, int timeout_
     return s_rx ? i2s_channel_read(s_rx, buf, len, done, timeout_ms) : ESP_ERR_INVALID_STATE;
 }
 
+/* an app's volume is a share of the user's one (Fn+[ / Fn+], Settings) */
 esp_err_t pf_appapi_audio_volume(int pct)
 {
-    pct = pct < 0 ? 0 : pct > 100 ? 100 : pct;
-    return codec_wr(0x32, (uint8_t)(pct * 0xBF / 100)) ? ESP_OK : ESP_ERR_INVALID_STATE;
+    s_vol_scale = pct < 0 ? 0 : pct > 100 ? 100 : pct;
+    return codec_wr(0x32, pf_volume_reg(s_vol_scale, false)) ? ESP_OK : ESP_ERR_INVALID_STATE;
+}
+
+int pf_appapi_audio_master(void)
+{
+    return pf_volume_get();
 }
 
 esp_err_t pf_appapi_audio_gain(int db)
@@ -540,8 +574,18 @@ void pf_appapi_audio_close(bool tx)
     }
     if (!s_tx && !s_rx && s_codec) {
         codec_seq(CODEC_OFF, 4);
-        i2c_master_bus_rm_device(s_codec);
-        s_codec = NULL;
+        i2c_master_dev_handle_t d = s_codec;
+        while (1) {                    /* not while the volume listener writes to it */
+            taskENTER_CRITICAL(&s_codec_mux);
+            if (!s_codec_busy) {
+                s_codec = NULL;
+                taskEXIT_CRITICAL(&s_codec_mux);
+                break;
+            }
+            taskEXIT_CRITICAL(&s_codec_mux);
+            vTaskDelay(1);
+        }
+        i2c_master_bus_rm_device(d);
     }
 }
 

@@ -939,6 +939,12 @@ static mp_obj_t cp_speaker_volume(mp_obj_t pct)
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(cp_speaker_volume_obj, cp_speaker_volume);
 
+static mp_obj_t cp_volume(void)
+{
+    return mp_obj_new_int(pf_py_audio_master());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(cp_volume_obj, cp_volume);
+
 static mp_obj_t cp_mic_gain(mp_obj_t db)
 {
     dev_check(pf_py_audio_gain(mp_obj_get_int(db)), "mic_gain (open an I2S RX first)");
@@ -952,6 +958,7 @@ static const mp_rom_map_elem_t cp_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_keyboard_init), MP_ROM_PTR(&cp_keyboard_init_obj)},
     {MP_ROM_QSTR(MP_QSTR_imu_init), MP_ROM_PTR(&cp_imu_init_obj)},
     {MP_ROM_QSTR(MP_QSTR_speaker_volume), MP_ROM_PTR(&cp_speaker_volume_obj)},
+    {MP_ROM_QSTR(MP_QSTR_volume), MP_ROM_PTR(&cp_volume_obj)},
     {MP_ROM_QSTR(MP_QSTR_mic_gain), MP_ROM_PTR(&cp_mic_gain_obj)},
     /* pins and addresses */
     {MP_ROM_QSTR(MP_QSTR_BUTTON_G0), MP_ROM_INT(0)},

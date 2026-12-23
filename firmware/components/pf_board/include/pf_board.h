@@ -102,6 +102,24 @@ bool pf_power_locked(void);
  *  per watcher). fn must return quickly. Up to 4. */
 void pf_board_add_poll(void (*fn)(void), int period_ms);
 
+/* ---- speaker volume: one level for every sound (pf_volume.c) ---- */
+/** Load the level from NVS (after NVS is up). */
+void pf_volume_init(void);
+/** 0..100 in steps of 10; 0 = muted. */
+int pf_volume_get(void);
+void pf_volume_set(int pct);
+/** One step (10) up (dir > 0) or down. */
+void pf_volume_step(int dir);
+/** Mute, or back to the level before. */
+void pf_volume_mute(bool on);
+/** When the level last changed (esp_timer time, 0 = not since boot). */
+int64_t pf_volume_changed_us(void);
+/** fn runs (in the task that changed it) after every change: write the codec again. */
+void pf_volume_listen(void (*fn)(void));
+/** The ES8311 DAC volume register (0x32) for the level, scaled by scale_pct (an app's own
+ *  speaker_volume, 100 = the level). alarm: still sounds when muted (the level before). */
+uint8_t pf_volume_reg(int scale_pct, bool alarm);
+
 /** Called when the screen goes on (0), dim (1) or off (2). */
 void pf_power_set_state_cb(void (*fn)(int state));
 

@@ -21,8 +21,9 @@ typedef struct {
 /* tx = speaker, else microphone; false with a message already shown (ttl NULL: no message) */
 bool tools_audio_open(tools_audio_t *a, bool tx, uint32_t rate, const char *ttl);
 void tools_audio_close(tools_audio_t *a);
-/* speaker volume 0..100 */
-void tools_audio_volume(tools_audio_t *a, int pct);
+/* The speaker plays at the user's volume (Fn+[ / Fn+], Settings) and follows it while open.
+ * An alarm (Clock timer) still sounds when muted, at the level from before. */
+void tools_audio_alarm(tools_audio_t *a);
 /* blocking tone (speaker open at a->rate) */
 void tools_audio_tone(tools_audio_t *a, int hz, int ms, int amp);
 

@@ -100,6 +100,9 @@ esp_err_t bsp_keyboard_init(void);
 esp_codec_dev_handle_t bsp_audio_codec_speaker_init(void);
 /** The microphone (ES8311 ADC). Open it with esp_codec_dev_open(). */
 esp_codec_dev_handle_t bsp_audio_codec_microphone_init(void);
+/** CardputerIDE: the user's speaker volume, 0-100 in steps of 10 (0 = muted). Read only:
+ *  the user sets it with Fn+[ / Fn+] or Settings > Volume. */
+int bsp_audio_volume(void);
 
 /* ---- motion sensor ---- */
 /** CardputerIDE: load the BMI270's config and start it (accel +-8 g at 100 Hz, gyro

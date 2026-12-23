@@ -360,7 +360,6 @@ static void voice_task(void *arg)
             if (want && tools_audio_open(&au, want == 2, MSG_RATE, NULL)) {
                 mode = want;
                 if (mode == 2) {
-                    tools_audio_volume(&au, 80);
                     idle_since = esp_timer_get_time();
                 } else {
                     enc = (adpcm_state_t){0};

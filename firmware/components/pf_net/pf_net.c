@@ -1300,7 +1300,7 @@ esp_err_t pf_net_start(void)
     strlcpy(s_st.host, PF_NET_DEFAULT_HOST, sizeof(s_st.host));
     s_st.mode = PF_NET_MODE_WIFI;
 
-    /* Shared NVS partition: initialise, never erase. */
+    /* NVS is started (and erased if unreadable) in main (settings_nvs_start) */
     esp_err_t err = nvs_flash_init();
     if (err == ESP_OK) {
         s_st.nvs_ok = true;

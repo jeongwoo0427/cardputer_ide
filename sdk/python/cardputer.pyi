@@ -61,7 +61,13 @@ def imu_init() -> None:
 
 
 def speaker_volume(pct: int) -> None:
-    """Speaker volume 0-100. Open a machine.I2S in TX mode first."""
+    """This app's share of the speaker volume, 0-100 (100 = as loud as the user set it with
+    Fn+[ / Fn+] or Settings > Volume). Open a machine.I2S in TX mode first."""
+
+
+def volume() -> int:
+    """The user's speaker volume, 0-100 in steps of 10 (0 = muted). Read only: the user
+    sets it with Fn+[ / Fn+] or Settings > Volume."""
 
 
 def mic_gain(db: int) -> None:

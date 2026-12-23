@@ -310,7 +310,7 @@ static void ring(void)
     if (!tools_audio_open(&au, true, 16000, NULL)) {
         return;
     }
-    tools_audio_volume(&au, 70);
+    tools_audio_alarm(&au);                /* rings even when muted */
     TM.ringing = true;
     TM.ring_stop = false;
     int64_t t0 = esp_timer_get_time(), act = pf_power_last_activity_us();

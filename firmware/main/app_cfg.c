@@ -203,7 +203,7 @@ void appcfg_migrate(void)
         DONE(appcfg_set_int("messenger", "channel", u8), "msg_ch");
     }
     if (nvs_get_u8(h, "synth_vol", &u8) == ESP_OK) {
-        DONE(appcfg_set_int("synth", "volume", u8), "synth_vol");
+        DONE(true, "synth_vol");                /* one volume for everything since 0.25 (pf_volume) */
     }
     if (nvs_get_i8(h, "ir_rx_pin", &i8) == ESP_OK) {
         DONE(appcfg_set_int("remote", "rx_pin", i8), "ir_rx_pin");

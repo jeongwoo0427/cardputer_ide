@@ -24,7 +24,7 @@ typedef struct {
 
 /** Start the codec with this format. */
 int esp_codec_dev_open(esp_codec_dev_handle_t codec, esp_codec_dev_sample_info_t *fs);
-/** Speaker volume 0-100. */
+/** This app's share of the speaker volume, 0-100 (100 = the user's volume: Fn+[ / Fn+]). */
 int esp_codec_dev_set_out_vol(esp_codec_dev_handle_t codec, int volume);
 /** Microphone gain in dB (0-30). */
 int esp_codec_dev_set_in_gain(esp_codec_dev_handle_t codec, float db_value);

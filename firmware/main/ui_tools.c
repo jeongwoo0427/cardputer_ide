@@ -230,6 +230,50 @@ static const uint8_t MIC_ON[][2] = {
 };
 static const uint8_t CODEC_OFF[][2] = {{0x0D, 0xFC}, {0x0E, 0x6A}, {0x12, 0x02}, {0x00, 0x00}};
 
+/* the speaker that is open (one at a time: I2S 1), so a volume change reaches it */
+static i2c_master_dev_handle_t s_spk;
+static bool s_spk_alarm;
+static portMUX_TYPE s_spk_mux = portMUX_INITIALIZER_UNLOCKED;
+static volatile int s_spk_busy;
+
+static void spk_apply(void)
+{
+    taskENTER_CRITICAL(&s_spk_mux);
+    i2c_master_dev_handle_t d = s_spk;
+    if (d) {
+        s_spk_busy = 1;
+    }
+    taskEXIT_CRITICAL(&s_spk_mux);
+    if (d) {
+        tools_wr8(d, 0x32, pf_volume_reg(100, s_spk_alarm));
+        s_spk_busy = 0;
+    }
+}
+
+static void spk_forget(i2c_master_dev_handle_t d)
+{
+    while (1) {
+        taskENTER_CRITICAL(&s_spk_mux);
+        if (!s_spk_busy) {
+            if (s_spk == d) {
+                s_spk = NULL;
+            }
+            taskEXIT_CRITICAL(&s_spk_mux);
+            return;
+        }
+        taskEXIT_CRITICAL(&s_spk_mux);
+        vTaskDelay(1);
+    }
+}
+
+void tools_audio_alarm(tools_audio_t *a)
+{
+    s_spk_alarm = true;
+    if (a->tx) {
+        spk_apply();
+    }
+}
+
 bool tools_audio_open(tools_audio_t *a, bool tx, uint32_t rate, const char *ttl)
 {
     memset(a, 0, sizeof(*a));
@@ -241,6 +285,16 @@ bool tools_audio_open(tools_audio_t *a, bool tx, uint32_t rate, const char *ttl)
     if (ok) {
         a->ch = i2s_open(tx, rate);
         ok = a->ch != NULL;
+    }
+    if (ok && tx) {
+        static bool listening;
+        if (!listening) {
+            listening = true;
+            pf_volume_listen(spk_apply);
+        }
+        s_spk_alarm = false;
+        s_spk = a->codec;
+        spk_apply();
     }
     if (!ok && !ttl) {
         tools_audio_close(a);              /* quiet: no message (e.g. from a background task) */
@@ -261,18 +315,14 @@ void tools_audio_close(tools_audio_t *a)
         a->ch = NULL;
     }
     if (a->codec) {
+        spk_forget(a->codec);
         codec_write(a->codec, CODEC_OFF, 4);
         i2c_master_bus_rm_device(a->codec);
         a->codec = NULL;
     }
 }
 
-void tools_audio_volume(tools_audio_t *a, int pct)
-{
-    if (a->codec) {
-        tools_wr8(a->codec, 0x32, (uint8_t)(pct * 0xBF / 100));
-    }
-}
+
 
 void tools_audio_tone(tools_audio_t *a, int hz, int ms, int amp)
 {
@@ -298,7 +348,7 @@ static void tool_speaker(void)
         return;
     }
     static const int freqs[] = {262, 440, 880, 1000, 2000, 4000};
-    int fi = 1, vol = 60;                     /* volume in % of the DAC range */
+    int fi = 1, vol = -1;                     /* the volume shown */
     bool on = true;
     int16_t *buf = malloc(256 * 2 * sizeof(int16_t));
     float phase = 0;
@@ -313,13 +363,21 @@ static void tool_speaker(void)
             snprintf(v, sizeof(v), "%d Hz", freqs[fi]);
             ui_row(l, sizeof(l), ROW_PICK, "Tone", v);
             pf_ui_rowf(ROW_FIRST + 1, C_FG, C_BG, " %s", l);
-            snprintf(v, sizeof(v), "%d%%", vol);
+            vol = pf_volume_get();
+            if (vol) {
+                snprintf(v, sizeof(v), "%d%%", vol);
+            } else {
+                snprintf(v, sizeof(v), "Muted");
+            }
             ui_row(l, sizeof(l), ROW_PICK, "Volume", v);
             pf_ui_rowf(ROW_FIRST + 2, C_FG, C_BG, " %s", l);
             pf_ui_line(ROW_FIRST + 4, on ? C_OK : C_DIM, C_BG, on ? " Playing" : " Stopped");
             pf_ui_line(ROW_FIRST + 6, C_DIM, C_BG, " Headphones: 3.5 mm jack");
-            tools_audio_volume(&au, vol);
+            pf_ui_line(ROW_FIRST + 7, C_DIM, C_BG, " The one volume (also Fn+[ ])");
             redraw = false;
+        }
+        if (vol != pf_volume_get()) {
+            redraw = true;                    /* changed with Fn+[ ] */
         }
         float step = 2.0f * (float)M_PI * freqs[fi] / rate;
         for (int i = 0; i < 256; i++) {
@@ -346,9 +404,9 @@ static void tool_speaker(void)
         } else if (k_right(&k)) {
             fi = (fi + 1) % 6;
         } else if (k_up(&k)) {
-            vol = vol >= 100 ? 100 : vol + 10;
+            pf_volume_step(1);
         } else if (k_down(&k)) {
-            vol = vol <= 0 ? 0 : vol - 10;
+            pf_volume_step(-1);
         }
     }
     free(buf);
@@ -628,7 +686,6 @@ static void rec_play(const char *path)
         fclose(f);
         return;
     }
-    tools_audio_volume(&au, 70);
     int16_t *mono = malloc(256 * sizeof(int16_t)), *st = malloc(512 * sizeof(int16_t));
     title("Recorder");
     clear_body();

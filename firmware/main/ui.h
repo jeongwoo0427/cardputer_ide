@@ -9,6 +9,8 @@ typedef struct {
     bool              sd_ok;
     uint32_t          sd_mb;
     bool              kbd_ok;
+    bool              nvs_reset;      /* NVS could not be read: erased at boot */
+    int               nvs_restored;   /* settings put back from the SD card (settings_backup.c) */
     pf_crumb_report_t crash;
 } ui_ctx_t;
 

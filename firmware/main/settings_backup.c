@@ -261,25 +261,45 @@ static bool restore_line(nvs_handle_t h, char *line)
     return e == ESP_OK;
 }
 
-void settings_backup_restore(void)
+bool settings_nvs_start(bool *reset)
+{
+    *reset = false;
+    esp_err_t e = nvs_flash_init();
+    if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        /* what is in it can't be used (written by another firmware, or full): start empty,
+         * settings_backup_restore() brings the copy from the SD card back */
+        ESP_LOGW(TAG, "NVS can't be read (%s): erasing it", esp_err_to_name(e));
+        *reset = true;
+        e = nvs_flash_erase();
+        if (e == ESP_OK) {
+            e = nvs_flash_init();
+        }
+    }
+    if (e != ESP_OK) {
+        ESP_LOGE(TAG, "NVS unavailable (%s): settings will not be kept", esp_err_to_name(e));
+    }
+    return e == ESP_OK;
+}
+
+int settings_backup_restore(void)
 {
     if (nvs_flash_init() != ESP_OK) {
-        return;                         /* pf_net_start says why */
+        return 0;                       /* settings_nvs_start said why */
     }
     nvs_iterator_t it = NULL;
     bool has_any = nvs_entry_find(NVS_DEFAULT_PART_NAME, NS, NVS_TYPE_ANY, &it) == ESP_OK;
     nvs_release_iterator(it);
     if (has_any) {
-        return;                         /* the device has its settings: leave them */
+        return 0;                       /* the device has its settings: leave them */
     }
     FILE *f = fopen(FILE_PATH, "r");
     if (!f) {
-        return;
+        return 0;
     }
     nvs_handle_t h;
     if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) {
         fclose(f);
-        return;
+        return 0;
     }
     char *line = malloc(1200);
     int n = 0;
@@ -291,4 +311,5 @@ void settings_backup_restore(void)
     nvs_commit(h);
     nvs_close(h);
     ESP_LOGW(TAG, "the device had no settings: %d restored from the SD card", n);
+    return n;
 }

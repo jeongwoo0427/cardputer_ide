@@ -35,6 +35,7 @@ bool pf_py_key(int timeout_ms, int *key, int *mods, int *row, int *col, bool *pr
 int  pf_py_audio_open(bool tx, uint32_t rate, int channels);
 int  pf_py_audio_io(bool tx, uint8_t *buf, size_t len, size_t *done);
 int  pf_py_audio_volume(int pct);
+int  pf_py_audio_master(void);
 int  pf_py_audio_gain(int db);
 void pf_py_audio_close(bool tx);
 /* motion sensor */

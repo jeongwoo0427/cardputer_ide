@@ -41,6 +41,7 @@
 #include "icons.h"
 #include "app_cfg.h"
 #include "ui_priv.h"
+#include "ui_tools.h"
 
 static const char *TAG = "ui";
 
@@ -57,17 +58,69 @@ static size_t heap_kb(void)
 /* ---- status icons on the right of the title bar: USB, Wi-Fi bars, battery ---- */
 
 #define ICONS_X 150          /* title text stops before this (18 cols) */
+#define VOL_SHOW_US 1500000  /* the volume after Fn+[ ]: shown this long in place of the icons */
 static uint16_t s_icons_bg = C_BAR;
 static int64_t s_icons_next;
-static char s_icons_key[40];
+static int64_t s_icons_called;   /* the screen keeps the icons up to date (it calls us) */
+static char s_icons_key[48];
+
+/* little speaker, 6x8 at (x, 2); muted: a red x after it */
+static void speaker_icon(int x, uint16_t c, bool muted)
+{
+    pf_ui_fill(x, 4, 2, 4, c);
+    pf_ui_fill(x + 2, 3, 1, 6, c);
+    pf_ui_fill(x + 3, 2, 1, 8, c);
+    if (muted) {
+        const uint16_t red = PF_RGB(255, 95, 85);
+        for (int i = 0; i < 4; i++) {
+            pf_ui_fill(x + 5 + i, 4 + i, 1, 1, red);
+            pf_ui_fill(x + 8 - i, 4 + i, 1, 1, red);
+        }
+    }
+}
+
+/* Fn+[ ] changed the volume: speaker, ten steps and the level, for a moment */
+static bool draw_volume(int64_t now)
+{
+    int64_t t = pf_volume_changed_us();
+    if (!t || now - t >= VOL_SHOW_US) {
+        return false;
+    }
+    int v = pf_volume_get();
+    const uint16_t bg = s_icons_bg;
+    pf_ui_fill(ICONS_X, 0, PF_UI_W - ICONS_X, PF_UI_ROW_H, bg);
+    int x = ICONS_X;
+    speaker_icon(x, PF_WHITE, v == 0);
+    x += v == 0 ? 12 : 8;
+    for (int i = 0; i < 10; i++) {
+        pf_ui_fill(x + i * 4, 3, 3, 6, i < v / 10 ? PF_ORANGE : PF_RGB(60, 64, 78));
+    }
+    char s[8];
+    snprintf(s, sizeof(s), v ? "%d%%" : "Mute", v);
+    pf_ui_text_aa(PF_UI_W - 5 - (int)strlen(s) * pf_font_s.w, 0, &pf_font_s, PF_WHITE, bg, s);
+    return true;
+}
 
 void draw_sys_icons(bool force)
 {
     int64_t now = esp_timer_get_time();
+    s_icons_called = now;
     if (!force && now < s_icons_next) {
         return;
     }
     s_icons_next = now + 2000000;
+    int64_t vt = pf_volume_changed_us();
+    bool vol_shown = vt && now - vt < VOL_SHOW_US;
+    if (vol_shown) {
+        s_icons_next = vt + VOL_SHOW_US;       /* back to the icons right after */
+        char vk[16];
+        snprintf(vk, sizeof(vk), "v%d%x", pf_volume_get(), s_icons_bg);
+        if (force || strcmp(vk, s_icons_key) != 0) {
+            strcpy(s_icons_key, vk);
+            draw_volume(now);
+        }
+        return;
+    }
     static int anim;
     pf_battery_t b;
     pf_board_battery(&b);
@@ -87,8 +140,9 @@ void draw_sys_icons(bool force)
         s_icons_next = now + 400000;
     }
     char key[40];
-    snprintf(key, sizeof(key), "%d%d%d%d%d%d%d%x", b.present, b.pct, b.charging, b.usb, bars,
-             wst, usb.link_up, s_icons_bg);
+    bool muted = pf_volume_get() == 0;
+    snprintf(key, sizeof(key), "%d%d%d%d%d%d%d%d%x", b.present, b.pct, b.charging, b.usb, bars,
+             wst, usb.link_up, muted, s_icons_bg);
     if (!force && strcmp(key, s_icons_key) == 0) {
         return;
     }
@@ -152,6 +206,19 @@ void draw_sys_icons(bool force)
     if (usb.link_up) {
         x -= 4 + 3 * pf_font_s.w;
         pf_ui_text_aa(x, 0, &pf_font_s, PF_RGB(120, 200, 255), bg, "USB");
+    }
+    /* muted: a speaker with a red x */
+    if (muted) {
+        x -= 5 + 9;
+        speaker_icon(x, PF_RGB(200, 204, 214), true);
+    }
+}
+
+/* pf_kbd: Fn+[ / Fn+] changed the volume (in this, the UI task) */
+static void volume_notice(void)
+{
+    if (!pf_appapi_display_owned() && esp_timer_get_time() - s_icons_called < 2500000) {
+        draw_sys_icons(true);                  /* only where a screen shows the icons */
     }
 }
 
@@ -2833,30 +2900,43 @@ static void display_screen(void)
     }
 }
 
+/* a short tone at the new volume (Settings > Volume) */
+static void volume_beep(void)
+{
+    tools_audio_t au;
+    if (pf_volume_get() && tools_audio_open(&au, true, 16000, NULL)) {
+        tools_audio_tone(&au, 880, 70, 9000);
+        tools_audio_close(&au);
+    }
+}
+
 static void settings_screen(void)
 {
     int sel = 0;
     while (1) {
-        char r[10][PF_UI_COLS + 1];
+        char r[11][PF_UI_COLS + 1];
         ui_row(r[0], sizeof(r[0]), ROW_GO, "Network", NULL);
         ui_row(r[1], sizeof(r[1]), ROW_GO, "Display & power", NULL);
+        char vol[8];
+        snprintf(vol, sizeof(vol), pf_volume_get() ? "%d%%" : "Mute", pf_volume_get());
+        ui_row(r[2], sizeof(r[2]), ROW_PICK, "Volume", vol);
         char tz[16];
         ui_tz_name(tz, sizeof(tz));
-        ui_row(r[2], sizeof(r[2]), ROW_PICK, "Time zone", tz);
+        ui_row(r[3], sizeof(r[3]), ROW_PICK, "Time zone", tz);
         char as[24];
         ui_autostart_name(as, sizeof(as));
-        ui_row(r[3], sizeof(r[3]), ROW_GO, "Auto start", as[0] ? as : "Off");
-        ui_row(r[4], sizeof(r[4]), ROW_GO, "System monitor", NULL);
-        ui_row(r[5], sizeof(r[5]), ROW_GO, "Check for updates", NULL);
-        ui_row(r[6], sizeof(r[6]), ROW_GO, "Run self-test", NULL);
-        ui_row(r[7], sizeof(r[7]), ROW_GO, "Reboot", NULL);
-        ui_row(r[8], sizeof(r[8]), ROW_GO, "Reboot to USB serial", NULL);
-        ui_row(r[9], sizeof(r[9]), ROW_GO, "About", NULL);
-        const char *items[10];
-        for (int i = 0; i < 10; i++) {
+        ui_row(r[4], sizeof(r[4]), ROW_GO, "Auto start", as[0] ? as : "Off");
+        ui_row(r[5], sizeof(r[5]), ROW_GO, "System monitor", NULL);
+        ui_row(r[6], sizeof(r[6]), ROW_GO, "Check for updates", NULL);
+        ui_row(r[7], sizeof(r[7]), ROW_GO, "Run self-test", NULL);
+        ui_row(r[8], sizeof(r[8]), ROW_GO, "Reboot", NULL);
+        ui_row(r[9], sizeof(r[9]), ROW_GO, "Reboot to USB serial", NULL);
+        ui_row(r[10], sizeof(r[10]), ROW_GO, "About", NULL);
+        const char *items[11];
+        for (int i = 0; i < 11; i++) {
             items[i] = r[i];
         }
-        int pick = list_menu("Settings", items, 10, &sel, " Enter: select  Esc: back", NULL);
+        int pick = list_menu("Settings", items, 11, &sel, " Enter: select  Esc: back", NULL);
         switch (pick) {
         case -1:
             return;
@@ -2867,18 +2947,22 @@ static void settings_screen(void)
             display_screen();
             break;
         case 2:
-            ui_tz_step(ui_list_dir());
+            pf_volume_step(ui_list_dir());
+            volume_beep();
             break;
         case 3:
-            autostart_screen();
+            ui_tz_step(ui_list_dir());
             break;
         case 4:
-            sysmon_screen();
+            autostart_screen();
             break;
         case 5:
+            sysmon_screen();
+            break;
+        case 6:
             updates_screen();
             break;
-        case 6: {
+        case 7: {
             char path[64];
             if (pf_app_find("selftest", path, sizeof(path)) == PF_APP_NONE) {
                 const char *l[] = {"Self-test app not found", "", "Expected:", "CardputerIDE/apps/selftest.wasm"};
@@ -2888,14 +2972,14 @@ static void settings_screen(void)
             }
             break;
         }
-        case 7:
+        case 8:
             if (confirm("Reboot", "Restart the Cardputer?", NULL)) {
                 status(C_WARN, "Restarting...");
                 vTaskDelay(pdMS_TO_TICKS(300));
                 esp_restart();
             }
             break;
-        case 8:
+        case 9:
             if (confirm("Reboot to USB serial", "USB serial until the next", "restart (esptool, logs)?")) {
                 status(C_WARN, "Restarting, USB serial once...");
                 pf_usb_reboot_serial_once();
@@ -3107,7 +3191,8 @@ static void home_text(int sel)
 static void home_hint(void)
 {
     pf_ui_fill(0, HINT_Y, PF_UI_W, PF_UI_H - HINT_Y, C_HOME_BG);
-    pf_ui_text_center(HINT_Y, &pf_font_s, PF_RGB(110, 116, 132), C_HOME_BG, "< >  move     Enter  open");
+    pf_ui_text_center(HINT_Y + 1, &pf_font_xs, PF_RGB(110, 116, 132), C_HOME_BG,
+                      "< > move    Enter open    Fn+[ ] volume");
 }
 
 /*
@@ -3236,6 +3321,15 @@ void ui_run(const ui_ctx_t *ctx)
         message("CardputerIDE", l, 5, C_ERR);
     }
 
+    if (ctx->nvs_reset) {
+        char l3[PF_UI_COLS + 1];
+        snprintf(l3, sizeof(l3), "%d came back from the SD card.", ctx->nvs_restored);
+        const char *l[] = {"The settings could not be read", "(another firmware's format),",
+                           "so they were reset.", ctx->nvs_restored > 0 ? l3 : "No copy on the SD card.",
+                           "Set the web password again."};
+        message("Settings", l, 5, C_WARN);
+    }
+    pf_kbd_set_notice(volume_notice);
     ui_sysmon_start();
     home_build();
     int sel = 0;

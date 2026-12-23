@@ -400,6 +400,11 @@ static int32_t w_bsp_keyboard_read(wasm_exec_env_t env, uint32_t ev, uint32_t ti
 
 /* ================= audio ================= */
 
+static int32_t w_bsp_audio_volume(wasm_exec_env_t env)
+{
+    return pf_appapi_audio_master();
+}
+
 static uint32_t w_bsp_audio_codec_speaker_init(wasm_exec_env_t env)
 {
     return H_SPK;
@@ -542,6 +547,7 @@ static NativeSymbol s_dev_symbols[] = {
     {"bsp_keyboard_init",          w_bsp_keyboard_init,          "()i",        NULL},
     {"bsp_keyboard_read",          w_bsp_keyboard_read,          "(ii)i",      NULL},
     {"bsp_audio_codec_speaker_init", w_bsp_audio_codec_speaker_init, "()i",    NULL},
+    {"bsp_audio_volume",             w_bsp_audio_volume,             "()i",    NULL},
     {"bsp_audio_codec_microphone_init", w_bsp_audio_codec_microphone_init, "()i", NULL},
     {"esp_codec_dev_open",         w_esp_codec_dev_open,         "(ii)i",      NULL},
     {"esp_codec_dev_set_out_vol",  w_esp_codec_dev_set_out_vol,  "(ii)i",      NULL},

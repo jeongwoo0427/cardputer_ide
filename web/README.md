@@ -130,7 +130,7 @@ Apps talk to the hardware through real ESP-IDF APIs (C, compiled to WebAssembly 
 | I2C | `driver/i2c_master.h` (internal bus 8/9, Grove 2/1) | `machine.I2C(0)` internal, `I2C(1)` Grove |
 | Display | `esp_lcd_panel_ops.h` + `bsp_display_new()` | `lcd` (+ `framebuf`, `lcd.blit_buffer`) |
 | Keyboard | `bsp_keyboard_read()`, or the TCA8418 over I2C after `bsp_keyboard_init()` | `cardputer.read_key()`, or `machine.I2C` after `cardputer.keyboard_init()` |
-| Audio | `esp_codec_dev.h` + `bsp_audio_codec_speaker_init()` / `_microphone_init()` | `machine.I2S` + `cardputer.speaker_volume()` |
+| Audio | `esp_codec_dev.h` + `bsp_audio_codec_speaker_init()` / `_microphone_init()`; `bsp_audio_volume()` reads the user's volume | `machine.I2S` + `cardputer.speaker_volume()`; `cardputer.volume()` reads the user's volume |
 | Motion | BMI270 over I2C after `bsp_imu_init()` | `machine.I2C` after `cardputer.imu_init()` |
 | Board | `bsp/esp-bsp.h` (pins, colours, helpers) | `cardputer` (pins, addresses, key codes) |
 | Files | `stdio.h` / `unistd.h` / `sys/stat.h` (WASI) under `/sdcard` | `open()`, `os` (cwd `/sdcard`), `json` |

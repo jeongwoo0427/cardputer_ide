@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.25.0
+
+- Volume: one level for every sound, 10 steps down to mute. **Fn+[** / **Fn+]** change it anywhere, apps included (the title bar shows the level for a moment, and a muted speaker while muted); also **Settings → Volume** and the WebIDE's **Display, Sound & Power**. The home screen shows the keys.
+- Synth, Messenger, the Recorder and the speaker test play at that volume (Synth's own volume is gone: [ and ] there change the one volume). The Clock timer still rings when muted.
+- Apps: `speaker_volume()` / `esp_codec_dev_set_out_vol()` is now a share of the user's volume; new `cardputer.volume()` (Python) and `bsp_audio_volume()` (C) read it.
+- Settings the firmware can't read (left by another firmware, or a full NVS) are cleared at boot and the copy on the SD card comes back, so settings are kept again. The Cardputer says so once; set the web password again.
+
 ## 0.24.0
 
 - Apps' settings now live on the SD card, in `CardputerIDE/config/<app>.txt` (`key = value` lines you can read and edit): apps order and home pins, Clock, Logger, Messenger, Remote and Synth. They are moved from the Cardputer's flash once, on the first start of this version.

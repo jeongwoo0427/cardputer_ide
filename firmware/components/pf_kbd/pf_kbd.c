@@ -124,6 +124,15 @@ static void handle_event(uint8_t ev)
     if (mod) {
         s_mods = pressed ? (s_mods | mod) : (s_mods & ~mod);
     }
+    /* Fn+[ / Fn+]: the speaker volume, on every screen and in apps too */
+    if ((s_mods & PF_MOD_FN) && !mod && (kv->normal == '[' || kv->normal == ']')) {
+        if (pressed && !waking) {
+            pf_volume_step(kv->normal == ']' ? 1 : -1);
+            pf_key_t k = {.key = PF_KEY_NOTICE, .mods = 0, .row = 0xFF, .col = 0xFF, .pressed = 1};
+            xQueueSend(s_queue, &k, 0);          /* the UI shows the new level */
+        }
+        return;
+    }
     if (s_app_mode == PF_KBD_APP_KEYS && row == 0 && col == 0) {
         /* the Esc key is the UI's: it stops the app */
         if (pressed) {
@@ -289,9 +298,25 @@ void pf_kbd_prepare_sleep(void)
     wr(REG_INT_STAT, 0x03);     /* INT back high, so only a new key pulls it low */
 }
 
+static void (*s_notice)(void);
+
+void pf_kbd_set_notice(void (*fn)(void))
+{
+    s_notice = fn;
+}
+
 bool pf_kbd_get_any(pf_key_t *out, TickType_t wait)
 {
-    return s_queue && xQueueReceive(s_queue, out, wait) == pdTRUE;
+    if (!s_queue || xQueueReceive(s_queue, out, wait) != pdTRUE) {
+        return false;
+    }
+    if (out->key == PF_KEY_NOTICE) {
+        if (s_notice) {
+            s_notice();                        /* in the reading (UI) task: may draw */
+        }
+        return false;                          /* not a key: the caller sees a timeout */
+    }
+    return true;
 }
 
 bool pf_kbd_get(pf_key_t *out, TickType_t wait)

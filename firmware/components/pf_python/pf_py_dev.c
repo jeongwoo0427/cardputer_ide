@@ -99,6 +99,7 @@ int pf_py_audio_io(bool tx, uint8_t *buf, size_t len, size_t *done)
 }
 
 int pf_py_audio_volume(int pct) { return pf_appapi_audio_volume(pct); }
+int pf_py_audio_master(void) { return pf_appapi_audio_master(); }
 int pf_py_audio_gain(int db) { return pf_appapi_audio_gain(db); }
 void pf_py_audio_close(bool tx) { pf_appapi_audio_close(tx); }
 int pf_py_imu_init(void) { return pf_appapi_imu_init(); }

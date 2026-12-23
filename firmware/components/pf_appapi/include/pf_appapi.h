@@ -71,7 +71,8 @@ bool pf_appapi_key(pf_key_t *k, int timeout_ms);
 esp_err_t pf_appapi_audio_open(bool tx, uint32_t rate, int channels);
 esp_err_t pf_appapi_audio_write(const void *buf, size_t len, size_t *done, int timeout_ms);
 esp_err_t pf_appapi_audio_read(void *buf, size_t len, size_t *done, int timeout_ms);
-esp_err_t pf_appapi_audio_volume(int pct);
+esp_err_t pf_appapi_audio_volume(int pct);   /* 0..100: a share of the user's volume */
+int pf_appapi_audio_master(void);              /* the user's volume 0..100 (0 = muted) */
 esp_err_t pf_appapi_audio_gain(int db);
 void pf_appapi_audio_close(bool tx);
 

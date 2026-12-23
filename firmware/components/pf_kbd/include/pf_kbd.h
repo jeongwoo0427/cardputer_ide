@@ -25,6 +25,7 @@ enum {
     PF_KEY_F1        = 0x110,   /* .. PF_KEY_F12 = 0x11B */
     PF_KEY_G0        = 0x120,   /* the G0 side button */
     PF_KEY_REDRAW    = 0x130,   /* not a key: "draw the whole screen again" (the WebIDE's Screen view started) */
+    PF_KEY_NOTICE    = 0x131,   /* not a key, never returned: the volume changed (pf_kbd_set_notice) */
 };
 
 #define PF_MOD_SHIFT 0x01
@@ -74,6 +75,9 @@ void pf_kbd_raw_event(uint8_t ev);
 /** A key from elsewhere (the WebIDE's Screen view): goes where a real press would; an app
  *  in PF_KBD_APP_KEYS gets a press and a release. Returns false if it was dropped. */
 bool pf_kbd_inject(uint16_t key, uint8_t mods);
+/** Fn+[ / Fn+] change the speaker volume (pf_volume_step) wherever you are; then fn runs in
+ *  the task reading the UI keys (pf_kbd_get / pf_kbd_get_any), which see a timeout. */
+void pf_kbd_set_notice(void (*fn)(void));
 
 #ifdef __cplusplus
 }

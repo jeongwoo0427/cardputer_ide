@@ -179,10 +179,12 @@ void app_main(void)
         ESP_LOGE(TAG, "no SD card: apps live on the SD card (Wi-Fi still works)");
     }
     pf_http_set_extra(device_api_register);   /* /device: settings for the web IDE */
+    settings_nvs_start(&ctx.nvs_reset);   /* unreadable NVS is erased (the SD copy follows) */
     if (ctx.sd_ok) {
-        settings_backup_restore();   /* settings wiped by another firmware: back from the SD card */
+        ctx.nvs_restored = settings_backup_restore();   /* no settings: back from the SD card */
     }
     pf_net_start();   /* settings in NVS "cide"; imports an old SD wifi.txt once */
+    pf_volume_init();
     if (ctx.sd_ok) {
         appcfg_migrate();            /* apps' settings: NVS -> CardputerIDE/config/ (once, before 0.24) */
     }

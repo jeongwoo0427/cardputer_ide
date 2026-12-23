@@ -27,11 +27,13 @@ You need a Cardputer ADV, a microSD card, and Chrome or Edge on a computer for t
 
 Updates: **Settings → Check for updates** on the Cardputer.
 
+Volume: **Fn+[** / **Fn+]** anywhere, apps included (10 steps, down to mute), or **Settings → Volume**. One volume for every sound; the Clock timer still rings when muted.
+
 ## Troubleshooting
 
 - **A tablet or phone does not see the Cardputer on USB** (WebIDE over USB, Keyboard Mode, USB drive): set the Cardputer's power switch to **OFF** so it runs on the cable's power, then plug it in. Some Android tablets only take the host role then; computers work either way. A USB-C OTG adapter (to USB-A) on the tablet may help too.
-- **Installed another firmware and came back?** Everything on the SD card is still there (apps, projects, sounds, logs). The Cardputer's own settings (Wi-Fi networks, web password, time zone, display, power, USB) live in its flash, so they work without a card; they are also copied to `CardputerIDE/device-settings.txt` on the SD card whenever they change, and put back by themselves when the Cardputer starts with none. That file holds the Wi-Fi passwords in plain text; the web password is not in it.
-- **Where are the apps' settings?** On the SD card, with the things they belong to: `CardputerIDE/config/<app>.txt`, one `key = value` per line (apps order and home pins in `apps.txt`, then `clock.txt`, `logger.txt`, `messenger.txt`, `remote.txt`, `synth.txt`). You can read or edit them in the WebIDE; without a card the apps start with their defaults.
+- **Installed another firmware and came back?** Everything on the SD card is still there (apps, projects, sounds, logs). The Cardputer's own settings (Wi-Fi networks, web password, time zone, display, volume, power, USB) live in its flash, so they work without a card; they are also copied to `CardputerIDE/device-settings.txt` on the SD card whenever they change, and put back by themselves when the Cardputer starts with none. If the other firmware left the flash settings in a form this one can't read, they are cleared and the copy comes back the same way (the Cardputer tells you once); set the web password again, it is not in the copy. That file holds the Wi-Fi passwords in plain text.
+- **Where are the apps' settings?** On the SD card, with the things they belong to: `CardputerIDE/config/<app>.txt`, one `key = value` per line (apps order and home pins in `apps.txt`, then `clock.txt`, `logger.txt`, `messenger.txt`, `remote.txt`). You can read or edit them in the WebIDE; without a card the apps start with their defaults.
 - **The WebIDE opens although the Cardputer says it waits for the cable**: the browser reached it over Wi-Fi (the WebIDE answers on Wi-Fi and USB alike). The status line shows the way: `browser connected (USB / Wi-Fi / hotspot)`.
 
 ## Documentation

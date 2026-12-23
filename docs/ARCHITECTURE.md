@@ -76,12 +76,12 @@ Signals are 3.3 V. The header's SPI pins are shared with the SD card and its I2C
 
 ## Flash and SD card
 
-Flash (`firmware/partitions.csv`): NVS, two 3.5 MB app slots for over-the-air updates (a new image that fails within 20 seconds rolls back), and a core dump partition.
+Flash (`firmware/partitions.csv`): NVS (at M5Launcher's offset, so saved Wi-Fi survived the switch; not shared with anything at run time), two 3.5 MB app slots for over-the-air updates (a new image that fails within 20 seconds rolls back), and a core dump partition.
 
 Where settings go:
 
-- **The Cardputer's own settings** (Wi-Fi networks, web password, display, power, time zone, host name, USB, auto start): NVS, namespace `cide`, so they work without a card. `settings_backup.c` copies them (not the web password) to `CardputerIDE/device-settings.txt` and puts them back when NVS is empty.
-- **Apps' settings** (apps order and pins, Clock, Logger, Messenger, Remote, Synth): the SD card, `CardputerIDE/config/<app>.txt`, `key = value` lines (`app_cfg.c`). Versions before 0.24 kept them in NVS; they are moved to the card once.
+- **The Cardputer's own settings** (Wi-Fi networks, web password, display, volume, power, time zone, host name, USB, auto start): NVS, namespace `cide`, so they work without a card. `settings_backup.c` copies them (not the web password) to `CardputerIDE/device-settings.txt` and puts them back when NVS is empty. NVS that can't be read (`ESP_ERR_NVS_NO_FREE_PAGES` / `NEW_VERSION_FOUND`, e.g. left by another firmware) is erased at boot (`settings_nvs_start`), so the copy comes back and settings are kept again; the UI says so once.
+- **Apps' settings** (apps order and pins, Clock, Logger, Messenger, Remote): the SD card, `CardputerIDE/config/<app>.txt`, `key = value` lines (`app_cfg.c`). Versions before 0.24 kept them in NVS; they are moved to the card once.
 - **What you make** (apps, projects, recordings, logs, sounds): the SD card.
 
 SD card, `CardputerIDE/`:
@@ -98,6 +98,10 @@ SD card, `CardputerIDE/`:
 | `remotes/` | Remote: one file a remote, its learned buttons |
 | `config/` | apps' settings, one `<app>.txt` each |
 | `device-settings.txt` | a copy of the Cardputer's own settings (NVS) |
+
+## Sound
+
+One volume for everything (`pf_board/pf_volume.c`): 0-100 in steps of 10, 0 = muted, NVS `vol` (and `vol_last`, the level to return to). It maps onto the top 45 dB of the ES8311 DAC volume register (0x32, 0.5 dB a step), so the steps sound even. `pf_kbd` takes Fn+[ / Fn+] before anything else (apps in key mode too), changes the level and queues `PF_KEY_NOTICE`; whichever UI loop reads keys next draws the level in the title bar for 1.5 s (never over an app that owns the display). Whoever has the speaker open (`ui_tools.c`, `pf_appapi.c`) registers with `pf_volume_listen` and writes the register again. An app's `speaker_volume()` / `esp_codec_dev_set_out_vol()` is a share of the level; `bsp_audio_volume()` / `cardputer.volume()` read it. The Clock timer opens the speaker as an alarm: muted, it rings at the level from before.
 
 ## Network
 

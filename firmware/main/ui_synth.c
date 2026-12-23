@@ -26,10 +26,9 @@
 #include "freertos/task.h"
 #include "driver/i2s_std.h"
 #include "esp_timer.h"
-#include "nvs.h"
+#include "pf_board.h"
 #include "pf_font.h"
 #include "pf_synth.h"
-#include "app_cfg.h"
 #include "ui_priv.h"
 #include "ui_tools.h"
 
@@ -54,7 +53,6 @@ typedef struct {
     tools_audio_t au;
     volatile bool quit, done;
     int16_t scope[512];             /* the last two blocks */
-    int vol;
 } audio_t;
 
 typedef struct {
@@ -125,7 +123,6 @@ static bool audio_start(void)
         pf_synth_free(A.syn);
         return false;
     }
-    tools_audio_volume(&A.au, A.vol);
     A.quit = A.done = false;
     if (xTaskCreatePinnedToCore(audio_task, "synth", 3072, NULL, 6, NULL, 1) != pdPASS) {
         tools_audio_close(&A.au);
@@ -206,17 +203,6 @@ static bool load_sound_named(const char *name)
         return true;
     }
     return false;
-}
-
-/* CardputerIDE/config/synth.txt: volume */
-static void settings(bool save)
-{
-    if (save) {
-        appcfg_set_int("synth", "volume", A.vol);
-    } else {
-        int v = appcfg_get_int("synth", "volume", A.vol);
-        A.vol = v < 0 ? 0 : v > 100 ? 100 : v;
-    }
 }
 
 /* ---------- the keyboard as a piano ---------- */
@@ -418,7 +404,12 @@ static void draw_play_text(void)
         snprintf(l, sizeof(l), " %s", P.status);
         pf_ui_line(9, C_ACCENT, C_BG, l);
     } else {
-        snprintf(l, sizeof(l), " Vol %d%%  -/= octave  [/] vol", A.vol);
+        int v = pf_volume_get();
+        if (v) {
+            snprintf(l, sizeof(l), " Vol %d%%  -/= octave  [/] vol", v);
+        } else {
+            snprintf(l, sizeof(l), " Muted  -/= octave  [/] vol");
+        }
         pf_ui_line(9, C_DIM, C_BG, l);
     }
 }
@@ -689,8 +680,6 @@ void synth_screen(void)
         return;
     }
     P.octave = 3;
-    A.vol = 75;
-    settings(false);
     title("Synth");
     clear_body();
     if (!audio_start()) {
@@ -767,10 +756,7 @@ void synth_screen(void)
                 all_up();
                 P.octave = P.octave < 7 ? P.octave + 1 : 7;
             } else if (k.key == '[' || k.key == ']') {
-                A.vol += k.key == ']' ? 5 : -5;
-                A.vol = A.vol < 0 ? 0 : A.vol > 100 ? 100 : A.vol;
-                tools_audio_volume(&A.au, A.vol);
-                settings(true);
+                pf_volume_step(k.key == ']' ? 1 : -1);      /* the one volume */
             } else if (k.key == ' ') {
                 if (P.rec) {
                     rec_stop();
