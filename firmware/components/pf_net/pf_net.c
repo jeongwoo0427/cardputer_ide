@@ -71,6 +71,7 @@ static pf_net_mode_t s_saved_mode = PF_NET_MODE_WIFI;   /* Wi-Fi or Off (the hot
 static wifi_mode_t s_radio_mode = WIFI_MODE_NULL;   /* NULL = radio stopped; owned under s_radio */
 static int s_ps = -1;                 /* current wifi_ps_type_t */
 static volatile bool s_low_power;     /* screen off: modem power save */
+static volatile bool s_hold;          /* pf_net_radio_hold: radio on, no scans, channel fixed */
 
 static cred_t s_saved[PF_NET_MAX_SAVED];
 static int s_nsaved;
@@ -591,7 +592,7 @@ static void apply_ps(void)
     if (s_radio_mode == WIFI_MODE_NULL) {
         return;
     }
-    int want = s_low_power && !s_services ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE;
+    int want = s_low_power && !s_services && !s_hold ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE;
     if (want != s_ps && esp_wifi_set_ps((wifi_ps_type_t)want) == ESP_OK) {
         s_ps = want;
     }
@@ -637,8 +638,8 @@ static void wifi_release(void)
 /* caller holds s_radio. WIFI_MODE_NULL stops the radio. */
 static esp_err_t radio_locked(wifi_mode_t m)
 {
-    if (m == s_radio_mode) {
-        return ESP_OK;
+    if (m == s_radio_mode || (m == WIFI_MODE_NULL && s_hold)) {
+        return ESP_OK;              /* held (ESP-NOW): it stays on */
     }
     esp_err_t err;
     if (m == WIFI_MODE_NULL) {
@@ -928,6 +929,39 @@ int pf_net_scan_raw(wifi_ap_record_t *out, int max)
     return n;
 }
 
+/* ---------- holding the radio (ESP-NOW) ---------- */
+
+int pf_net_radio_hold(bool on, int channel)
+{
+    if (!s_started) {
+        return -1;
+    }
+    int used = -1;
+    xSemaphoreTake(s_radio, portMAX_DELAY);
+    s_hold = on;
+    if (on) {
+        wifi_mode_t m = s_radio_mode == WIFI_MODE_NULL ? WIFI_MODE_STA : s_radio_mode;
+        if (radio_locked(m) == ESP_OK || s_radio_mode != WIFI_MODE_NULL) {
+            if (s_st.state != PF_NET_CONNECTED && s_st.state != PF_NET_CONNECTING && !s_st.ap_on &&
+                channel >= 1 && channel <= 13) {
+                esp_wifi_set_channel((uint8_t)channel, WIFI_SECOND_CHAN_NONE);
+            }
+            uint8_t p = 0;
+            wifi_second_chan_t s2;
+            if (esp_wifi_get_channel(&p, &s2) == ESP_OK) {
+                used = p;
+            }
+            s_ps = -1;
+            apply_ps();
+        }
+    }
+    xSemaphoreGive(s_radio);
+    if (!on && s_ev) {
+        xEventGroupSetBits(s_ev, BIT_CMD);  /* net_task puts the radio back as the mode wants */
+    }
+    return used;
+}
+
 /* ---------- connect ---------- */
 
 /* caller holds s_radio. Returns true once an IP is assigned. */
@@ -1162,6 +1196,11 @@ static void run_connected(void)
 /* Wi-Fi mode, not connected: look for a saved network; the radio sleeps in between. */
 static void run_search(pf_net_ap_t *seen, int *idle_cycles)
 {
+    if (s_hold) {                            /* ESP-NOW: no scans, they hop channels */
+        set_state(s_nsaved ? PF_NET_SEARCHING : PF_NET_IDLE, "");
+        wait_cmd(pdMS_TO_TICKS(2000));
+        return;
+    }
     pf_runner_status_t run;
     pf_runner_get_status(&run);
     if (run.state == PF_RUN_RUNNING) {       /* an app needs the RAM: no scans until it ends */

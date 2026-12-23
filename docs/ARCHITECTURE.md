@@ -97,6 +97,7 @@ SD card, `CardputerIDE/`:
 - **Hotspot**: `CardputerIDE-xxxx` with a per-device password, captive portal at `192.168.4.1`. Turns itself off after 10 minutes with nobody connected.
 - **USB cable**: always a USB network (ECM, the Cardputer is `192.168.7.1`) plus the USB drive. Settings → Reboot to USB serial makes it a serial port until the next restart (esptool, logs); Keyboard Mode makes it a USB keyboard while its screen is open.
 - The web server runs only while the WebIDE screen is open on the Cardputer. Address: `http://cardputer-ide.local/` (mDNS) or the IP. An optional web password protects it.
+- **Messenger** uses ESP-NOW broadcasts on the current channel (`pf_net_radio_hold` keeps the radio on and stops the channel-hopping searches while it runs). Packets: `main/msg_proto.h`; voice is IMA ADPCM at 8 kHz, 50 ms a packet, each packet decodable on its own. Broadcasts are not encrypted.
 - Updates: the device checks `https://jeongwoo0427.github.io/cardputer_ide/latest/manifest.json`.
 
 ## Memory

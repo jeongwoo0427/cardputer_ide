@@ -305,6 +305,17 @@ def synth():
     d.line(pts, fill=(255, 140, 50))
     return img
 
+def messenger():
+    """messenger: two speech bubbles"""
+    img, d = new()
+    rr(d, (0, 1, 10, 8), (90, 170, 255))
+    d.polygon([(2, 8), (2, 11), (5, 8)], fill=(90, 170, 255))
+    rr(d, (5, 6, 15, 13), (110, 220, 130))
+    d.polygon([(13, 13), (13, 15), (10, 13)], fill=(110, 220, 130))
+    for x in (8, 10, 12):
+        d.point((x, 9), fill=(255, 255, 255))
+    return img
+
 def lab():
     """lab: a flask with liquid and a bubble"""
     img, d = new()
@@ -320,7 +331,7 @@ ICONS = [("apps", apps), ("webui", webui), ("wifi", wifi), ("settings", settings
          ("hotspot", hotspot), ("usb", usb), ("files", files), ("tools", tools),
          ("bt", bt), ("ports", ports), ("audio", audio), ("sensors", sensors), ("device", device),
          ("keyboard", keyboard), ("remote", remote), ("calc", calc), ("c_prog", c_prog),
-         ("c_elec", c_elec), ("c_units", c_units), ("c_life", c_life), ("c_graph", c_graph), ("lab", lab), ("python", python), ("clock", clock), ("logger", logger), ("synth", synth)]
+         ("c_elec", c_elec), ("c_units", c_units), ("c_life", c_life), ("c_graph", c_graph), ("lab", lab), ("python", python), ("clock", clock), ("logger", logger), ("synth", synth), ("messenger", messenger)]
 
 def rgb565(c):
     r, g, b = c

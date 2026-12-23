@@ -131,6 +131,7 @@ void sysmon_screen(void);
 float ui_chip_temp(void);                  /* the ESP32-S3 inside, degrees C (-100: no reading) */
 void logger_screen(void);                 /* ui_logger.c */
 void synth_screen(void);                  /* ui_synth.c */
+void messenger_screen(void);              /* ui_messenger.c */
 void autostart_screen(void);
 void ui_autostart_name(char *out, size_t n);   /* "" = off */
 void ui_autostart_boot(void);              /* called once at boot */

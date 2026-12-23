@@ -109,6 +109,11 @@ void pf_http_set_extra(void (*reg)(httpd_handle_t));
 /** Password / session check for a handler; on false it has already sent 401. */
 bool pf_http_authorized(httpd_req_t *req);
 
+/** For ESP-NOW (Messenger): keep the radio on and stop the searches (they hop channels)
+ *  while held. channel 1..13 is used when not connected to a network; connected, the
+ *  network's channel stays. Returns the channel in use, -1 if the radio is not available. */
+int pf_net_radio_hold(bool on, int channel);
+
 /** Serve the HTTP API and mDNS on an extra interface too (e.g. USB network). */
 void pf_net_add_interface(esp_netif_t *nif);
 /* Call when that interface comes up (e.g. a USB host attached) to announce the mDNS name there. */

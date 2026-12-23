@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.23.0
+
+- **Messenger** in Apps: chat and walkie-talkie voice with Cardputers nearby over ESP-NOW (no router or network needed)
+  - Type and press Enter to send; hold Tab to talk, let go to listen (one talks at a time). "Bob is here / left" as Cardputers come and go
+  - Your name, a room (same room = same chat) and the channel (when not on Wi-Fi; on Wi-Fi the network's channel is used, shown on the screen); People nearby with their signal
+  - Voice: 8 kHz, IMA ADPCM, automatic microphone gain, 150 ms of buffering; a lost packet is a short gap, not noise
+  - Messages are broadcast and **not encrypted**: anyone nearby with Messenger can read and hear them
+- The Cardputer stays awake while Messenger is open, so messages arrive with the screen off
+
 ## 0.22.0
 
 - **Synth** in Apps: an instrument designer you play on the keyboard
